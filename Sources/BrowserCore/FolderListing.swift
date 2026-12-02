@@ -1,0 +1,46 @@
+import Foundation
+
+/// One table row: the `..` row or an entry (data-model.md `Row`).
+public enum Row: Sendable, Equatable {
+    case parent(URL)
+    case entry(Entry)
+
+    public var entry: Entry? {
+        if case .entry(let entry) = self { return entry }
+        return nil
+    }
+
+    /// Identity used to keep the cursor across re-reads and re-sorts.
+    var key: String {
+        switch self {
+        case .parent: ".."
+        case .entry(let entry): "/" + entry.name
+        }
+    }
+}
+
+/// The result of reading one folder (data-model.md `FolderListing`).
+public struct FolderListing: Sendable {
+    /// The folder as navigated (may go through a symlink).
+    public let folder: URL
+    /// `nil` only at the file-system root.
+    public let parent: URL?
+    /// All entries, hidden ones included, in read order.
+    public let entries: [Entry]
+
+    public init(folder: URL, entries: [Entry]) {
+        self.folder = folder
+        self.parent = PathRules.parent(of: folder)
+        self.entries = entries
+    }
+
+    /// Filters hidden entries, sorts, and prepends `..` when there is a parent.
+    public func rows(showHidden: Bool, sort: SortOrder) -> [Row] {
+        let visible = showHidden ? entries : entries.filter { !$0.isHidden }
+        var rows: [Row] = []
+        rows.reserveCapacity(visible.count + 1)
+        if let parent { rows.append(.parent(parent)) }
+        rows.append(contentsOf: Sorting.sorted(visible, by: sort).map(Row.entry))
+        return rows
+    }
+}

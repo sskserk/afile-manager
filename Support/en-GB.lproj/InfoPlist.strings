@@ -1,0 +1,8 @@
+/* AFile Manager (en-GB): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager asks Finder to open its Get Info window for the item you chose. It never changes files.";
+"NSDesktopFolderUsageDescription" = "AFile Manager lists the contents of your Desktop folder when you open it. It never changes files.";
+"NSDocumentsFolderUsageDescription" = "AFile Manager lists the contents of your Documents folder when you open it. It never changes files.";
+"NSDownloadsFolderUsageDescription" = "AFile Manager lists the contents of your Downloads folder when you open it. It never changes files.";
+"NSNetworkVolumesUsageDescription" = "AFile Manager lists the contents of mounted volumes when you open them. It never changes files.";
+"NSRemovableVolumesUsageDescription" = "AFile Manager lists the contents of removable volumes when you open them. It never changes files.";

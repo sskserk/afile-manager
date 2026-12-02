@@ -1,0 +1,8 @@
+/* AFile Manager (zh-Hant): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager 會請 Finder 為你選的項目開啟「取得資訊」視窗。它絕不會更改檔案。";
+"NSDesktopFolderUsageDescription" = "你開啟「桌面」資料夾時，AFile Manager 會列出裡面的內容。它絕不會更改檔案。";
+"NSDocumentsFolderUsageDescription" = "你開啟「文件」資料夾時，AFile Manager 會列出裡面的內容。它絕不會更改檔案。";
+"NSDownloadsFolderUsageDescription" = "你開啟「下載項目」資料夾時，AFile Manager 會列出裡面的內容。它絕不會更改檔案。";
+"NSNetworkVolumesUsageDescription" = "你開啟已裝載的卷宗時，AFile Manager 會列出裡面的內容。它絕不會更改檔案。";
+"NSRemovableVolumesUsageDescription" = "你開啟可移除式卷宗時，AFile Manager 會列出裡面的內容。它絕不會更改檔案。";

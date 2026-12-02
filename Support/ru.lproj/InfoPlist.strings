@@ -1,0 +1,8 @@
+/* AFile Manager (ru): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager просит Finder открыть окно «Свойства» для выбранного объекта. Приложение никогда не изменяет файлы.";
+"NSDesktopFolderUsageDescription" = "AFile Manager показывает содержимое папки «Рабочий стол», когда вы ее открываете. Приложение никогда не изменяет файлы.";
+"NSDocumentsFolderUsageDescription" = "AFile Manager показывает содержимое папки «Документы», когда вы ее открываете. Приложение никогда не изменяет файлы.";
+"NSDownloadsFolderUsageDescription" = "AFile Manager показывает содержимое папки «Загрузки», когда вы ее открываете. Приложение никогда не изменяет файлы.";
+"NSNetworkVolumesUsageDescription" = "AFile Manager показывает содержимое подключенных томов, когда вы их открываете. Приложение никогда не изменяет файлы.";
+"NSRemovableVolumesUsageDescription" = "AFile Manager показывает содержимое съемных томов, когда вы их открываете. Приложение никогда не изменяет файлы.";

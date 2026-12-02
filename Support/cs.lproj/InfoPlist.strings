@@ -1,0 +1,8 @@
+/* AFile Manager (cs): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager žádá Finder, aby pro vybranou položku otevřel okno Informace. Nikdy nemění soubory.";
+"NSDesktopFolderUsageDescription" = "AFile Manager zobrazuje obsah složky Plocha, když ji otevřete. Nikdy nemění soubory.";
+"NSDocumentsFolderUsageDescription" = "AFile Manager zobrazuje obsah složky Dokumenty, když ji otevřete. Nikdy nemění soubory.";
+"NSDownloadsFolderUsageDescription" = "AFile Manager zobrazuje obsah složky Stahování, když ji otevřete. Nikdy nemění soubory.";
+"NSNetworkVolumesUsageDescription" = "AFile Manager zobrazuje obsah připojených svazků, když je otevřete. Nikdy nemění soubory.";
+"NSRemovableVolumesUsageDescription" = "AFile Manager zobrazuje obsah výměnných svazků, když je otevřete. Nikdy nemění soubory.";

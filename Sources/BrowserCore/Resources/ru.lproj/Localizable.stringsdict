@@ -1,0 +1,906 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>actions.appCouldNotOpenMany</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ не удалось открыть %2$@ объект.</string>
+			<key>few</key>
+			<string>%3$@ не удалось открыть %2$@ объекта.</string>
+			<key>many</key>
+			<string>%3$@ не удалось открыть %2$@ объектов.</string>
+			<key>other</key>
+			<string>%3$@ не удалось открыть %2$@ объекта.</string>
+		</dict>
+	</dict>
+	<key>actions.chooseAppMany</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Выберите приложение, чтобы открыть %2$@ объект</string>
+			<key>few</key>
+			<string>Выберите приложение, чтобы открыть %2$@ объекта</string>
+			<key>many</key>
+			<string>Выберите приложение, чтобы открыть %2$@ объектов</string>
+			<key>other</key>
+			<string>Выберите приложение, чтобы открыть %2$@ объекта</string>
+		</dict>
+	</dict>
+	<key>cmd.rows</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ строка</string>
+			<key>few</key>
+			<string>%2$@ строки</string>
+			<key>many</key>
+			<string>%2$@ строк</string>
+			<key>other</key>
+			<string>%2$@ строки</string>
+		</dict>
+	</dict>
+	<key>copy.clash.crossKind</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект уже есть в месте назначения, но другого типа.</string>
+			<key>few</key>
+			<string>%2$@ объекта уже есть в месте назначения, но другого типа.</string>
+			<key>many</key>
+			<string>%2$@ объектов уже есть в месте назначения, но другого типа.</string>
+			<key>other</key>
+			<string>%2$@ объекта уже есть в месте назначения, но другого типа.</string>
+		</dict>
+	</dict>
+	<key>copy.clash.files</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ файл уже существует. Что с ним сделать?</string>
+			<key>few</key>
+			<string>%2$@ файла уже существуют. Что с ними сделать?</string>
+			<key>many</key>
+			<string>%2$@ файлов уже существуют. Что с ними сделать?</string>
+			<key>other</key>
+			<string>%2$@ файла уже существуют. Что с ними сделать?</string>
+		</dict>
+	</dict>
+	<key>copy.clash.merge</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ папка там уже существует, поэтому ее содержимое будет объединено.</string>
+			<key>few</key>
+			<string>%2$@ папки там уже существуют, поэтому их содержимое будет объединено.</string>
+			<key>many</key>
+			<string>%2$@ папок там уже существуют, поэтому их содержимое будет объединено.</string>
+			<key>other</key>
+			<string>%2$@ папки там уже существуют, поэтому их содержимое будет объединено.</string>
+		</dict>
+	</dict>
+	<key>copy.clash.mergeQuestion</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Если файл внутри уже существует:</string>
+			<key>few</key>
+			<string>Если файл внутри уже существует:</string>
+			<key>many</key>
+			<string>Если файл внутри уже существует:</string>
+			<key>other</key>
+			<string>Если файл внутри уже существует:</string>
+		</dict>
+	</dict>
+	<key>copy.progress.filesLeft</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Остался %2$@ файл</string>
+			<key>few</key>
+			<string>Осталось %2$@ файла</string>
+			<key>many</key>
+			<string>Осталось %2$@ файлов</string>
+			<key>other</key>
+			<string>Осталось %2$@ файла</string>
+		</dict>
+	</dict>
+	<key>copy.progress.filesOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ из %2$@ файла</string>
+			<key>few</key>
+			<string>%3$@ из %2$@ файлов</string>
+			<key>many</key>
+			<string>%3$@ из %2$@ файлов</string>
+			<key>other</key>
+			<string>%3$@ из %2$@ файла</string>
+		</dict>
+	</dict>
+	<key>count.dir</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ папка</string>
+			<key>few</key>
+			<string>%2$@ папки</string>
+			<key>many</key>
+			<string>%2$@ папок</string>
+			<key>other</key>
+			<string>%2$@ папки</string>
+		</dict>
+	</dict>
+	<key>count.file</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ файл</string>
+			<key>few</key>
+			<string>%2$@ файла</string>
+			<key>many</key>
+			<string>%2$@ файлов</string>
+			<key>other</key>
+			<string>%2$@ файла</string>
+		</dict>
+	</dict>
+	<key>count.folder</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ папка</string>
+			<key>few</key>
+			<string>%2$@ папки</string>
+			<key>many</key>
+			<string>%2$@ папок</string>
+			<key>other</key>
+			<string>%2$@ папки</string>
+		</dict>
+	</dict>
+	<key>count.item</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект</string>
+			<key>few</key>
+			<string>%2$@ объекта</string>
+			<key>many</key>
+			<string>%2$@ объектов</string>
+			<key>other</key>
+			<string>%2$@ объекта</string>
+		</dict>
+	</dict>
+	<key>delete.more</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>… и еще %2$@ объект</string>
+			<key>few</key>
+			<string>… и еще %2$@ объекта</string>
+			<key>many</key>
+			<string>… и еще %2$@ объектов</string>
+			<key>other</key>
+			<string>… и еще %2$@ объекта</string>
+		</dict>
+	</dict>
+	<key>delete.notice.delete</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Удален %2$@ объект.</string>
+			<key>few</key>
+			<string>Удалено %2$@ объекта.</string>
+			<key>many</key>
+			<string>Удалено %2$@ объектов.</string>
+			<key>other</key>
+			<string>Удалено %2$@ объекта.</string>
+		</dict>
+	</dict>
+	<key>delete.notice.trash</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>В Корзину перемещен %2$@ объект.</string>
+			<key>few</key>
+			<string>В Корзину перемещено %2$@ объекта.</string>
+			<key>many</key>
+			<string>В Корзину перемещено %2$@ объектов.</string>
+			<key>other</key>
+			<string>В Корзину перемещено %2$@ объекта.</string>
+		</dict>
+	</dict>
+	<key>delete.progress.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ из %2$@ объекта</string>
+			<key>few</key>
+			<string>%3$@ из %2$@ объектов</string>
+			<key>many</key>
+			<string>%3$@ из %2$@ объектов</string>
+			<key>other</key>
+			<string>%3$@ из %2$@ объекта</string>
+		</dict>
+	</dict>
+	<key>delete.report.deleted</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Удален %2$@ объект.</string>
+			<key>few</key>
+			<string>Удалено %2$@ объекта.</string>
+			<key>many</key>
+			<string>Удалено %2$@ объектов.</string>
+			<key>other</key>
+			<string>Удалено %2$@ объекта.</string>
+		</dict>
+	</dict>
+	<key>delete.report.trashed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>В Корзину перемещен %2$@ объект.</string>
+			<key>few</key>
+			<string>В Корзину перемещено %2$@ объекта.</string>
+			<key>many</key>
+			<string>В Корзину перемещено %2$@ объектов.</string>
+			<key>other</key>
+			<string>В Корзину перемещено %2$@ объекта.</string>
+		</dict>
+	</dict>
+	<key>delete.report.untouched</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект не затронут.</string>
+			<key>few</key>
+			<string>%2$@ объекта не затронуты.</string>
+			<key>many</key>
+			<string>%2$@ объектов не затронуто.</string>
+			<key>other</key>
+			<string>%2$@ объекта не затронуто.</string>
+		</dict>
+	</dict>
+	<key>delete.warning.many</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Эти объекты (%2$@) будут удалены сразу. Отменить это действие нельзя.</string>
+			<key>few</key>
+			<string>Эти объекты (%2$@) будут удалены сразу. Отменить это действие нельзя.</string>
+			<key>many</key>
+			<string>Эти объекты (%2$@) будут удалены сразу. Отменить это действие нельзя.</string>
+			<key>other</key>
+			<string>Эти объекты (%2$@) будут удалены сразу. Отменить это действие нельзя.</string>
+		</dict>
+	</dict>
+	<key>fav.removeAll.title</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Удалить %2$@ папку из избранного?</string>
+			<key>few</key>
+			<string>Удалить все %2$@ папки из избранного?</string>
+			<key>many</key>
+			<string>Удалить все %2$@ папок из избранного?</string>
+			<key>other</key>
+			<string>Удалить все %2$@ папки из избранного?</string>
+		</dict>
+	</dict>
+	<key>move.kept.changed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ оригинал изменился после копирования, поэтому остался в папке %3$@; копия в месте назначения содержит прежнюю версию.</string>
+			<key>few</key>
+			<string>%2$@ оригинала изменились после копирования, поэтому остались в папке %3$@; копии в месте назначения содержат прежнюю версию.</string>
+			<key>many</key>
+			<string>%2$@ оригиналов изменились после копирования, поэтому остались в папке %3$@; копии в месте назначения содержат прежнюю версию.</string>
+			<key>other</key>
+			<string>%2$@ оригинала изменились после копирования, поэтому остались в папке %3$@; копии в месте назначения содержат прежнюю версию.</string>
+		</dict>
+	</dict>
+	<key>move.kept.copyMissing</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ оригинал остался в папке %3$@, потому что не удалось проверить его копию.</string>
+			<key>few</key>
+			<string>%2$@ оригинала остались в папке %3$@, потому что не удалось проверить их копии.</string>
+			<key>many</key>
+			<string>%2$@ оригиналов остались в папке %3$@, потому что не удалось проверить их копии.</string>
+			<key>other</key>
+			<string>%2$@ оригинала остались в папке %3$@, потому что не удалось проверить их копии.</string>
+		</dict>
+	</dict>
+	<key>move.kept.notRemovable</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Не удалось удалить %2$@ оригинал (%3$@), он остался в папке %4$@.</string>
+			<key>few</key>
+			<string>Не удалось удалить %2$@ оригинала (%3$@), они остались в папке %4$@.</string>
+			<key>many</key>
+			<string>Не удалось удалить %2$@ оригиналов (%3$@), они остались в папке %4$@.</string>
+			<key>other</key>
+			<string>Не удалось удалить %2$@ оригинала (%3$@), они остались в папке %4$@.</string>
+		</dict>
+	</dict>
+	<key>move.moved</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект перемещен в папку %3$@.</string>
+			<key>few</key>
+			<string>%2$@ объекта перемещены в папку %3$@.</string>
+			<key>many</key>
+			<string>%2$@ объектов перемещено в папку %3$@.</string>
+			<key>other</key>
+			<string>%2$@ объекта перемещено в папку %3$@.</string>
+		</dict>
+	</dict>
+	<key>move.originalsLeft</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>«%3$@» полностью перенесен в папку %4$@, а %2$@ оригинал также остался в папке %5$@.</string>
+			<key>few</key>
+			<string>«%3$@» полностью перенесен в папку %4$@, а %2$@ оригинала также остались в папке %5$@.</string>
+			<key>many</key>
+			<string>«%3$@» полностью перенесен в папку %4$@, а %2$@ оригиналов также остались в папке %5$@.</string>
+			<key>other</key>
+			<string>«%3$@» полностью перенесен в папку %4$@, а %2$@ оригинала также остались в папке %5$@.</string>
+		</dict>
+	</dict>
+	<key>move.skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект пропущен и остался в папке %3$@.</string>
+			<key>few</key>
+			<string>%2$@ объекта пропущены и остались в папке %3$@.</string>
+			<key>many</key>
+			<string>%2$@ объектов пропущено и осталось в папке %3$@.</string>
+			<key>other</key>
+			<string>%2$@ объекта пропущено и осталось в папке %3$@.</string>
+		</dict>
+	</dict>
+	<key>move.untouched</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект не перемещен и остался в папке %3$@.</string>
+			<key>few</key>
+			<string>%2$@ объекта не перемещены и остались в папке %3$@.</string>
+			<key>many</key>
+			<string>%2$@ объектов не перемещено и осталось в папке %3$@.</string>
+			<key>other</key>
+			<string>%2$@ объекта не перемещено и осталось в папке %3$@.</string>
+		</dict>
+	</dict>
+	<key>panel.bytesExact</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ (%2$@ байт)</string>
+			<key>few</key>
+			<string>%3$@ (%2$@ байта)</string>
+			<key>many</key>
+			<string>%3$@ (%2$@ байт)</string>
+			<key>other</key>
+			<string>%3$@ (%2$@ байта)</string>
+		</dict>
+	</dict>
+	<key>panel.size.calculating</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Вычисление… %2$@ объект (Esc — остановить)</string>
+			<key>few</key>
+			<string>Вычисление… %2$@ объекта (Esc — остановить)</string>
+			<key>many</key>
+			<string>Вычисление… %2$@ объектов (Esc — остановить)</string>
+			<key>other</key>
+			<string>Вычисление… %2$@ объекта (Esc — остановить)</string>
+		</dict>
+	</dict>
+	<key>panel.size.unreadable</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>; не удалось прочитать %2$@ папку</string>
+			<key>few</key>
+			<string>; не удалось прочитать %2$@ папки</string>
+			<key>many</key>
+			<string>; не удалось прочитать %2$@ папок</string>
+			<key>other</key>
+			<string>; не удалось прочитать %2$@ папки</string>
+		</dict>
+	</dict>
+	<key>panel.withHidden</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ (скрытых: %2$@)</string>
+			<key>few</key>
+			<string>%3$@ (скрытых: %2$@)</string>
+			<key>many</key>
+			<string>%3$@ (скрытых: %2$@)</string>
+			<key>other</key>
+			<string>%3$@ (скрытых: %2$@)</string>
+		</dict>
+	</dict>
+	<key>path.more</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Еще %2$@…</string>
+			<key>few</key>
+			<string>Еще %2$@…</string>
+			<key>many</key>
+			<string>Еще %2$@…</string>
+			<key>other</key>
+			<string>Еще %2$@…</string>
+		</dict>
+	</dict>
+	<key>sel.dirsOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ из %2$@ папки</string>
+			<key>few</key>
+			<string>%3$@ из %2$@ папок</string>
+			<key>many</key>
+			<string>%3$@ из %2$@ папок</string>
+			<key>other</key>
+			<string>%3$@ из %2$@ папки</string>
+		</dict>
+	</dict>
+	<key>sel.filesOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ из %2$@ файла</string>
+			<key>few</key>
+			<string>%3$@ из %2$@ файлов</string>
+			<key>many</key>
+			<string>%3$@ из %2$@ файлов</string>
+			<key>other</key>
+			<string>%3$@ из %2$@ файла</string>
+		</dict>
+	</dict>
+	<key>sel.matches</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ совпадение</string>
+			<key>few</key>
+			<string>%2$@ совпадения</string>
+			<key>many</key>
+			<string>%2$@ совпадений</string>
+			<key>other</key>
+			<string>%2$@ совпадения</string>
+		</dict>
+	</dict>
+	<key>size.bytes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ байт</string>
+			<key>few</key>
+			<string>%2$@ байта</string>
+			<key>many</key>
+			<string>%2$@ байт</string>
+			<key>other</key>
+			<string>%2$@ байта</string>
+		</dict>
+	</dict>
+	<key>status.selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Выделено: %2$@</string>
+			<key>few</key>
+			<string>Выделено: %2$@</string>
+			<key>many</key>
+			<string>Выделено: %2$@</string>
+			<key>other</key>
+			<string>Выделено: %2$@</string>
+		</dict>
+	</dict>
+	<key>summary.copy.allSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Копирование завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не скопировано.</string>
+			<key>few</key>
+			<string>Копирование завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не скопировано.</string>
+			<key>many</key>
+			<string>Копирование завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не скопировано.</string>
+			<key>other</key>
+			<string>Копирование завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не скопировано.</string>
+		</dict>
+	</dict>
+	<key>summary.copy.doneSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Скопировано: %3$@, пропущен %2$@ файл (уже есть в месте назначения).</string>
+			<key>few</key>
+			<string>Скопировано: %3$@, пропущено %2$@ файла (уже есть в месте назначения).</string>
+			<key>many</key>
+			<string>Скопировано: %3$@, пропущено %2$@ файлов (уже есть в месте назначения).</string>
+			<key>other</key>
+			<string>Скопировано: %3$@, пропущено %2$@ файла (уже есть в месте назначения).</string>
+		</dict>
+	</dict>
+	<key>summary.move.allSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Перемещение завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не перемещено.</string>
+			<key>few</key>
+			<string>Перемещение завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не перемещено.</string>
+			<key>many</key>
+			<string>Перемещение завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не перемещено.</string>
+			<key>other</key>
+			<string>Перемещение завершено: пропущены все файлы (%2$@), они уже есть в месте назначения. Ничего не перемещено.</string>
+		</dict>
+	</dict>
+	<key>summary.move.doneSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Перемещено: %3$@, пропущен %2$@ файл (уже есть в месте назначения).</string>
+			<key>few</key>
+			<string>Перемещено: %3$@, пропущено %2$@ файла (уже есть в месте назначения).</string>
+			<key>many</key>
+			<string>Перемещено: %3$@, пропущено %2$@ файлов (уже есть в месте назначения).</string>
+			<key>other</key>
+			<string>Перемещено: %3$@, пропущено %2$@ файла (уже есть в месте назначения).</string>
+		</dict>
+	</dict>
+	<key>tab.overflow</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Еще %2$@ вкладка</string>
+			<key>few</key>
+			<string>Еще %2$@ вкладки</string>
+			<key>many</key>
+			<string>Еще %2$@ вкладок</string>
+			<key>other</key>
+			<string>Еще %2$@ вкладки</string>
+		</dict>
+	</dict>
+	<key>viewer.lines</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ строка</string>
+			<key>few</key>
+			<string>%2$@ строки</string>
+			<key>many</key>
+			<string>%2$@ строк</string>
+			<key>other</key>
+			<string>%2$@ строки</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

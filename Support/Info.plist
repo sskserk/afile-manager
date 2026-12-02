@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>en-AU</string>
+		<string>en-GB</string>
+		<string>cs</string>
+		<string>de</string>
+		<string>es</string>
+		<string>es-419</string>
+		<string>fr</string>
+		<string>nl</string>
+		<string>pt-BR</string>
+		<string>ru</string>
+		<string>ko</string>
+		<string>zh-Hans</string>
+		<string>zh-Hant</string>
+	</array>
+	<key>CFBundleExecutable</key>
+	<string>FileManager</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.filemanager.FileManager</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>AFile Manager</string>
+	<key>CFBundleDisplayName</key>
+	<string>AFile Manager</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>26.0</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
+	<key>NSSupportsSuddenTermination</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>AFile Manager lists the contents of your Desktop folder when you open it. It never changes files.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>AFile Manager lists the contents of your Documents folder when you open it. It never changes files.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>AFile Manager lists the contents of your Downloads folder when you open it. It never changes files.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>AFile Manager lists the contents of removable volumes when you open them. It never changes files.</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>AFile Manager asks Finder to open its Get Info window for the item you chose. It never changes files.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>AFile Manager lists the contents of mounted volumes when you open them. It never changes files.</string>
+</dict>
+</plist>

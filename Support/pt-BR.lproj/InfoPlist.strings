@@ -1,0 +1,8 @@
+/* AFile Manager (pt-BR): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "O AFile Manager pede ao Finder para abrir a janela Obter Informações do item escolhido. Ele nunca altera arquivos.";
+"NSDesktopFolderUsageDescription" = "O AFile Manager lista o conteúdo da sua pasta Mesa quando você a abre. Ele nunca altera arquivos.";
+"NSDocumentsFolderUsageDescription" = "O AFile Manager lista o conteúdo da sua pasta Documentos quando você a abre. Ele nunca altera arquivos.";
+"NSDownloadsFolderUsageDescription" = "O AFile Manager lista o conteúdo da sua pasta Downloads quando você a abre. Ele nunca altera arquivos.";
+"NSNetworkVolumesUsageDescription" = "O AFile Manager lista o conteúdo dos volumes montados quando você os abre. Ele nunca altera arquivos.";
+"NSRemovableVolumesUsageDescription" = "O AFile Manager lista o conteúdo dos volumes removíveis quando você os abre. Ele nunca altera arquivos.";

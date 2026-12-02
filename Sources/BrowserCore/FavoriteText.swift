@@ -1,0 +1,88 @@
+import Foundation
+
+/// Every user-visible favourites string (017 contracts/header-favorites-ui.md). macOS / cmdr en-US
+/// spelling: L10n.tr("fav.submenu").
+public enum FavoriteText {
+    public static let add = L10n.tr("fav.add")
+    public static let remove = L10n.tr("fav.remove")
+    public static let show = L10n.tr("fav.show")
+    public static let submenu = L10n.tr("fav.submenu")
+    public static let none = L10n.tr("fav.none")
+    public static let open = L10n.tr("common.open")
+    public static let openInNewTab = L10n.tr("fav.openInNewTab")
+    public static let openInOtherPane = L10n.tr("fav.openInOtherPane")
+    public static let rename = L10n.tr("common.renameEllipsis")
+    public static let moveLeft = L10n.tr("fav.moveLeft")
+    public static let moveRight = L10n.tr("fav.moveRight")
+    public static let allFavorites = L10n.tr("fav.all")
+    public static let pathLabel = L10n.tr("fav.pathLabel")
+    public static let notAvailable = L10n.tr("fav.notAvailable")
+
+    // MARK: 018: the window-wide bar and the path row's star
+
+    /// The bar's hint, right of the chips.
+    public static let barHint = L10n.tr("fav.barHint")
+    /// The hint when there are no favourites.
+    public static let barEmptyHint = L10n.tr("fav.barEmptyHint")
+    public static let barLabel = L10n.tr("fav.submenu")
+
+    /// The path row's ☆ / ★ toggle: its tooltip (with ⌃⌘T) and VoiceOver label.
+    public static func starTooltip(isFavorite: Bool) -> String {
+        L10n.tr("fav.withShortcut", isFavorite ? remove : add)
+    }
+
+    public static func starLabel(isFavorite: Bool) -> String { isFavorite ? remove : add }
+
+    /// A chip's tooltip in the shared bar: the path (and why it is dimmed), then the clicks.
+    public static func barChipTooltip(path: String, status: FavoriteStatus) -> String {
+        chipTooltip(path: path, status: status) + "\n" + L10n.tr("fav.barChipClicks")
+    }
+
+    public static func addNamed(_ name: String) -> String { L10n.tr("fav.addNamed", MenuTargets.middleTruncate(name)) }
+    public static func removeNamed(_ name: String) -> String { L10n.tr("fav.removeNamed", MenuTargets.middleTruncate(name)) }
+
+    public static let full = L10n.tr("fav.full", L10n.number(FavoriteList.maxCount))
+    public static let saveFailed = L10n.tr("fav.saveFailed")
+
+    public static func added(_ name: String) -> String { L10n.tr("fav.added", name) }
+    public static func removed(_ name: String) -> String { L10n.tr("fav.removed", name) }
+
+    /// The chip's VoiceOver label (FR-025).
+    public static func chipLabel(_ name: String, current: Bool, available: Bool) -> String {
+        L10n.tr("fav.chip", name) + (current ? L10n.tr("fav.chip.current") : "") + (available ? "" : L10n.tr("fav.chip.notAvailable"))
+    }
+
+    /// The chip's tooltip: the path, and why it is dimmed.
+    public static func chipTooltip(path: String, status: FavoriteStatus) -> String {
+        switch status {
+        case .available: path
+        case .missing, .volumeNotConnected: L10n.tr("fav.dimmed", path, notAvailable)
+        }
+    }
+
+    // MARK: Sheets
+
+    public static func missingTitle(_ name: String) -> String { L10n.tr("fav.missing.title", name) }
+
+    public static func missingDetail(path: String, status: FavoriteStatus) -> String {
+        switch status {
+        case .volumeNotConnected(let volume): L10n.tr("fav.missing.volume", volume)
+        case .missing, .available: L10n.tr("fav.missing.folder", path)
+        }
+    }
+
+    public static let keep = L10n.tr("fav.keep")
+    public static let renameTitle = L10n.tr("fav.rename.title")
+    public static let renameDetail = L10n.tr("fav.rename.detail")
+    public static let renameButton = L10n.tr("common.rename")
+    public static let cancel = L10n.tr("common.cancel")
+
+    public static func removeAllTitle(_ count: Int) -> String {
+        L10n.plural("fav.removeAll.title", count)
+    }
+
+    public static let removeAllDetail = L10n.tr("fav.removeAll.detail")
+    public static let removeAllButton = L10n.tr("fav.removeAll.button")
+    public static let removeAllSettings = L10n.tr("fav.removeAll.settings")
+    public static let settingsNote = L10n.tr("fav.settingsNote")
+}

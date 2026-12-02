@@ -1,0 +1,1429 @@
+import AppKit
+import BrowserCore
+import Quartz
+
+/// One pane: tab strip and path row (018), notice line, and the list. It renders a `PaneModel` and forwards input
+/// to it; all rules live in `BrowserCore`.
+@MainActor
+final class PaneViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, PaneCommands,
+    ItemCommands, SelectionCommands, ContextMenuHandler, NSMenuItemValidation
+{
+    let model: PaneModel
+    /// This pane's tabs; `model` shows the active one (004).
+    let tabs: PaneTabs
+    let tabBar: TabBarView
+    let table = PaneTableView()
+    /// Asks the window to make the other pane active.
+    var onSwitchPane: ((_ backwards: Bool) -> Void)?
+    /// Asks the window to show a folder in the other pane (002 FR-013, FR-019).
+    var onOpenInOtherPane: ((URL) -> Void)?
+    /// Asks the window to swap the two panes (002 FR-012).
+    var onSwapPanes: (() -> Void)?
+    /// Asks the window to copy this pane's selection, else its cursor item, to the other pane
+    /// (003 FR-001, 006 FR-013).
+    var onCopy: (() -> Void)?
+    /// Asks the window to copy these items (a context menu's targets, 006 FR-016) to the other pane.
+    var onCopyItems: (([URL]) -> Void)?
+    /// F6 (007): move the selection, else the cursor item, to the other pane.
+    var onMove: (() -> Void)?
+    /// Move… in a context menu (007): these items to the other pane.
+    var onMoveItems: (([URL]) -> Void)?
+    /// ⇧F6 (008): rename this item (007's Move dialog, in its own folder).
+    var onRename: ((URL) -> Void)?
+    /// 022: delete these items (F8 to the Trash, ⇧F8 permanently), all in this pane's folder.
+    var onDelete: (([DeleteItem], DeleteMode) -> Void)?
+    /// F3 / F4 (008 slots, 009 / 010): open this file in the app's viewer or editor.
+    var onView: ((URL) -> Void)?
+    var onEdit: ((URL) -> Void)?
+    /// Something the function key bar reads changed: folder, cursor, selection, focus (008).
+    var onStateChange: (() -> Void)?
+    /// Whether a copy may start now (none is open or running, FR-046).
+    var canStartCopy: (() -> Bool)?
+    /// "New tab here" in the folder menu (004 FR-028).
+    var onNewTab: (() -> Void)?
+    /// ⌃Tab / ⌃⇧Tab / ⌥⌘→ / ⌥⌘← from the list (004 FR-030).
+    var onCycleTab: ((_ forward: Bool) -> Void)?
+    /// A file drag hovers `target` (005, 007): the operation the window accepts, or none.
+    var fileDragOver: ((DropTarget, NSDraggingInfo) -> NSDragOperation)?
+    /// A file drag is released on `target`: whether the window took it (FR-014).
+    var fileDrop: ((DropTarget, NSDraggingInfo) -> Bool)?
+    /// A file drag left this pane's list or ended.
+    var fileDragLeft: (() -> Void)?
+    /// 012: the list took the keyboard (this pane is now the active one).
+    var onBecameActive: (() -> Void)?
+    /// 012: whether something was typed into the command line (the bare selection keys then type).
+    var commandLineHasText: (() -> Bool)?
+    /// 013: every change the model reports, for a side panel that follows this pane.
+    var onModelChange: ((PaneChange) -> Void)?
+    /// The tabs changed: one opened, closed, moved, pinned, selected, or a new folder landed (015 saves).
+    var onTabsChange: (() -> Void)?
+    /// 013: the folder menu's Info panel / Quick view panel (Far Ctrl+L / Ctrl+Q).
+    var onPanel: ((PanelKind) -> Void)?
+    /// 017: open a favourite in a new tab of this pane (the window opens the tab).
+    var onOpenInNewTab: ((URL) -> Void)?
+    /// 018: the path row was redrawn (folder, focus or favourites changed): the window redraws its bar.
+    var onHeaderChange: (() -> Void)?
+
+    /// 017: the favourites both panes share.
+    let favorites: FavoritesBook
+    let pathBar = PathBarView()
+    /// 028: the working copies of this pane's tab folders (the strip's branch badges).
+    private let gitBranches = GitBranches()
+    private let home = FileManager.default.homeDirectoryForCurrentUser
+
+    private let quickLook = QuickLookSource()
+    /// The last context menu, kept until the next one so its pick always has a live target.
+    private var lastMenu: NSMenu?
+
+    private let noticeLabel = NSTextField(labelWithString: "")
+    /// 023: the commander info line (replaces 006's status text).
+    private let statusBar = PaneStatusBar()
+    /// 027: the quick search box over the status bar, and its state (nil: closed) with the folder it searches.
+    private let quickSearchBar = QuickSearchBar()
+    private var quickSearch: QuickSearch?
+    private var quickSearchFolder: URL?
+    /// 023: a folder's size, only when an explicit calculation already found it (013); never computes one.
+    var knownFolderBytes: ((URL) -> Int64?)?
+    /// 025: the Name column shows full file names (Settings › General, View › Show File Extensions).
+    /// Set by the window for both panes; a change redraws the list in place (every tab shares it).
+    var showsExtensions = false {
+        didSet {
+            guard showsExtensions != oldValue, isViewLoaded else { return }
+            applyExtColumnVisibility()
+            reloadTable { table.reloadData() }
+        }
+    }
+    private let scrollView = NSScrollView()
+    /// The open Select files / Deselect files sheet.
+    private var patternDialog: SelectPatternDialog?
+    private var syncingSelection = false
+    private var syncingSort = false
+    private(set) var isActive = false
+    /// 024: the folder and display paths the path field's editing started with.
+    private var editingFolder: URL?
+    private var editingDisplay: DisplayPaths?
+
+    init(tabs: PaneTabs, favorites: FavoritesBook) {
+        self.tabs = tabs
+        self.favorites = favorites
+        self.model = tabs.model
+        tabBar = TabBarView(side: tabs.side)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func loadView() {
+        let root = PaneRootView()
+        root.onClick = { [weak self] in self?.activate() }
+        root.setAccessibilityRole(.group)
+        root.setAccessibilityLabel(L10n.tr(model.side == .left ? "ax.leftPane" : "ax.rightPane"))
+
+        pathBar.translatesAutoresizingMaskIntoConstraints = false
+        configurePathBar()
+
+        noticeLabel.lineBreakMode = .byTruncatingTail
+        noticeLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        noticeLabel.textColor = .secondaryLabelColor
+        noticeLabel.translatesAutoresizingMaskIntoConstraints = false
+        noticeLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        noticeLabel.isHidden = true
+
+        configureTable()
+        scrollView.documentView = table
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.borderType = .noBorder
+        scrollView.translatesAutoresizingMaskIntoConstraints = false
+
+        statusBar.translatesAutoresizingMaskIntoConstraints = false
+
+        tabBar.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(tabBar)
+        root.addSubview(statusBar)
+        root.addSubview(pathBar)
+        root.addSubview(noticeLabel)
+        root.addSubview(scrollView)
+        quickSearchBar.translatesAutoresizingMaskIntoConstraints = false
+        quickSearchBar.isHidden = true
+        root.addSubview(quickSearchBar)
+        NSLayoutConstraint.activate([
+            // 027: the box covers the status bar while open.
+            quickSearchBar.leadingAnchor.constraint(equalTo: statusBar.leadingAnchor),
+            quickSearchBar.trailingAnchor.constraint(equalTo: statusBar.trailingAnchor),
+            quickSearchBar.topAnchor.constraint(equalTo: statusBar.topAnchor),
+            quickSearchBar.bottomAnchor.constraint(equalTo: statusBar.bottomAnchor),
+            tabBar.topAnchor.constraint(equalTo: root.topAnchor),
+            tabBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            tabBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            tabBar.heightAnchor.constraint(equalToConstant: TabBarView.height),
+            // 017: both header rows have fixed heights (FR-001); nothing in them has an intrinsic width.
+            pathBar.topAnchor.constraint(equalTo: tabBar.bottomAnchor),
+            pathBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            pathBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            pathBar.heightAnchor.constraint(equalToConstant: PathBarView.height),
+            noticeLabel.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 2),
+            noticeLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            noticeLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            scrollView.topAnchor.constraint(equalTo: noticeLabel.bottomAnchor, constant: 2),
+            scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            // 023: the list ends where the bar starts, so its last row and scroller are never covered.
+            scrollView.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+            statusBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            statusBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            statusBar.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+            statusBar.heightAnchor.constraint(equalToConstant: PaneStatusBar.height),
+        ])
+        view = root
+    }
+
+    private func configureTable() {
+        table.style = .fullWidth
+        table.usesAlternatingRowBackgroundColors = false
+        table.allowsMultipleSelection = false
+        table.allowsEmptySelection = false
+        table.allowsColumnReordering = false
+        table.allowsColumnSelection = false
+        table.allowsTypeSelect = false
+        // 015 extension: stock AppKit columns. The user's drags are AppKit's alone (the app never sets
+        // a width after launch); uniform autoresizing keeps the columns filling the pane.
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.rowHeight = 20
+        table.intercellSpacing = NSSize(width: 6, height: 0)
+        table.dataSource = self
+        table.delegate = self
+        table.target = self
+        table.doubleAction = #selector(doubleClicked(_:))
+
+        let widths: [ColumnID: CGFloat] = [.name: 220, .ext: 50, .size: 90, .modified: 125]
+        for id in ColumnID.allCases {
+            let column = NSTableColumn(identifier: id.identifier)
+            column.title = id.title
+            column.width = widths[id] ?? 80
+            column.minWidth = id == .name ? 80 : 40
+            column.resizingMask = [.autoresizingMask, .userResizingMask]
+            column.sortDescriptorPrototype = NSSortDescriptor(key: id.rawValue, ascending: id.sortColumn.defaultAscending)
+            if id == .size { column.headerCell.alignment = .right }
+            table.addTableColumn(column)
+        }
+        // 015 extension: AppKit saves and restores the widths itself, per pane, in the app's defaults
+        // (`NSTableView Columns LeftPaneColumns` / `… RightPaneColumns`). Set after the columns exist.
+        // AppKit also restores its saved sort indicator here; the tab's own sort (004, 015) is the
+        // truth, so that is not taken as a click, and `syncSortIndicator` puts the tab's back.
+        syncingSort = true
+        table.autosaveName = model.side == .left ? "LeftPaneColumns" : "RightPaneColumns"
+        table.autosaveTableColumns = true
+        syncingSort = false
+        applyExtColumnVisibility()
+        table.headerView?.menu = sortHeaderMenu()
+
+        table.onOpen = { [weak self] in self?.model.openCursorRow() }
+        table.onParent = { [weak self] in self?.model.goToParent() }
+        table.onDelete = { [weak self] permanently in self?.startDelete(permanently ? .permanent : .trash) }
+        table.onMoveCursor = { [weak self] index in self?.model.moveCursor(to: index) }
+        table.onSwitchPane = { [weak self] backwards in self?.onSwitchPane?(backwards) }
+        table.onFocusChange = { [weak self] focused in
+            if !focused { self?.closeQuickSearch() }
+            self?.setActive(focused)
+        }
+        table.menuForRow = { [weak self] row in self?.contextMenu(forRow: row) }
+        table.onMenuKey = { [weak self] in self?.popUpMenuAtCursor() }
+        table.onEscape = { [weak self] in self?.quickLook.close() }
+        table.onCycleTab = { [weak self] forward in self?.onCycleTab?(forward) }
+        table.onGoToFolder = { [weak self] in self?.beginPathEditing() }
+        // 027: quick search.
+        table.onQuickSearchKey = { [weak self] event in self?.quickSearchKey(event) ?? false }
+        table.isQuickSearchOpen = { [weak self] in self?.quickSearch != nil }
+        table.onQuickSearchClose = { [weak self] in self?.closeQuickSearch() }
+        table.onQuickSearchPaste = { [weak self] in self?.pasteIntoQuickSearch() }
+        table.onFind = { [weak self] action in self?.find(action) }
+        table.canFind = { [weak self] action in self?.canFind(action) ?? false }
+
+        // Selection (006).
+        table.onToggleSelection = { [weak self] advance in self?.model.toggleSelection(advance: advance) }
+        table.onMoveSelecting = { [weak self] move in self?.model.move(move, extending: true) }
+        table.onSelectAll = { [weak self] in self?.model.selectAll() }
+        table.onInvertSelection = { [weak self] in self?.model.invertSelection() }
+        table.onSelectSameKind = { [weak self] in self?.model.selectSameKind() }
+        table.onSelectFiles = { [weak self] adding in self?.openPatternDialog(adding: adding) }
+        table.onPlainClick = { [weak self] row in self?.model.plainClick(row: row) }
+        table.onCommandClick = { [weak self] row in self?.model.commandClick(row: row) }
+        table.onShiftClick = { [weak self] row in self?.model.shiftClick(row: row) }
+        table.onShiftReleased = { [weak self] in self?.model.endSelectionRange() }
+        table.isRowMarked = { [weak self] row in
+            guard let self, self.model.rows.indices.contains(row) else { return false }
+            return self.model.selection.isSelected(self.model.rows[row])
+        }
+        table.markedItems = { [weak self] in
+            guard let self else { return [] }
+            return self.model.rows.enumerated().compactMap { index, row in
+                guard let entry = row.entry, self.model.selection.isSelected(name: entry.name) else { return nil }
+                return (index, entry.url)
+            }
+        }
+
+        // Drag and drop (005, 007): Copy or Move inside this app (the drop rule decides), Copy only
+        // to other apps, so no other app (or the Trash) can move or remove the original (007
+        // Clarifications); the list takes file URLs and draws the standard row / whole-list
+        // highlight (005 research R6).
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
+        table.registerForDraggedTypes([.fileURL])
+        table.draggingDestinationFeedbackStyle = .regular
+        table.onFileDragLeft = { [weak self] in self?.fileDragLeft?() }
+    }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        model.onChange = { [weak self] change in self?.render(change) }
+        model.onOpenFile = { [weak self] url in
+            guard let self else { return }
+            ItemActions.open(url, report: self.report)
+        }
+        quickLook.currentItem = { [weak self] in self?.quickLookItem }
+        tabBar.onLocation = { [weak self] in self?.showLocationMenu() }
+        tabBar.gitLocation = { [weak self] folder in self?.gitBranches.location(for: folder) }
+        gitBranches.onChange = { [weak self] in
+            guard let self else { return }
+            self.tabBar.update(self.tabs.list, paneActive: self.isActive)
+        }
+        tabs.onChange = { [weak self] in
+            self?.renderTabs()
+            self?.onTabsChange?()
+        }
+        syncSortIndicator()
+        render(.rows)
+        renderTabs()
+    }
+
+    /// Redraws the tab bar (004).
+    func renderTabs() {
+        // 028: check tab folders not seen yet (a new tab, a new folder, the restored session).
+        let folders = tabs.list.tabs.map(\.folder)
+        gitBranches.retain(folders)
+        gitBranches.check(folders, force: false)
+        tabBar.update(tabs.list, paneActive: isActive)
+        renderLocation()
+    }
+
+    /// 028: reads every tab's HEAD again (the window became key, a terminal command ended).
+    func refreshGitBranches() {
+        gitBranches.check(tabs.list.tabs.map(\.folder), force: true)
+    }
+
+
+    // MARK: - Rendering
+
+    private func render(_ change: PaneChange) {
+        switch change {
+        case .rows:
+            // 027: the box searches one folder; a re-read of it keeps the box.
+            if quickSearch != nil, model.folder != quickSearchFolder { closeQuickSearch() }
+            // 028: a landing (new folder, tab shown again) or a watcher re-read: the shown folder's HEAD again.
+            if let folder = model.folder { gitBranches.check([folder], force: true) }
+            renderHeader()
+            table.setAccessibilityLabel(AccessibilityText.pane(model.side, folder: model.folder))
+            reloadTable { table.reloadData() }
+            syncSortIndicator()
+            renderNotice()
+            renderStatus()
+            syncSelection()
+            quickLook.cursorMoved()
+        case .cursor:
+            syncSelection()
+            renderStatusItem()
+            quickLook.cursorMoved()
+        case .notice:
+            renderNotice()
+        case .selection(let announce):
+            renderSelection(announce: announce)
+        }
+        onModelChange?(change)
+        onStateChange?()
+    }
+
+    /// Redraws the marked look of the visible rows and the status line (006).
+    private func renderSelection(announce: String?) {
+        let visible = table.rows(in: table.visibleRect)
+        if visible.length > 0 {
+            for row in visible.location..<(visible.location + visible.length) where model.rows.indices.contains(row) {
+                let marked = model.selection.isSelected(model.rows[row])
+                if let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? EntryRowView {
+                    rowView.marked = marked
+                    rowView.setAccessibilityLabel(AccessibilityText.row(model.rows[row], selected: marked))
+                }
+            }
+            reloadTable {
+                table.reloadData(forRowIndexes: IndexSet(integersIn: visible.location..<(visible.location + visible.length)),
+                             columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
+            }
+        }
+        renderStatus()
+        if let announce {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: announce,
+                .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        }
+    }
+
+    /// 023: both parts of the status bar.
+    private func renderStatus() {
+        renderStatusItem()
+        renderStatusTotals()
+    }
+
+    /// 023: the left part, the item under the cursor (from the entry already read; no disk access).
+    private func renderStatusItem() {
+        let row = model.cursorRow
+        let icon: NSImage? = switch row {
+        case .parent: IconProvider.shared.parentIcon()
+        case .entry(let entry): IconProvider.shared.icon(for: entry)
+        case nil: nil
+        }
+        statusBar.setItem(StatusLine.item(for: row), icon: icon)
+    }
+
+    /// 023: the right part: totals, or the marked items. Also called when a size calculation finishes.
+    func renderStatusTotals() {
+        guard isViewLoaded else { return }
+        let known = knownFolderBytes
+        statusBar.setTotals(StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) })
+    }
+
+    private func renderNotice() {
+        let text = model.notice ?? (model.isEmptyFolder ? PanelText.emptyFolder : nil)
+        noticeLabel.stringValue = text ?? ""
+        noticeLabel.isHidden = text == nil
+        noticeLabel.textColor = model.notice != nil ? .systemOrange : .tertiaryLabelColor
+        if let notice = model.notice {
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: notice,
+                .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ])
+        }
+    }
+
+    /// A reload makes the table re-check its selection, which can post a change to row 0; the
+    /// model's cursor is the truth, so that change is ignored and `syncSelection` puts it back
+    /// (009: the cursor survives a re-read, e.g. after the viewer closes).
+    private func reloadTable(_ reload: () -> Void) {
+        let wasSyncing = syncingSelection
+        syncingSelection = true
+        reload()
+        syncingSelection = wasSyncing
+        if model.rows.indices.contains(model.cursor), table.selectedRow != model.cursor { syncSelection() }
+    }
+
+    private func syncSelection() {
+        guard model.rows.indices.contains(model.cursor) else { return }
+        syncingSelection = true
+        table.selectRowIndexes(IndexSet(integer: model.cursor), byExtendingSelection: false)
+        syncingSelection = false
+        table.scrollRowToVisible(model.cursor)
+    }
+
+    private func syncSortIndicator() {
+        syncingSort = true
+        table.sortDescriptors = [NSSortDescriptor(key: ColumnID(model.sort.column).rawValue, ascending: model.sort.ascending)]
+        table.highlightedTableColumn = table.tableColumn(withIdentifier: ColumnID(model.sort.column).identifier)
+        syncingSort = false
+        showExtSortOnNameHeader()
+    }
+
+    // MARK: - Ext column while extensions are in names (025 follow-up)
+
+    /// With full names shown the Ext column is redundant, so it is hidden; sorting by extension stays
+    /// available from View › Sort by Ext (⌘2) and the column header's right-click menu.
+    private func applyExtColumnVisibility() {
+        guard let ext = table.tableColumn(withIdentifier: ColumnID.ext.identifier) else { return }
+        if ext.isHidden != showsExtensions { ext.isHidden = showsExtensions }
+        syncSortIndicator()
+    }
+
+    /// Sorting by a hidden Ext column: the Name header carries the arrow and says so in its title.
+    private func showExtSortOnNameHeader() {
+        guard let name = table.tableColumn(withIdentifier: ColumnID.name.identifier) else { return }
+        let byHiddenExt = showsExtensions && model.sort.column == .ext
+        name.title = byHiddenExt ? L10n.tr("pane.nameByExt", ColumnID.name.title) : ColumnID.name.title
+        if byHiddenExt {
+            let arrow = NSImage(named: model.sort.ascending ? "NSAscendingSortIndicator" : "NSDescendingSortIndicator")
+            table.setIndicatorImage(arrow, in: name)
+            table.highlightedTableColumn = name
+        } else if model.sort.column != .name {
+            table.setIndicatorImage(nil, in: name)
+        }
+        table.headerView?.needsDisplay = true
+    }
+
+    /// Right-click on the column headers: every sort, including Ext when its column is hidden.
+    private func sortHeaderMenu() -> NSMenu {
+        let menu = NSMenu(title: L10n.tr("pane.sort"))
+        menu.autoenablesItems = false
+        let items: [(String, Selector, SortColumn)] = [
+            (L10n.tr("menu.sortByName"), #selector(sortByName(_:)), .name), (L10n.tr("menu.sortByExt"), #selector(sortByExt(_:)), .ext),
+            (L10n.tr("menu.sortBySize"), #selector(sortBySize(_:)), .size), (L10n.tr("menu.sortByModified"), #selector(sortByModified(_:)), .modified),
+        ]
+        for (title, action, column) in items {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = column
+            menu.addItem(item)
+        }
+        menu.delegate = headerMenuDelegate
+        return menu
+    }
+
+    private lazy var headerMenuDelegate = HeaderSortMenuDelegate { [weak self] in self?.model.sort.column }
+
+    // MARK: - Quick search (027)
+
+    /// Each row's file name for the search; nil for `..`.
+    private var searchNames: [String?] { model.rows.map { $0.entry?.name } }
+
+    /// A key from the list: opens the box (⌥ + key), or acts on the open box. `true`: the key was taken.
+    private func quickSearchKey(_ event: NSEvent) -> Bool {
+        guard let window = view.window, window.attachedSheet == nil else { return false }
+        let key = KeyPress(event)
+        guard quickSearch != nil else {
+            guard let text = QuickSearchKeys.opening(key) else { return false }
+            openQuickSearch()
+            typeIntoQuickSearch(text)
+            return true
+        }
+        switch QuickSearchKeys.action(key) {
+        case .type(let text):
+            typeIntoQuickSearch(text)
+        case .deleteBackward:
+            quickSearch?.deleteBackward()
+            renderQuickSearch()
+        case .clear:
+            quickSearch?.clear()
+            renderQuickSearch()
+        case .next:
+            stepQuickSearch(forward: true)
+        case .previous:
+            stepQuickSearch(forward: false)
+        case .close:
+            closeQuickSearch()
+        case .closeAndPass:
+            closeQuickSearch()
+            return false
+        case .pass:
+            return false
+        case .ignore:
+            break
+        }
+        return true
+    }
+
+    private func openQuickSearch() {
+        guard quickSearch == nil else { return }
+        quickSearch = QuickSearch()
+        quickSearchFolder = model.folder
+        quickSearchBar.isHidden = false
+        renderQuickSearch()
+        announce(QuickSearchText.accessibilityLabel)
+    }
+
+    func closeQuickSearch() {
+        guard quickSearch != nil else { return }
+        quickSearch = nil
+        quickSearchFolder = nil
+        quickSearchBar.isHidden = true
+    }
+
+    private func typeIntoQuickSearch(_ text: String) {
+        guard var search = quickSearch else { return }
+        let row = search.type(text, names: searchNames, cursor: model.cursor)
+        quickSearch = search
+        if let row { model.moveCursor(to: row) }
+        renderQuickSearch()
+        if let rejected = search.rejected { announce(QuickSearchText.noMatch(search.pattern + rejected)) }
+    }
+
+    private func stepQuickSearch(forward: Bool) {
+        guard var search = quickSearch else { return }
+        let row = search.step(forward: forward, names: searchNames, cursor: model.cursor)
+        quickSearch = search
+        if let row { model.moveCursor(to: row) }
+        renderQuickSearch()
+    }
+
+    private func renderQuickSearch() {
+        guard let quickSearch else { return }
+        quickSearchBar.show(quickSearch)
+    }
+
+    /// ⌘V while open: the clipboard's first line, control characters as spaces.
+    private func pasteIntoQuickSearch() {
+        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        typeIntoQuickSearch(CommandLineKeys.pasteText(text))
+    }
+
+    private func find(_ action: NSTextFinder.Action) {
+        switch action {
+        case .showFindInterface:
+            openQuickSearch()
+        case .nextMatch:
+            stepQuickSearch(forward: true)
+        case .previousMatch:
+            stepQuickSearch(forward: false)
+        default:
+            break
+        }
+    }
+
+    private func canFind(_ action: NSTextFinder.Action) -> Bool {
+        guard let window = view.window, window.attachedSheet == nil, window.firstResponder === table else { return false }
+        switch action {
+        case .showFindInterface: return true
+        case .nextMatch, .previousMatch: return quickSearch?.pattern.isEmpty == false
+        default: return false
+        }
+    }
+
+    // MARK: - Active pane
+
+    func activate() {
+        view.window?.makeFirstResponder(table)
+    }
+
+    private func setActive(_ active: Bool) {
+        // 024: typing into the path field keeps the pane active.
+        let active = active || pathBar.isEditing
+        isActive = active
+        if active { onBecameActive?() }
+        renderHeader()
+        view.setAccessibilityLabel(L10n.tr(model.side == .left ? (active ? "ax.leftPaneActive" : "ax.leftPane") : (active ? "ax.rightPaneActive" : "ax.rightPane")))
+        renderTabs()
+        onStateChange?()
+    }
+
+    /// What the function key bar and the File menu's validation read (008 FR-011).
+    var functionKeyContext: FunctionKeyContext {
+        FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
+    }
+
+    // MARK: - NSTableViewDataSource / Delegate
+
+    func numberOfRows(in tableView: NSTableView) -> Int {
+        model.rows.count
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let tableColumn, let id = ColumnID(rawValue: tableColumn.identifier.rawValue),
+              model.rows.indices.contains(row) else { return nil }
+        let entryRow = model.rows[row]
+        return EntryCells.view(for: id, row: entryRow, marked: model.selection.isSelected(entryRow),
+                               showingExtensions: showsExtensions, in: tableView)
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let rowView = (tableView.makeView(withIdentifier: EntryRowView.identifier, owner: nil) as? EntryRowView)
+            ?? { let v = EntryRowView(); v.identifier = EntryRowView.identifier; return v }()
+        if model.rows.indices.contains(row) {
+            let marked = model.selection.isSelected(model.rows[row])
+            rowView.marked = marked
+            rowView.setAccessibilityLabel(AccessibilityText.row(model.rows[row], selected: marked))
+        }
+        return rowView
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        guard !syncingSelection, table.selectedRow >= 0 else { return }
+        model.moveCursor(to: table.selectedRow)
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        guard !syncingSort else { return }
+        // AppKit proposes its own toggle; the core decides the real order (research.md R7).
+        let key = tableView.sortDescriptors.first?.key ?? oldDescriptors.first?.key
+        guard let key, let id = ColumnID(rawValue: key) else { return syncSortIndicator() }
+        model.choose(id.sortColumn)
+        syncSortIndicator()
+    }
+
+    // MARK: - Drag and drop (005)
+
+    /// A row drags its own item as a file URL; `..` never drags (FR-001–FR-003).
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+        guard model.rows.indices.contains(row), let entry = model.rows[row].entry else { return nil }
+        return DragSupport.pasteboardItem(for: entry.url)
+    }
+
+    // Nothing happens when a drag session ends, whatever the receiver reports (FR-004): no
+    // `draggingSession(_:endedAt:operation:)` handler on purpose.
+
+    /// Hover: the row under the pointer decides the target (FR-005); the window decides the
+    /// verdict. Accepted folder rows are highlighted alone, anything else as the whole list.
+    func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
+                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        let pointRow = table.row(at: table.convert(info.draggingLocation, from: nil))
+        guard let target = DropRules.listTarget(rows: model.rows, row: pointRow, paneFolder: model.folder),
+              let operation = fileDragOver?(target, info), !operation.isEmpty else { return [] }
+        if case .row(let index) = target.place {
+            table.setDropRow(index, dropOperation: .on)
+        } else {
+            table.setDropRow(-1, dropOperation: .on)
+        }
+        return operation
+    }
+
+    /// Release: the row AppKit hands back is the one `validateDrop` set, resolved the same way.
+    func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        guard let target = DropRules.listTarget(rows: model.rows, row: row, paneFolder: model.folder) else {
+            return false
+        }
+        return fileDrop?(target, info) ?? false
+    }
+
+    @objc private func doubleClicked(_ sender: Any?) {
+        let row = table.clickedRow
+        guard row >= 0 else { return }
+        model.moveCursor(to: row)
+        model.openCursorRow()
+    }
+
+    // MARK: - Context menus (002)
+
+    /// Right-click on `row` (−1: the empty area). Activates the pane; a row also takes the
+    /// cursor. `..` and the empty area get the folder menu (FR-001, FR-002, FR-008).
+    private func contextMenu(forRow row: Int) -> NSMenu? {
+        activate()
+        if model.rows.indices.contains(row) { model.moveCursor(to: row) }
+        if row >= 0, model.rows.indices.contains(row), let entry = model.rows[row].entry {
+            // Inside the selection: the menu acts on all of it; outside: on this row only (006 FR-016).
+            let targets = model.selection.isSelected(name: entry.name) ? model.selectedEntries : [entry]
+            let favorite = MenuTargets.applies(.addToFavorites, to: entry.kind) ? favorites.contains(entry.url) : nil
+            lastMenu = ContextMenuBuilder.menu(ContextMenus.rowMenu(for: entry, targets: targets, favorite: favorite),
+                                               kind: .row,
+                                               target: entry.url, targets: targets.map(\.url), name: entry.name,
+                                               sameKind: model.sameKind, handler: self)
+        } else {
+            lastMenu = folderMenu()
+        }
+        return lastMenu
+    }
+
+    private func folderMenu() -> NSMenu? {
+        guard let folder = model.folder else { return nil }
+        return ContextMenuBuilder.menu(ContextMenus.folderMenu(favorite: favorites.contains(folder)), kind: .folder,
+                                       target: folder,
+                                       name: MenuTargets.folderName(of: folder), handler: self)
+    }
+
+    /// Shift-F10 / menu key: the cursor row's menu at the cursor row (FR-003).
+    private func popUpMenuAtCursor() {
+        let row = model.cursorRow == nil ? -1 : model.cursor
+        guard let menu = contextMenu(forRow: row) else { return }
+        // Just below the cursor row (the table is flipped), or the top of the visible area.
+        let rect = row >= 0 ? table.rect(ofRow: row) : NSRect(origin: table.visibleRect.origin, size: .zero)
+        menu.popUp(positioning: nil, at: NSPoint(x: rect.minX + 24, y: rect.maxY), in: table)
+    }
+
+    private var report: ItemActions.Report {
+        { [weak self] message in self?.model.showNotice(message) }
+    }
+
+    /// The cursor entry Quick Look previews (not `..`, not a broken link).
+    private var quickLookItem: URL? {
+        guard let entry = model.cursorRow?.entry, MenuTargets.applies(.quickLook, to: entry.kind) else { return nil }
+        return entry.url
+    }
+
+    func perform(_ item: MenuItem, primary target: URL, targets: [URL], kind: MenuKind) {
+        switch item {
+        case .open:
+            ItemActions.open(target, report: report)
+        case .openWith:
+            break // a submenu
+        case .copy:
+            // The menu's items: the selection when the right-click was in it, else that row.
+            onCopyItems?(targets)
+        case .move:
+            onMoveItems?(targets)
+        case .moveToTrash:
+            deleteItems(targets, .trash)
+        case .deletePermanently:
+            deleteItems(targets, .permanent)
+        case .showInFinder:
+            ItemActions.showInFinder(target)
+        case .openTerminalHere:
+            let folder = model.folder ?? target
+            let row = kind == .row ? model.rows.first { $0.entry?.url == target } : nil
+            ItemActions.openTerminal(in: MenuTargets.terminalFolder(cursor: row, folder: folder), report: report)
+        case .share:
+            break // the system's own item
+        case .copyName:
+            ItemActions.copy(MenuTargets.lines(targets, names: true))
+        case .copyPath:
+            ItemActions.copy(MenuTargets.lines(targets, names: false))
+        case .copyFolderName:
+            ItemActions.copy(MenuTargets.folderName(of: target))
+        case .openInOtherPane, .openFolderInOtherPane:
+            onOpenInOtherPane?(target)
+        case .getInfo:
+            ItemActions.getInfo(target, report: report)
+        case .quickLook:
+            quickLook.toggle()
+        case .swapPanes:
+            onSwapPanes?()
+        case .newTabHere:
+            onNewTab?()
+        case .infoPanel:
+            onPanel?(.info)
+        case .quickViewPanel:
+            onPanel?(.quickView)
+        case .toggleSelection:
+            model.toggleSelection(advance: false)
+        case .selectAll:
+            model.selectAll()
+        case .deselectAll:
+            model.deselectAll()
+        case .selectSameKind:
+            model.selectSameKind()
+        case .invertSelection:
+            model.invertSelection()
+        case .selectFiles:
+            openPatternDialog(adding: true)
+        case .deselectFiles:
+            openPatternDialog(adding: false)
+        case .addToFavorites:
+            addFavorite(target)
+        case .removeFromFavorites:
+            removeFavorite(target)
+        }
+    }
+
+    func open(_ targets: [URL], with app: URL) {
+        ItemActions.open(targets, with: app, report: report)
+    }
+
+    func chooseApp(for targets: [URL]) {
+        ItemActions.chooseAppAndOpen(targets, window: view.window, report: report)
+    }
+
+    // MARK: - Favorites (017)
+
+    /// How a favourite opens.
+    enum FavoriteOpening {
+        /// In this pane, under 004's pinned-tab rule.
+        case here
+        case newTab
+        case otherPane
+    }
+
+    private func configurePathBar() {
+        pathBar.onActivate = { [weak self] in self?.activate() }
+        pathBar.folderMenu = { [weak self] in
+            guard let self else { return nil }
+            self.lastMenu = self.folderMenu()
+            return self.lastMenu
+        }
+        // 024: type a path into the field: Return goes, Tab completes, Esc cancels.
+        pathBar.onEditRequest = { [weak self] in self?.beginPathEditing() }
+        pathBar.onSubmit = { [weak self] text in self?.goToTypedPath(text) ?? true }
+        pathBar.onComplete = { [weak self] text in self?.completePath(text) ?? .noMatch }
+        pathBar.onEditingEnd = { [weak self] refocus in self?.pathEditingEnded(refocus: refocus) }
+        // 018: the path row's ☆ / ★ adds or removes this folder.
+        pathBar.onToggleFavorite = { [weak self] in
+            guard let self, let folder = self.model.folder else { return }
+            self.toggleFavorite(folder)
+        }
+    }
+
+    /// Redraws the path row (folder, ☆ / ★) and tells the window, whose favourites bar highlights the
+    /// focused pane's folder (018).
+    func renderHeader() {
+        guard isViewLoaded else { return }
+        // 024: the folder changed under the editing (a tab closed, a drop): cancel it.
+        if pathBar.isEditing, model.folder.map(PathText.fullPath) != editingFolder.map(PathText.fullPath) {
+            pathBar.endEditing(refocus: pathBar.editorHasKeyboard)
+        }
+        pathBar.update(folder: model.folder, home: home, active: isActive,
+                       isFavorite: model.folder.map(favorites.contains))
+        renderLocation()
+        onHeaderChange?()
+    }
+
+    // MARK: - Typed path (024)
+
+    /// Turns the path field into a text field holding this folder's display form, all selected.
+    func beginPathEditing() {
+        guard isViewLoaded, let folder = model.folder, view.window != nil else { return }
+        if !pathBar.isEditing { activate() }
+        let display = DisplayPaths.current(including: [folder], home: home)
+        editingDisplay = display
+        editingFolder = folder
+        pathBar.beginEditing(text: display.display(PathText.fullPath(folder)))
+        isActive = true
+        renderHeader()
+    }
+
+    /// Return in the path field: go there (a file: its folder, cursor on it). False when nothing is there.
+    private func goToTypedPath(_ text: String) -> Bool {
+        let display = editingDisplay ?? DisplayPaths.current(including: [], home: home)
+        switch TypedPath.locate(text, base: model.folder, home: home, display: display) {
+        case .empty:
+            pathBar.endEditing(refocus: true)
+        case .notFound:
+            return false
+        case .folder(let url):
+            pathBar.endEditing(refocus: true)
+            if model.folder.map(PathText.fullPath) != PathText.fullPath(url) { model.open(folder: url) }
+        case .file(let folder, let name):
+            pathBar.endEditing(refocus: true)
+            if model.folder.map(PathText.fullPath) == PathText.fullPath(folder),
+               let row = model.rows.firstIndex(where: { $0.entry?.name == name }) {
+                model.moveCursor(to: row)
+            } else {
+                model.open(folder: folder, placingCursorOn: name)
+            }
+        }
+        return true
+    }
+
+    /// Tab in the path field: the shown folder's listing when completing in it, else one read of the
+    /// named folder (FR-010).
+    private func completePath(_ text: String) -> PathCompletion.Step {
+        let display = editingDisplay ?? DisplayPaths.current(including: [], home: home)
+        let listing = model.listing
+        return PathCompletion.step(for: text, base: model.folder, home: home, display: display,
+                                   showHidden: model.showHidden) { folder in
+            if let listing, PathText.fullPath(listing.folder) == PathText.fullPath(folder) {
+                return PathCompletion.candidates(of: listing)
+            }
+            return PathCompletion.list(folder)
+        }
+    }
+
+    private func pathEditingEnded(refocus: Bool) {
+        editingFolder = nil
+        editingDisplay = nil
+        if refocus {
+            activate()
+        } else {
+            setActive(view.window?.firstResponder === table)
+        }
+    }
+
+    // MARK: - Location menu (020, Far's Change drive)
+
+    /// The startup disk's name, read once (the button's tooltip outside home and the volumes).
+    private static let startupName = PathRules.displayName(of: URL(filePath: "/", directoryHint: .isDirectory))
+
+    /// The tab strip's location button follows the folder; from the path alone (nothing is read).
+    private func renderLocation() {
+        guard isViewLoaded else { return }
+        let folder = model.folder
+        tabBar.updateLocation(kind: LocationMenu.buttonKind(for: folder, home: home),
+                              name: LocationMenu.buttonName(for: folder, home: home, startupName: Self.startupName))
+    }
+
+    /// The location menu for this pane, built now. `tab`: the right-clicked tab it acts on (nil: the
+    /// active one); `hotkeys`: the digits 1–9.
+    func locationMenu(tab: TabID? = nil, hotkeys: Bool = true) -> NSMenu {
+        let menu = NSMenu(title: LocationText.switchLocation)
+        menu.autoenablesItems = false
+        let folder = tab.flatMap { tabs.list.tab($0)?.folder } ?? model.folder
+        LocationMenus.fill(menu, groups: LocationMenus.groups(current: folder, favorites: favorites.items),
+                           hotkeys: hotkeys, action: #selector(locationPicked(_:)), target: self, tab: tab)
+        return menu
+    }
+
+    /// The button, ⌥F1 / ⌥F2 and the Tab menu: the menu under this pane's location button.
+    func showLocationMenu() {
+        let menu = locationMenu()
+        lastMenu = menu
+        tabBar.popUpLocationMenu(menu)
+    }
+
+    /// A row picked: that pane's active tab (or the right-clicked one) goes there and the pane takes the
+    /// keyboard; ⌘ opens a new tab instead (018's ⌘-click on a chip).
+    @objc private func locationPicked(_ sender: NSMenuItem) {
+        guard let pick = sender.representedObject as? LocationPick else { return }
+        let newTab = NSApp.currentEvent?.modifierFlags.contains(.command) == true
+        if let tab = pick.tab { tabs.select(tab) }
+        let row = pick.row
+        if row.kind.isFavorite {
+            openFavorite(path: row.path, newTab ? .newTab : .here)
+            return
+        }
+        activate()
+        guard PathRules.isExistingFolder(row.url) else {
+            model.showNotice(LocationText.gone(PathRules.displayName(of: row.url)))
+            return
+        }
+        if newTab {
+            onOpenInNewTab?(row.url)
+        } else if model.folder.flatMap(FavoriteList.key) != row.path {
+            model.open(folder: row.url)
+        }
+    }
+
+    /// Opens the favourite at `path` (FR-009, FR-010). A folder that isn't there is explained first.
+    func openFavorite(path: String, _ opening: FavoriteOpening) {
+        guard let favorite = favorites.list.favorite(path: path) else { return }
+        let status = FavoriteStatus.of(path: path)
+        guard status.isAvailable else {
+            renderHeader()
+            return explainMissing(favorite, status: status)
+        }
+        switch opening {
+        case .here:
+            activate()
+            guard model.folder.flatMap(FavoriteList.key) != path else { return }
+            model.open(folder: favorite.url)
+        case .newTab:
+            activate()
+            onOpenInNewTab?(favorite.url)
+        case .otherPane:
+            onOpenInOtherPane?(favorite.url)
+        }
+    }
+
+    /// ★▾ and ⌃D: every favourite (1–9 on the first nine), then Add / Remove for this folder. 018: the
+    /// window pops it up under the shared bar's ★▾; its picks open in this pane.
+    func favoritesMenu() -> NSMenu {
+        let menu = NSMenu(title: FavoriteText.submenu)
+        menu.autoenablesItems = false
+        if favorites.items.isEmpty {
+            let none = NSMenuItem(title: FavoriteText.none, action: nil, keyEquivalent: "")
+            none.isEnabled = false
+            menu.addItem(none)
+        }
+        for (index, favorite) in favorites.items.enumerated() {
+            let item = FavoriteMenus.item(for: favorite, action: #selector(favoritePicked(_:)), target: self)
+            if index < 9 {
+                // cmdr: a digit opens that favourite while the menu is open (never in the menu bar).
+                item.keyEquivalent = String(index + 1)
+                item.keyEquivalentModifierMask = []
+            }
+            menu.addItem(item)
+        }
+        // 019: the cloud drives on this Mac (not favourites: found now, never saved); none, no section.
+        let cloud = FavoriteMenus.cloudItems(action: #selector(cloudDrivePicked(_:)), target: self)
+        if !cloud.isEmpty {
+            menu.addItem(.separator())
+            menu.addItem(.sectionHeader(title: CloudText.section))
+            for item in cloud { menu.addItem(item) }
+        }
+        if let folder = model.folder {
+            menu.addItem(.separator())
+            let isFavorite = favorites.contains(folder)
+            let name = MenuTargets.folderName(of: folder)
+            let toggle = NSMenuItem(title: isFavorite ? FavoriteText.removeNamed(name) : FavoriteText.addNamed(name),
+                                    action: #selector(toggleCurrentFolder(_:)), keyEquivalent: "")
+            toggle.target = self
+            KeyEquivalents.apply(.toggleFavorite, to: toggle)
+            menu.addItem(toggle)
+        }
+        lastMenu = menu
+        return menu
+    }
+
+    @objc private func cloudDrivePicked(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        openCloudDrive(path: path)
+    }
+
+    /// 019: opens a cloud drive's root here; one that left since the menu was built is explained.
+    func openCloudDrive(path: String) {
+        let url = URL(filePath: path, directoryHint: .isDirectory)
+        activate()
+        guard PathRules.isExistingFolder(url) else {
+            model.showNotice(CloudText.driveGone(PathRules.displayName(of: url)))
+            return
+        }
+        guard model.folder.flatMap(FavoriteList.key) != path else { return }
+        model.open(folder: url)
+    }
+
+    @objc private func favoritePicked(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String else { return }
+        openFavorite(path: path, .here)
+    }
+
+    @objc private func toggleCurrentFolder(_ sender: Any?) {
+        guard let folder = model.folder else { return }
+        toggleFavorite(folder)
+    }
+
+    /// ⌃⌘T and the ★▾ menu's last item: the folder joins or leaves the favourites.
+    func toggleFavorite(_ folder: URL) {
+        if favorites.contains(folder) { removeFavorite(folder) } else { addFavorite(folder) }
+    }
+
+    func addFavorite(_ url: URL) {
+        switch favorites.add(url) {
+        case .added:
+            if favorites.lastSaveFailed { model.showNotice(FavoriteText.saveFailed) }
+            announce(FavoriteText.added(favorites.favorite(for: url)?.name ?? url.lastPathComponent))
+        case .full:
+            model.showNotice(FavoriteText.full)
+        case .duplicate, .invalid:
+            break
+        }
+    }
+
+    func removeFavorite(_ url: URL) {
+        guard let favorite = favorites.favorite(for: url) else { return }
+        remove(favorite)
+    }
+
+    private func remove(_ favorite: Favorite) {
+        guard favorites.remove(path: favorite.path) else { return }
+        if favorites.lastSaveFailed { model.showNotice(FavoriteText.saveFailed) }
+        announce(FavoriteText.removed(favorite.name))
+    }
+
+    private func announce(_ text: String) {
+        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+            .announcement: text,
+            .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+        ])
+    }
+
+    /// A chip's own menu (017 FR-015); 018: built by the focused pane, so its items act on it.
+    func chipMenu(for path: String) -> NSMenu? {
+        guard let favorite = favorites.list.favorite(path: path) else { return nil }
+        let menu = NSMenu(title: favorite.name)
+        menu.autoenablesItems = false
+        let header = NSMenuItem(title: favorite.path, action: nil, keyEquivalent: "")
+        header.isEnabled = false
+        menu.addItem(header)
+        menu.addItem(.separator())
+        func add(_ title: String, _ action: Selector, enabled: Bool = true) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = path
+            item.isEnabled = enabled
+            menu.addItem(item)
+        }
+        add(FavoriteText.open, #selector(chipOpen(_:)))
+        add(FavoriteText.openInNewTab, #selector(chipOpenInNewTab(_:)))
+        add(FavoriteText.openInOtherPane, #selector(chipOpenInOtherPane(_:)))
+        menu.addItem(.separator())
+        add(FavoriteText.rename, #selector(chipRename(_:)))
+        add(FavoriteText.moveLeft, #selector(chipMoveLeft(_:)), enabled: favorites.list.canMove(path: path, by: -1))
+        add(FavoriteText.moveRight, #selector(chipMoveRight(_:)), enabled: favorites.list.canMove(path: path, by: 1))
+        menu.addItem(.separator())
+        add(FavoriteText.remove, #selector(chipRemove(_:)))
+        lastMenu = menu
+        return menu
+    }
+
+    @objc private func chipOpen(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { openFavorite(path: path, .here) }
+    }
+
+    @objc private func chipOpenInNewTab(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { openFavorite(path: path, .newTab) }
+    }
+
+    @objc private func chipOpenInOtherPane(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { openFavorite(path: path, .otherPane) }
+    }
+
+    @objc private func chipMoveLeft(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { favorites.move(path: path, by: -1) }
+    }
+
+    @objc private func chipMoveRight(_ sender: NSMenuItem) {
+        if let path = sender.representedObject as? String { favorites.move(path: path, by: 1) }
+    }
+
+    @objc private func chipRemove(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String, let favorite = favorites.list.favorite(path: path) else { return }
+        remove(favorite)
+    }
+
+    /// Rename… (FR-016): the label only; an empty one goes back to the folder's name.
+    @objc private func chipRename(_ sender: NSMenuItem) {
+        guard let path = sender.representedObject as? String, let favorite = favorites.list.favorite(path: path),
+              let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = FavoriteText.renameTitle
+        alert.informativeText = FavoriteText.renameDetail
+        alert.addButton(withTitle: FavoriteText.renameButton)
+        alert.addButton(withTitle: FavoriteText.cancel)
+        let field = NSTextField(string: favorite.name)
+        field.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
+        field.placeholderString = Favorite.folderName(path)
+        field.setAccessibilityLabel(L10n.tr("fav.nameField"))
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard response == .alertFirstButtonReturn, let self else { return }
+                self.favorites.rename(path: path, to: field.stringValue)
+                if self.favorites.lastSaveFailed { self.model.showNotice(FavoriteText.saveFailed) }
+                self.activate()
+            }
+        }
+    }
+
+    /// FR-019: a favourite whose folder isn't there is explained, and kept unless the user removes it.
+    private func explainMissing(_ favorite: Favorite, status: FavoriteStatus) {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = FavoriteText.missingTitle(favorite.name)
+        alert.informativeText = FavoriteText.missingDetail(path: favorite.path, status: status)
+        alert.addButton(withTitle: FavoriteText.keep)
+        alert.addButton(withTitle: FavoriteText.remove)
+        alert.beginSheetModal(for: window) { [weak self] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if response == .alertSecondButtonReturn { self.remove(favorite) }
+                self.activate()
+            }
+        }
+    }
+
+    // MARK: - Selection commands (006, Select menu)
+
+    /// `+` / `-`: the pattern sheet; applied to this pane on Return.
+    func openPatternDialog(adding: Bool) {
+        guard let window = view.window, window.attachedSheet == nil, patternDialog == nil,
+              canStartCopy?() ?? true else { return }
+        let dialog = SelectPatternDialog(adding: adding, countMatches: { [weak self] pattern in
+            self?.model.matchCount(pattern: pattern) ?? 0
+        }) { [weak self] pattern in
+            guard let self else { return }
+            self.patternDialog = nil
+            if let pattern { self.model.apply(pattern: pattern, adding: adding) }
+            self.activate()
+        }
+        patternDialog = dialog
+        dialog.present(on: window)
+    }
+
+    @objc func deselectAllCommand(_ sender: Any?) { model.deselectAll() }
+    @objc func invertSelectionCommand(_ sender: Any?) { model.invertSelection() }
+    @objc func selectSameKindCommand(_ sender: Any?) { model.selectSameKind() }
+    @objc func selectFilesCommand(_ sender: Any?) { openPatternDialog(adding: true) }
+    @objc func deselectFilesCommand(_ sender: Any?) { openPatternDialog(adding: false) }
+
+    /// Bare-key items (`*`, `+`, `-`, ⌥⇧=) act only while this list has the keyboard and no sheet
+    /// is up, so those characters still reach a dialog's text field (research R5).
+    private var listHasKeyboard: Bool {
+        guard let window = view.window else { return false }
+        return window.attachedSheet == nil && window.firstResponder === table && commandLineHasText?() != true
+    }
+
+    // MARK: - Quick Look panel control (responder chain)
+
+    // The panel calls these on the main thread; they are imported without isolation.
+    override nonisolated func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        true
+    }
+
+    override nonisolated func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            QLPreviewPanel.shared().dataSource = quickLook
+            QLPreviewPanel.shared().reloadData()
+        }
+    }
+
+    override nonisolated func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            QLPreviewPanel.shared().dataSource = nil
+        }
+    }
+
+    // MARK: - Item commands (menu bar, 002 FR-021)
+
+    /// The cursor row's item, or the folder on `..`.
+    private var commandTarget: URL? {
+        model.folder.map { MenuTargets.pathTarget(cursor: model.cursorRow, folder: $0) }
+    }
+
+    @objc func openItem(_ sender: Any?) { model.openCursorRow() }
+
+    /// F5 / File > Copy… (003 FR-001, 006 FR-013): the selection, else the cursor item, to the
+    /// other pane; nothing on `..` with nothing selected.
+    @objc func copyCommand(_ sender: Any?) {
+        guard !model.commandEntries.isEmpty else { return }
+        onCopy?()
+    }
+
+    /// F6 / File > Move… (007 FR-001): the selection, else the cursor item, to the other pane.
+    @objc func moveCommand(_ sender: Any?) {
+        guard !model.commandEntries.isEmpty else { return }
+        onMove?()
+    }
+
+    /// 022: F8 / ⌦ / File › Move to Trash, ⇧F8 / ⇧⌦ / File › Delete Permanently…: the selection, else
+    /// the cursor item; nothing on `..`. Only while this list has the keyboard (spec FR-003).
+    @objc func moveToTrashCommand(_ sender: Any?) { startDelete(.trash) }
+    @objc func deletePermanentlyCommand(_ sender: Any?) { startDelete(.permanent) }
+
+    private func startDelete(_ mode: DeleteMode) {
+        guard canDelete(mode), let window = view.window, window.attachedSheet == nil,
+              window.firstResponder === table else { return }
+        onDelete?(model.commandEntries.map(DeleteItem.init(entry:)), mode)
+    }
+
+    private func canDelete(_ mode: DeleteMode) -> Bool {
+        FunctionKeyBar.isEnabled(mode == .trash ? .delete : .deletePermanently, in: functionKeyContext)
+    }
+
+    /// A context menu's targets (the selection when the right-click was in it, else that row).
+    private func deleteItems(_ urls: [URL], _ mode: DeleteMode) {
+        guard canStartCopy?() == true else { return }
+        let entries = Dictionary(model.rows.compactMap(\.entry).map { ($0.url, $0) }, uniquingKeysWith: { a, _ in a })
+        let items = urls.compactMap { url in
+            entries[url].map(DeleteItem.init(entry:)) ?? CopyTarget.kind(of: url).map { DeleteItem(url: url, kind: $0) }
+        }
+        onDelete?(items, mode)
+    }
+
+    /// F3 / File > View (009): the cursor file in the app's own viewer.
+    @objc func viewCommand(_ sender: Any?) {
+        guard FunctionKeyBar.isEnabled(.view, in: functionKeyContext), let url = model.cursorRow?.entry?.url else { return }
+        onView?(url)
+    }
+
+    /// F4 / File > Edit (010): the cursor file in the app's own editor.
+    @objc func editCommand(_ sender: Any?) {
+        guard FunctionKeyBar.isEnabled(.edit, in: functionKeyContext), let url = model.cursorRow?.entry?.url else { return }
+        onEdit?(url)
+    }
+
+    /// ⇧F6 / File > Rename… (008 FR-013): the cursor item only, as in cmdr, even with a
+    /// selection; nothing on `..`.
+    @objc func renameCommand(_ sender: Any?) {
+        guard FunctionKeyBar.isEnabled(.rename, in: functionKeyContext), let url = model.cursorRow?.entry?.url else { return }
+        onRename?(url)
+    }
+
+    @objc func showInFinderCommand(_ sender: Any?) {
+        if let target = commandTarget { ItemActions.showInFinder(target) }
+    }
+
+    @objc func openTerminalHereCommand(_ sender: Any?) {
+        guard let folder = model.folder else { return }
+        ItemActions.openTerminal(in: MenuTargets.terminalFolder(cursor: model.cursorRow, folder: folder), report: report)
+    }
+
+    @objc func getInfoCommand(_ sender: Any?) {
+        if let target = commandTarget { ItemActions.getInfo(target, report: report) }
+    }
+
+    @objc func quickLookCommand(_ sender: Any?) { quickLook.toggle() }
+
+    /// Edit › Copy Path (006 FR-015): every selected item, one per line; else the cursor item.
+    @objc func copyPathCommand(_ sender: Any?) {
+        let selected = model.selectedEntries
+        if !selected.isEmpty { return ItemActions.copy(MenuTargets.lines(selected.map(\.url), names: false)) }
+        if let target = commandTarget { ItemActions.copy(target.path) }
+    }
+
+    @objc func copyFilenameCommand(_ sender: Any?) {
+        let selected = model.selectedEntries
+        if !selected.isEmpty { return ItemActions.copy(MenuTargets.lines(selected.map(\.url), names: true)) }
+        guard let folder = model.folder else { return }
+        ItemActions.copy(MenuTargets.nameTarget(cursor: model.cursorRow, folder: folder))
+    }
+
+    @objc func swapPanesCommand(_ sender: Any?) { onSwapPanes?() }
+
+    @objc func clonePaneCommand(_ sender: Any?) {
+        if let folder = model.folder { onOpenInOtherPane?(folder) }
+    }
+
+    // MARK: - Menu commands (responder chain)
+
+    @objc func sortByName(_ sender: Any?) { model.choose(.name) }
+    @objc func sortByExt(_ sender: Any?) { model.choose(.ext) }
+    @objc func sortBySize(_ sender: Any?) { model.choose(.size) }
+    @objc func sortByModified(_ sender: Any?) { model.choose(.modified) }
+    @objc func refresh(_ sender: Any?) { model.refresh() }
+    @objc func goToEnclosingFolder(_ sender: Any?) { model.goToParent() }
+    @objc func switchPane(_ sender: Any?) { onSwitchPane?(false) }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        // 024: while the path field is typed into, the pane's commands (Tab's Switch Pane, the F keys,
+        // sorting, selection) wait, so their keys reach the field.
+        if pathBar.editorHasKeyboard { return false }
+        let column: SortColumn? = switch menuItem.action {
+        case #selector(sortByName(_:)): .name
+        case #selector(sortByExt(_:)): .ext
+        case #selector(sortBySize(_:)): .size
+        case #selector(sortByModified(_:)): .modified
+        default: nil
+        }
+        if let column {
+            menuItem.state = model.sort.column == column ? .on : .off
+        }
+        switch menuItem.action {
+        case #selector(goToEnclosingFolder(_:)):
+            return model.listing?.parent != nil
+        case #selector(openItem(_:)):
+            guard let row = model.cursorRow else { return false }
+            return row.entry.map { $0.kind != .brokenLink } ?? true
+        // The function key bar's rule (008 FR-011): a cell and its menu item always agree.
+        case #selector(copyCommand(_:)):
+            return FunctionKeyBar.isEnabled(.copy, in: functionKeyContext)
+        case #selector(moveCommand(_:)):
+            return FunctionKeyBar.isEnabled(.move, in: functionKeyContext)
+        case #selector(renameCommand(_:)):
+            return FunctionKeyBar.isEnabled(.rename, in: functionKeyContext)
+        // 022: ⌘⌫ / ⌥⌘⌫ only while this list has the keyboard and the command line is empty, so a
+        // text field, the terminal, the viewer or the editor keeps the key.
+        case #selector(moveToTrashCommand(_:)):
+            return listHasKeyboard && canDelete(.trash)
+        case #selector(deletePermanentlyCommand(_:)):
+            return listHasKeyboard && canDelete(.permanent)
+        case #selector(openTerminalHereCommand(_:)):
+            return FunctionKeyBar.isEnabled(.openTerminal, in: functionKeyContext)
+        case #selector(viewCommand(_:)):
+            return FunctionKeyBar.isEnabled(.view, in: functionKeyContext)
+        case #selector(editCommand(_:)):
+            return FunctionKeyBar.isEnabled(.edit, in: functionKeyContext)
+        case #selector(selectSameKindCommand(_:)):
+            menuItem.title = SelectionText.sameKindLabel(model.sameKind)
+            return listHasKeyboard && model.sameKind != nil
+        case #selector(invertSelectionCommand(_:)), #selector(selectFilesCommand(_:)), #selector(deselectFilesCommand(_:)):
+            return listHasKeyboard && !model.rows.isEmpty
+        case #selector(deselectAllCommand(_:)):
+            return view.window?.attachedSheet == nil && !model.selection.isEmpty
+        case #selector(quickLookCommand(_:)):
+            // ⇧Space types a space once something is in the command line (012).
+            if commandLineHasText?() == true, !QuickLookSource.isVisible { return false }
+            return QuickLookSource.isVisible || quickLookItem != nil
+        case #selector(showInFinderCommand(_:)), #selector(getInfoCommand(_:)),
+             #selector(copyPathCommand(_:)), #selector(copyFilenameCommand(_:)), #selector(clonePaneCommand(_:)):
+            return model.folder != nil
+        default:
+            return true
+        }
+    }
+}
+
+/// The pane's root view: a click anywhere outside the table activates the pane (FR-004).
+@MainActor
+final class PaneRootView: NSView {
+    var onClick: (() -> Void)?
+
+    override func mouseDown(with event: NSEvent) {
+        onClick?()
+        super.mouseDown(with: event)
+    }
+}
+
+
+/// Ticks the header menu's current sort when it opens (025 follow-up).
+@MainActor
+final class HeaderSortMenuDelegate: NSObject, NSMenuDelegate {
+    private let current: () -> SortColumn?
+    init(current: @escaping () -> SortColumn?) { self.current = current }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let column = current()
+        for item in menu.items { item.state = (item.representedObject as? SortColumn) == column ? .on : .off }
+    }
+}

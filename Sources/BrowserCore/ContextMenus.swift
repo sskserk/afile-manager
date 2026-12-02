@@ -1,0 +1,268 @@
+import Foundation
+
+/// One actionable context-menu item (data-model.md `MenuItem`). Labels and shortcut hints follow
+/// FileManager's right-click menus (spec "FileManager item inventory").
+public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
+    case open
+    case openWith
+    /// 003: copy the row to the other pane (F5).
+    case copy
+    /// 007: move the row to the other pane (F6).
+    case move
+    /// 022: the row (or the selection) to the Trash (F8), or deleted for good (⇧F8).
+    case moveToTrash
+    case deletePermanently
+    case showInFinder
+    case openTerminalHere
+    case share
+    case copyName
+    case copyPath
+    /// Row menu, folder rows only: that folder in the other pane.
+    case openInOtherPane
+    case getInfo
+    case quickLook
+    case copyFolderName
+    /// Folder menu: the pane's folder in the other pane (FileManager's "clone pane").
+    case openFolderInOtherPane
+    case swapPanes
+    /// 013: Far's Ctrl+L / Ctrl+Q on the other side.
+    case infoPanel
+    case quickViewPanel
+    /// Folder menu (004): a new tab on the pane's folder (FileManager's L10n.tr("ctx.newTabHere")).
+    case newTabHere
+    // 006: the row menu's Selection submenu (FileManager `SELECTION_ROWS`).
+    case toggleSelection
+    case selectAll
+    case deselectAll
+    /// Its label names the kind (`SelectionText.sameKindLabel`); `label()` gives the neutral one.
+    case selectSameKind
+    case invertSelection
+    case selectFiles
+    case deselectFiles
+    /// 017: the row's folder (row menu) or the pane's folder (folder menu) joins the favourites, or
+    /// leaves them when it is one (cmdr's `favorites_add_context`).
+    case addToFavorites
+    case removeFromFavorites
+
+    /// FileManager's English label. `name` is the target's name, used by Copy “‹name›” only.
+    public func label(name: String = "") -> String {
+        switch self {
+        case .open: L10n.tr("common.open")
+        case .openWith: L10n.tr("ctx.openWith")
+        case .copy: L10n.tr("ctx.copy")
+        case .move: L10n.tr("ctx.move")
+        case .moveToTrash: DeleteText.moveToTrashMenu
+        case .deletePermanently: DeleteText.deletePermanentlyMenu
+        case .showInFinder: L10n.tr("ctx.showInFinder")
+        case .openTerminalHere: L10n.tr("ctx.openTerminalHere")
+        case .share: L10n.tr("ctx.share")
+        case .copyName: L10n.tr("ctx.copyName", MenuTargets.middleTruncate(name))
+        case .copyPath: L10n.tr("ctx.copyPath")
+        case .openInOtherPane: L10n.tr("ctx.openInOtherPane")
+        case .getInfo: L10n.tr("ctx.getInfo")
+        case .quickLook: L10n.tr("ctx.quickLook")
+        case .copyFolderName: L10n.tr("ctx.copyFolderName")
+        case .openFolderInOtherPane: L10n.tr("ctx.openFolderInOtherPane")
+        case .swapPanes: L10n.tr("ctx.swapPanes")
+        case .infoPanel: L10n.tr("ctx.infoPanel")
+        case .quickViewPanel: L10n.tr("ctx.quickViewPanel")
+        case .newTabHere: L10n.tr("ctx.newTabHere")
+        case .toggleSelection: SelectionText.toggle
+        case .selectAll: SelectionText.selectAll
+        case .deselectAll: SelectionText.deselectAll
+        case .selectSameKind: SelectionText.sameKindLabel(nil)
+        case .invertSelection: SelectionText.invert
+        case .selectFiles: SelectionText.selectFiles
+        case .deselectFiles: SelectionText.deselectFiles
+        case .addToFavorites: FavoriteText.add
+        case .removeFromFavorites: FavoriteText.remove
+        }
+    }
+
+    /// The shortcut printed next to the item, exactly where FileManager prints one (FR-024).
+    public func shortcutHint(in kind: MenuKind) -> Shortcut? {
+        switch (kind, self) {
+        case (.row, .copy): Shortcut.copy
+        case (.row, .move): Shortcut.move
+        case (.row, .moveToTrash): Shortcut.moveToTrash
+        case (.row, .deletePermanently): Shortcut.deletePermanently
+        case (.row, .showInFinder): Shortcut.showInFinder
+        case (.row, .copyPath): Shortcut.copyPath
+        case (.row, .getInfo): Shortcut.getInfo
+        case (_, .openTerminalHere): Shortcut.openTerminalHere
+        case (.folder, .openFolderInOtherPane): Shortcut.clonePane
+        case (.folder, .swapPanes): Shortcut.swapPanes
+        case (.folder, .infoPanel): Shortcut.infoPanel
+        case (.folder, .quickViewPanel): Shortcut.quickViewPanel
+        case (.folder, .newTabHere): Shortcut.newTab
+        case (.folder, .addToFavorites), (.folder, .removeFromFavorites): Shortcut.toggleFavorite
+        case (.row, .toggleSelection): Shortcut.toggleSelection
+        case (.row, .selectAll): Shortcut.selectAll
+        case (.row, .deselectAll): Shortcut.deselectAll
+        case (.row, .selectSameKind): Shortcut.selectSameKind
+        case (.row, .invertSelection): Shortcut.invertSelection
+        case (.row, .selectFiles): Shortcut.selectFiles
+        case (.row, .deselectFiles): Shortcut.deselectFiles
+        default: nil
+        }
+    }
+}
+
+/// Which menu an item sits in; decides shortcut hints.
+public enum MenuKind: Sendable, Equatable {
+    case row, folder
+}
+
+/// A key and its modifiers (display and menu-bar key equivalents).
+public struct Shortcut: Sendable, Equatable, Hashable {
+    public enum Key: Sendable, Equatable, Hashable {
+        case character(String)
+        /// 020: ⌥F1 / ⌥F2, Far's Change drive.
+        case f1
+        case f2
+        case f3
+        case f4
+        case f5
+        case f6
+        /// 022: F8 Move to Trash, ⇧F8 Delete Permanently.
+        case f8
+        case f9
+    }
+
+    public let key: Key
+    public let command: Bool
+    public let option: Bool
+    public let shift: Bool
+    public let control: Bool
+
+    public init(_ key: Key, command: Bool = false, option: Bool = false, shift: Bool = false, control: Bool = false) {
+        self.key = key
+        self.command = command
+        self.option = option
+        self.shift = shift
+        self.control = control
+    }
+
+    // FileManager's macOS defaults (registry_default_keys.tsv).
+    public static let showInFinder = Shortcut(.character("o"), command: true, option: true)
+    public static let copyPath = Shortcut(.character("c"), command: true, option: true)
+    public static let getInfo = Shortcut(.character("i"), command: true)
+    public static let openTerminalHere = Shortcut(.f9)
+    public static let copy = Shortcut(.f5)
+    public static let move = Shortcut(.f6)
+    // 022: Far's F8 / ⇧F8 (cmdr file.delete / file.deletePermanently), and Finder's ⌘⌫ / ⌥⌘⌫ on the
+    // File menu items (the list handles F8 itself, research R4).
+    public static let moveToTrash = Shortcut(.f8)
+    public static let deletePermanently = Shortcut(.f8, shift: true)
+    public static let moveToTrashMenu = Shortcut(.character("\u{8}"), command: true)
+    public static let deletePermanentlyMenu = Shortcut(.character("\u{8}"), command: true, option: true)
+    // 008: cmdr's ⇧F6 rename (F2 is not used, spec Clarifications); F3 View and F4 Edit open the
+    // file inside the app (009, 010).
+    public static let rename = Shortcut(.f6, shift: true)
+    public static let view = Shortcut(.f3)
+    public static let edit = Shortcut(.f4)
+    public static let quickLook = Shortcut(.character(" "), shift: true)
+    public static let swapPanes = Shortcut(.character("u"), command: true)
+    public static let clonePane = Shortcut(.character("c"), command: true, shift: true)
+    public static let newTab = Shortcut(.character("t"), command: true)
+    // 013: Far's Ctrl+L / Ctrl+Q panels, and ⌥F3 for Far's F3-on-a-folder size.
+    public static let infoPanel = Shortcut(.character("l"), control: true)
+    public static let quickViewPanel = Shortcut(.character("q"), control: true)
+    public static let calculateSize = Shortcut(.f3, option: true)
+    // 017: cmdr's ⌃D "Show favorites"; ⌃⌘T is Finder's "Add to Sidebar" (research R3).
+    public static let showFavorites = Shortcut(.character("d"), control: true)
+    public static let toggleFavorite = Shortcut(.character("t"), command: true, control: true)
+    // 020: Far's Alt+F1 / Alt+F2 "Change drive", cmdr's ⌥F1 / ⌥F2 volume switcher.
+    public static let leftLocation = Shortcut(.f1, option: true)
+    public static let rightLocation = Shortcut(.f2, option: true)
+    // 006 (FileManager `file-list.ts` selection commands).
+    public static let toggleSelection = Shortcut(.character(" "))
+    public static let selectAll = Shortcut(.character("a"), command: true)
+    public static let deselectAll = Shortcut(.character("a"), command: true, shift: true)
+    public static let selectSameKind = Shortcut(.character("="), option: true, shift: true)
+    public static let invertSelection = Shortcut(.character("*"))
+    public static let selectFiles = Shortcut(.character("+"))
+    public static let deselectFiles = Shortcut(.character("-"))
+}
+
+/// One line of a context menu (data-model.md `MenuRow`).
+public enum MenuRow: Sendable, Equatable {
+    /// A disabled line naming the target.
+    case header(String)
+    case item(MenuItem)
+    case separator
+    /// A submenu (006: Selection).
+    case submenu(String, [MenuRow])
+}
+
+/// The two right-click menus, as data (spec FR-004, FR-006, FR-010).
+public enum ContextMenus {
+    /// The Selection submenu's rows (FileManager `SELECTION_ROWS`).
+    public static let selectionRows: [MenuRow] = [
+        .item(.toggleSelection), .item(.selectAll), .item(.deselectAll), .item(.selectSameKind),
+        .item(.invertSelection), .separator, .item(.selectFiles), .item(.deselectFiles),
+    ]
+
+    /// The row menu for the right-clicked `entry`; only the items that apply, tidy separators.
+    /// `targets` are the items it acts on (the selection when `entry` is in it, 006); several
+    /// targets change the header to "N items · size".
+    /// `favorite` (017): nil leaves the favourites row out; false offers Add, true offers Remove
+    /// (folders and links to folders only).
+    public static func rowMenu(for entry: Entry, targets: [Entry] = [], favorite: Bool? = nil) -> [MenuRow] {
+        let groups: [[MenuItem]] = [
+            [.open, .openWith],
+            [],
+            [.copy, .move, .moveToTrash, .deletePermanently],
+            [.showInFinder, .openTerminalHere, .share, .copyName, .copyPath],
+            [.openInOtherPane] + favoriteItem(favorite),
+            [.getInfo, .quickLook],
+        ]
+        let headline = targets.count > 1 ? SelectionText.menuHeader(entries: targets) : header(for: entry)
+        var rows: [MenuRow] = [.header(headline), .separator]
+        for (index, group) in groups.enumerated() {
+            if index == 1 {
+                rows.append(.submenu(SelectionText.submenu, selectionRows))
+            } else {
+                rows.append(contentsOf: group.filter { MenuTargets.applies($0, to: entry.kind) }.map(MenuRow.item))
+            }
+            rows.append(.separator)
+        }
+        return tidy(rows)
+    }
+
+    /// The folder menu for a pane's current folder; `favorite` as in `rowMenu`.
+    public static func folderMenu(favorite: Bool? = nil) -> [MenuRow] {
+        tidy([
+            .item(.openTerminalHere), .item(.openWith), .item(.showInFinder), .item(.copyPath),
+            .item(.copyFolderName), .item(.getInfo), .item(.share),
+            .separator,
+            .item(.openFolderInOtherPane), .item(.swapPanes), .item(.newTabHere),
+        ] + favoriteItem(favorite).map(MenuRow.item) + [
+            .separator,
+            .item(.infoPanel), .item(.quickViewPanel),
+        ])
+    }
+
+    private static func favoriteItem(_ favorite: Bool?) -> [MenuItem] {
+        guard let favorite else { return [] }
+        return [favorite ? .removeFromFavorites : .addToFavorites]
+    }
+
+    /// The header line: the name (middle-truncated), plus ` · size` for files.
+    public static func header(for entry: Entry) -> String {
+        let name = MenuTargets.middleTruncate(entry.name)
+        guard !entry.kind.isFolderLike, let size = entry.size else { return name }
+        return "\(name) · \(SizeText.string(bytes: size))"
+    }
+
+    /// No separator first, last, or next to another.
+    static func tidy(_ rows: [MenuRow]) -> [MenuRow] {
+        var out: [MenuRow] = []
+        for row in rows {
+            if row == .separator, out.isEmpty || out.last == .separator { continue }
+            out.append(row)
+        }
+        while out.last == .separator { out.removeLast() }
+        return out
+    }
+}

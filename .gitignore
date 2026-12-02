@@ -1,0 +1,17 @@
+# macOS
+.DS_Store
+
+# Xcode / SwiftPM
+.build/
+.swiftpm/
+DerivedData/
+build/
+*.xcuserstate
+xcuserdata/
+*.xcscmblueprint
+Package.resolved.bak
+
+# Local tooling and working specifications: never published
+.claude/
+.specify/
+specs/

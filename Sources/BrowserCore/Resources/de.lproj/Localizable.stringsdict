@@ -1,0 +1,726 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>actions.appCouldNotOpenMany</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ konnte %2$@ Objekt nicht öffnen.</string>
+			<key>other</key>
+			<string>%3$@ konnte %2$@ Objekte nicht öffnen.</string>
+		</dict>
+	</dict>
+	<key>actions.chooseAppMany</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Wähle eine App zum Öffnen von %2$@ Objekt</string>
+			<key>other</key>
+			<string>Wähle eine App zum Öffnen von %2$@ Objekten</string>
+		</dict>
+	</dict>
+	<key>cmd.rows</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Zeile</string>
+			<key>other</key>
+			<string>%2$@ Zeilen</string>
+		</dict>
+	</dict>
+	<key>copy.clash.crossKind</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt existiert dort bereits als andere Art.</string>
+			<key>other</key>
+			<string>%2$@ Objekte existieren dort bereits als andere Art.</string>
+		</dict>
+	</dict>
+	<key>copy.clash.files</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Datei existiert bereits. Was möchtest du damit tun?</string>
+			<key>other</key>
+			<string>%2$@ Dateien existieren bereits. Was möchtest du damit tun?</string>
+		</dict>
+	</dict>
+	<key>copy.clash.merge</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Ordner existiert dort bereits, sein Inhalt wird also zusammengeführt.</string>
+			<key>other</key>
+			<string>%2$@ Ordner existieren dort bereits, ihr Inhalt wird also zusammengeführt.</string>
+		</dict>
+	</dict>
+	<key>copy.clash.mergeQuestion</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Wenn darin bereits eine Datei existiert:</string>
+			<key>other</key>
+			<string>Wenn darin bereits eine Datei existiert:</string>
+		</dict>
+	</dict>
+	<key>copy.progress.filesLeft</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>noch %2$@ Datei</string>
+			<key>other</key>
+			<string>noch %2$@ Dateien</string>
+		</dict>
+	</dict>
+	<key>copy.progress.filesOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ von %2$@ Datei</string>
+			<key>other</key>
+			<string>%3$@ von %2$@ Dateien</string>
+		</dict>
+	</dict>
+	<key>count.dir</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Verz.</string>
+			<key>other</key>
+			<string>%2$@ Verz.</string>
+		</dict>
+	</dict>
+	<key>count.file</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Datei</string>
+			<key>other</key>
+			<string>%2$@ Dateien</string>
+		</dict>
+	</dict>
+	<key>count.folder</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Ordner</string>
+			<key>other</key>
+			<string>%2$@ Ordner</string>
+		</dict>
+	</dict>
+	<key>count.item</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt</string>
+			<key>other</key>
+			<string>%2$@ Objekte</string>
+		</dict>
+	</dict>
+	<key>delete.more</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>… und %2$@ weiteres Objekt</string>
+			<key>other</key>
+			<string>… und %2$@ weitere Objekte</string>
+		</dict>
+	</dict>
+	<key>delete.notice.delete</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt gelöscht.</string>
+			<key>other</key>
+			<string>%2$@ Objekte gelöscht.</string>
+		</dict>
+	</dict>
+	<key>delete.notice.trash</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt in den Papierkorb gelegt.</string>
+			<key>other</key>
+			<string>%2$@ Objekte in den Papierkorb gelegt.</string>
+		</dict>
+	</dict>
+	<key>delete.progress.count</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ von %2$@ Objekt</string>
+			<key>other</key>
+			<string>%3$@ von %2$@ Objekten</string>
+		</dict>
+	</dict>
+	<key>delete.report.deleted</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt wurde gelöscht.</string>
+			<key>other</key>
+			<string>%2$@ Objekte wurden gelöscht.</string>
+		</dict>
+	</dict>
+	<key>delete.report.trashed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt wurde in den Papierkorb gelegt.</string>
+			<key>other</key>
+			<string>%2$@ Objekte wurden in den Papierkorb gelegt.</string>
+		</dict>
+	</dict>
+	<key>delete.report.untouched</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt blieb unverändert.</string>
+			<key>other</key>
+			<string>%2$@ Objekte blieben unverändert.</string>
+		</dict>
+	</dict>
+	<key>delete.warning.many</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Diese %2$@ Objekte werden sofort gelöscht. Das lässt sich nicht widerrufen.</string>
+			<key>other</key>
+			<string>Diese %2$@ Objekte werden sofort gelöscht. Das lässt sich nicht widerrufen.</string>
+		</dict>
+	</dict>
+	<key>fav.removeAll.title</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Favorit entfernen?</string>
+			<key>other</key>
+			<string>Alle %2$@ Favoriten entfernen?</string>
+		</dict>
+	</dict>
+	<key>move.kept.changed</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Original wurde nach dem Kopieren geändert und bleibt deshalb in %3$@; die Kopie am Ziel hat den früheren Inhalt.</string>
+			<key>other</key>
+			<string>%2$@ Originale wurden nach dem Kopieren geändert und bleiben deshalb in %3$@; die Kopie am Ziel hat den früheren Inhalt.</string>
+		</dict>
+	</dict>
+	<key>move.kept.copyMissing</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Original blieb in %3$@, weil die Kopie davon nicht geprüft werden konnte.</string>
+			<key>other</key>
+			<string>%2$@ Originale blieben in %3$@, weil ihre Kopien nicht geprüft werden konnten.</string>
+		</dict>
+	</dict>
+	<key>move.kept.notRemovable</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Original ließ sich nicht entfernen (%3$@) und liegt noch in %4$@.</string>
+			<key>other</key>
+			<string>%2$@ Originale ließen sich nicht entfernen (%3$@) und liegen noch in %4$@.</string>
+		</dict>
+	</dict>
+	<key>move.moved</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt wurde nach %3$@ bewegt.</string>
+			<key>other</key>
+			<string>%2$@ Objekte wurden nach %3$@ bewegt.</string>
+		</dict>
+	</dict>
+	<key>move.originalsLeft</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>„%3$@“ ist vollständig in %4$@, und %2$@ Original liegt auch noch in %5$@.</string>
+			<key>other</key>
+			<string>„%3$@“ ist vollständig in %4$@, und %2$@ Originale liegen auch noch in %5$@.</string>
+		</dict>
+	</dict>
+	<key>move.skipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt wurde übersprungen und liegt noch in %3$@.</string>
+			<key>other</key>
+			<string>%2$@ Objekte wurden übersprungen und liegen noch in %3$@.</string>
+		</dict>
+	</dict>
+	<key>move.untouched</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt wurde nicht bewegt und liegt noch in %3$@.</string>
+			<key>other</key>
+			<string>%2$@ Objekte wurden nicht bewegt und liegen noch in %3$@.</string>
+		</dict>
+	</dict>
+	<key>panel.bytesExact</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ (%2$@ Byte)</string>
+			<key>other</key>
+			<string>%3$@ (%2$@ Bytes)</string>
+		</dict>
+	</dict>
+	<key>panel.size.calculating</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Wird berechnet … %2$@ Objekt (Esc stoppt)</string>
+			<key>other</key>
+			<string>Wird berechnet … %2$@ Objekte (Esc stoppt)</string>
+		</dict>
+	</dict>
+	<key>panel.size.unreadable</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>; %2$@ Ordner ließ sich nicht lesen</string>
+			<key>other</key>
+			<string>; %2$@ Ordner ließen sich nicht lesen</string>
+		</dict>
+	</dict>
+	<key>panel.withHidden</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ (%2$@ verborgen)</string>
+			<key>other</key>
+			<string>%3$@ (%2$@ verborgen)</string>
+		</dict>
+	</dict>
+	<key>path.more</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ weiteres …</string>
+			<key>other</key>
+			<string>%2$@ weitere …</string>
+		</dict>
+	</dict>
+	<key>sel.dirsOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ von %2$@ Verz.</string>
+			<key>other</key>
+			<string>%3$@ von %2$@ Verz.</string>
+		</dict>
+	</dict>
+	<key>sel.filesOf</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ von %2$@ Datei</string>
+			<key>other</key>
+			<string>%3$@ von %2$@ Dateien</string>
+		</dict>
+	</dict>
+	<key>sel.matches</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Treffer</string>
+			<key>other</key>
+			<string>%2$@ Treffer</string>
+		</dict>
+	</dict>
+	<key>size.bytes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Byte</string>
+			<key>other</key>
+			<string>%2$@ Bytes</string>
+		</dict>
+	</dict>
+	<key>status.selected</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ ausgewählt</string>
+			<key>other</key>
+			<string>%2$@ ausgewählt</string>
+		</dict>
+	</dict>
+	<key>summary.copy.allSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Kopieren abgeschlossen: alle %2$@ Dateien übersprungen (bereits am Ziel), nichts wurde kopiert.</string>
+			<key>other</key>
+			<string>Kopieren abgeschlossen: alle %2$@ Dateien übersprungen (bereits am Ziel), nichts wurde kopiert.</string>
+		</dict>
+	</dict>
+	<key>summary.copy.doneSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ kopiert, %2$@ Datei übersprungen (bereits am Ziel).</string>
+			<key>other</key>
+			<string>%3$@ kopiert, %2$@ Dateien übersprungen (bereits am Ziel).</string>
+		</dict>
+	</dict>
+	<key>summary.move.allSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Bewegen abgeschlossen: alle %2$@ Dateien übersprungen (bereits am Ziel), nichts wurde bewegt.</string>
+			<key>other</key>
+			<string>Bewegen abgeschlossen: alle %2$@ Dateien übersprungen (bereits am Ziel), nichts wurde bewegt.</string>
+		</dict>
+	</dict>
+	<key>summary.move.doneSkipped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%3$@ bewegt, %2$@ Datei übersprungen (bereits am Ziel).</string>
+			<key>other</key>
+			<string>%3$@ bewegt, %2$@ Dateien übersprungen (bereits am Ziel).</string>
+		</dict>
+	</dict>
+	<key>tab.overflow</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ weiterer Tab</string>
+			<key>other</key>
+			<string>%2$@ weitere Tabs</string>
+		</dict>
+	</dict>
+	<key>viewer.lines</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Zeile</string>
+			<key>other</key>
+			<string>%2$@ Zeilen</string>
+		</dict>
+	</dict>
+</dict>
+</plist>

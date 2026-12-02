@@ -1,0 +1,216 @@
+import Foundation
+
+/// A tab's identity; stays the same through moves and reopen (data-model.md `TabState.id`).
+public struct TabID: Hashable, Sendable, CustomStringConvertible {
+    let raw: UUID
+    public init() { raw = UUID() }
+    public var description: String { raw.uuidString }
+}
+
+/// One place in a pane (spec FR-002). A plain value: background tabs hold no listing, no
+/// watcher, nothing that runs (FR-005).
+public struct TabState: Sendable, Equatable {
+    public let id: TabID
+    public var folder: URL
+    public var sort: SortOrder
+    /// The entry under the cursor, restored by name; `nil` means the first row.
+    public var cursorName: String?
+    public var pinned: Bool
+
+    public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
+                pinned: Bool = false) {
+        self.id = id
+        self.folder = folder
+        self.sort = sort
+        self.cursorName = cursorName
+        self.pinned = pinned
+    }
+
+    /// The same place as a new, unpinned tab (New tab, FR-014).
+    public func copy() -> TabState {
+        TabState(folder: folder, sort: sort, cursorName: cursorName, pinned: false)
+    }
+}
+
+/// A tab as it was when closed, and where it was (FR-018).
+public struct ClosedTab: Sendable, Equatable {
+    public let tab: TabState
+    public let index: Int
+}
+
+/// Why a tab operation did nothing.
+public enum TabRefusal: Sendable, Equatable {
+    case pinned
+    case onlyTab
+    case full
+    case notFound
+}
+
+public enum CloseResult: Sendable, Equatable {
+    /// `activeChanged`: the closed tab was the active one, so another tab is shown now.
+    case closed(activeChanged: Bool)
+    /// The pane's only tab: not closed (FR-016 closes the window instead).
+    case lastTab
+    case notFound
+}
+
+public enum ReopenResult: Sendable, Equatable {
+    case reopened(TabID)
+    case empty
+    case full
+}
+
+public enum MoveResult: Sendable, Equatable {
+    /// `toIndex` is where the tab is now; `wasActive` whether it was its pane's active tab.
+    case moved(toIndex: Int, wasActive: Bool)
+    case unchanged
+    case refused(TabRefusal)
+}
+
+/// A pane's tabs and every rule about them (data-model.md `TabList`), following FileManager's
+/// `tab-state-manager.svelte.ts`. Pure value; nothing here reads the disk.
+public struct TabList: Sendable, Equatable {
+    public static let maxTabs = 10
+    public static let closedLimit = 10
+
+    public private(set) var tabs: [TabState]
+    public private(set) var activeID: TabID
+    /// Oldest first; the last one is reopened first.
+    public private(set) var closed: [ClosedTab] = []
+
+    public init(first: TabState) {
+        tabs = [first]
+        activeID = first.id
+    }
+
+    /// Restored tabs (015): at most `maxTabs`, `first` when empty; the index clamped to the first.
+    public init(tabs restored: [TabState], activeIndex: Int, first: @autoclosure () -> TabState) {
+        let kept = restored.isEmpty ? [first()] : Array(restored.prefix(Self.maxTabs))
+        tabs = kept
+        activeID = kept[kept.indices.contains(activeIndex) ? activeIndex : 0].id
+    }
+
+    public var activeIndex: Int { tabs.firstIndex { $0.id == activeID } ?? 0 }
+    public var active: TabState { tabs[activeIndex] }
+    public var count: Int { tabs.count }
+    public var isFull: Bool { tabs.count >= Self.maxTabs }
+    public func index(of id: TabID) -> Int? { tabs.firstIndex { $0.id == id } }
+    public func tab(_ id: TabID) -> TabState? { index(of: id).map { tabs[$0] } }
+
+    /// Whether some unpinned tab other than `id` exists (Close other tabs enabled).
+    public func hasOtherUnpinned(than id: TabID) -> Bool {
+        tabs.contains { $0.id != id && !$0.pinned }
+    }
+
+    /// Changes one tab's fields.
+    public mutating func update(_ id: TabID, _ change: (inout TabState) -> Void) {
+        guard let index = index(of: id) else { return }
+        change(&tabs[index])
+    }
+
+    /// Inserts `tab` right after the active tab and makes it active (New tab, the pinned-tab
+    /// fork). `false` at the limit.
+    @discardableResult
+    public mutating func insertAfterActive(_ tab: TabState) -> Bool {
+        guard !isFull else { return false }
+        tabs.insert(tab, at: activeIndex + 1)
+        activeID = tab.id
+        return true
+    }
+
+    /// Makes `id` the active tab.
+    @discardableResult
+    public mutating func select(_ id: TabID) -> Bool {
+        guard index(of: id) != nil else { return false }
+        activeID = id
+        return true
+    }
+
+    /// The tab after (or before) the active one, wrapping; `nil` with one tab (FR-015).
+    public func neighbor(forward: Bool) -> TabID? {
+        guard tabs.count > 1 else { return nil }
+        let step = forward ? 1 : tabs.count - 1
+        return tabs[(activeIndex + step) % tabs.count].id
+    }
+
+    /// Closes `id` and remembers it. The active tab hands on to its right neighbor, or the
+    /// left one when it was last (FR-016, FR-018).
+    public mutating func close(_ id: TabID) -> CloseResult {
+        guard let index = index(of: id) else { return .notFound }
+        guard tabs.count > 1 else { return .lastTab }
+        let wasActive = activeID == id
+        let tab = spliceOut(at: index)
+        remember(ClosedTab(tab: tab, index: index))
+        return .closed(activeChanged: wasActive)
+    }
+
+    /// Closes every unpinned tab except `id`, which becomes active. Recorded right to left,
+    /// so reopening one by one rebuilds the old order (FR-017).
+    public mutating func closeOthers(keeping id: TabID) {
+        guard index(of: id) != nil else { return }
+        let closing = tabs.enumerated().filter { $0.element.id != id && !$0.element.pinned }
+        tabs.removeAll { $0.id != id && !$0.pinned }
+        activeID = id
+        for (index, tab) in closing.reversed() {
+            remember(ClosedTab(tab: tab, index: index))
+        }
+    }
+
+    /// Brings back the most recently closed tab at its old place, active (FR-019).
+    public mutating func reopen() -> ReopenResult {
+        guard let last = closed.last else { return .empty }
+        guard !isFull else { return .full }
+        closed.removeLast()
+        tabs.insert(last.tab, at: min(last.index, tabs.count))
+        activeID = last.tab.id
+        return .reopened(last.tab.id)
+    }
+
+    public mutating func setPinned(_ id: TabID, _ pinned: Bool) {
+        update(id) { $0.pinned = pinned }
+    }
+
+    /// Moves `id` within this pane so it ends at `toIndex` (clamped). A pinned tab stays; the
+    /// active tab stays active (FR-024, FR-026).
+    public mutating func reorder(_ id: TabID, to toIndex: Int) -> MoveResult {
+        guard let from = index(of: id) else { return .refused(.notFound) }
+        if tabs[from].pinned { return .refused(.pinned) }
+        let target = min(max(toIndex, 0), tabs.count - 1)
+        if target == from { return .unchanged }
+        let tab = tabs.remove(at: from)
+        tabs.insert(tab, at: target)
+        return .moved(toIndex: target, wasActive: id == activeID)
+    }
+
+    /// Moves `id` from `source` into `target` at `toIndex` (the end when `nil`, clamped). Refuses
+    /// a pinned tab, a pane's only tab, and a full target. The tab is never activated where it
+    /// lands; an active tab leaving hands on as a close does; nothing is remembered as closed.
+    public static func move(_ id: TabID, from source: inout TabList, to target: inout TabList,
+                            at toIndex: Int? = nil) -> MoveResult {
+        guard let from = source.index(of: id) else { return .refused(.notFound) }
+        if source.tabs[from].pinned { return .refused(.pinned) }
+        if source.tabs.count <= 1 { return .refused(.onlyTab) }
+        if target.isFull { return .refused(.full) }
+        let wasActive = source.activeID == id
+        let tab = source.spliceOut(at: from)
+        let index = min(max(toIndex ?? target.tabs.count, 0), target.tabs.count)
+        target.tabs.insert(tab, at: index)
+        return .moved(toIndex: index, wasActive: wasActive)
+    }
+
+    // MARK: - Private
+
+    /// Removes the tab at `index`, handing the active slot on when needed. Needs ≥ 2 tabs.
+    private mutating func spliceOut(at index: Int) -> TabState {
+        let tab = tabs.remove(at: index)
+        if tab.id == activeID {
+            activeID = tabs[min(index, tabs.count - 1)].id
+        }
+        return tab
+    }
+
+    private mutating func remember(_ entry: ClosedTab) {
+        closed.append(entry)
+        if closed.count > Self.closedLimit { closed.removeFirst(closed.count - Self.closedLimit) }
+    }
+}

@@ -1,0 +1,8 @@
+/* AFile Manager (es-419): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager pide al Finder que abra la ventana Obtener información del elemento que elegiste. Nunca modifica archivos.";
+"NSDesktopFolderUsageDescription" = "AFile Manager muestra el contenido de tu carpeta Escritorio cuando la abres. Nunca modifica archivos.";
+"NSDocumentsFolderUsageDescription" = "AFile Manager muestra el contenido de tu carpeta Documentos cuando la abres. Nunca modifica archivos.";
+"NSDownloadsFolderUsageDescription" = "AFile Manager muestra el contenido de tu carpeta Descargas cuando la abres. Nunca modifica archivos.";
+"NSNetworkVolumesUsageDescription" = "AFile Manager muestra el contenido de los volúmenes montados cuando los abres. Nunca modifica archivos.";
+"NSRemovableVolumesUsageDescription" = "AFile Manager muestra el contenido de los volúmenes extraíbles cuando los abres. Nunca modifica archivos.";

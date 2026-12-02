@@ -1,0 +1,74 @@
+import Foundation
+
+/// Every user-visible tab string (FileManager's English; contracts/tabs-ui.md).
+public enum TabText {
+    /// The tab title: the folder's name, `/` for the root (FR-008).
+    /// 019: a cloud drive's root shows the drive's name ("Google Drive").
+    public static func title(for folder: URL, home: URL = CloudDrives.userHome) -> String {
+        let path = folder.standardizedFileURL.path
+        if path == "/" || path.isEmpty { return "/" }
+        return CloudDrives.rootName(folder, home: home) ?? folder.standardizedFileURL.lastPathComponent
+    }
+
+    /// The tab tooltip: the full path.
+    public static func tooltip(for folder: URL) -> String {
+        folder.standardizedFileURL.path
+    }
+
+    /// What a screen reader says for a tab (FR-035).
+    public static func accessibilityLabel(for tab: TabState) -> String {
+        tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
+    }
+
+    /// 028: the tooltip with the working copy's branch and root; the plain path outside one.
+    public static func tooltip(for folder: URL, git: GitLocation?, home: URL = CloudDrives.userHome) -> String {
+        guard let git else { return tooltip(for: folder) }
+        return GitText.tooltip(folder: folder, location: git, home: home)
+    }
+
+    /// 028: the screen reader's label with "git branch <name>" added inside a working copy.
+    public static func accessibilityLabel(for tab: TabState, git: GitLocation?) -> String {
+        let label = accessibilityLabel(for: tab)
+        guard let git else { return label }
+        return GitText.accessibilityLabel(label, head: git.head)
+    }
+
+    /// 028: the "» N" menu item's title: `name — branch` inside a working copy.
+    public static func overflowItemTitle(for folder: URL, git: GitLocation?, home: URL = CloudDrives.userHome) -> String {
+        let name = title(for: folder, home: home)
+        guard let git else { return name }
+        return GitText.menuTitle(name, head: git.head)
+    }
+
+    public static func barLabel(_ side: Side) -> String {
+        L10n.tr(side == .left ? "tab.bar.left" : "tab.bar.right")
+    }
+
+    public static let newTab = L10n.tr("tab.new")
+    public static let closeTab = L10n.tr("tab.close")
+    public static let closeOtherTabs = L10n.tr("tab.closeOthers")
+    public static func pinLabel(pinned: Bool) -> String { L10n.tr(pinned ? "tab.unpin" : "tab.pin") }
+
+    /// 018: the "» N" button's title and VoiceOver label.
+    public static func overflowTitle(_ hidden: Int) -> String { "» \(hidden)" }
+    public static func overflowLabel(_ hidden: Int) -> String {
+        L10n.plural("tab.overflow", hidden)
+    }
+
+    public static let limitReached = L10n.tr("tab.limitReached")
+    public static let movePinnedRefused = L10n.tr("tab.movePinnedRefused")
+    public static let moveOnlyTabRefused = L10n.tr("tab.moveOnlyTabRefused")
+    public static let noClosedTabs = L10n.tr("tab.noClosedTabs")
+    public static let closePinnedTitle = L10n.tr("tab.closePinned.title")
+    public static let closePinnedMessage = L10n.tr("tab.closePinned.message")
+
+    /// The notice for a refused move (FR-025); `nil` when nothing should be said.
+    public static func refusal(_ refusal: TabRefusal) -> String? {
+        switch refusal {
+        case .pinned: movePinnedRefused
+        case .onlyTab: moveOnlyTabRefused
+        case .full: limitReached
+        case .notFound: nil
+        }
+    }
+}

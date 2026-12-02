@@ -1,0 +1,8 @@
+/* AFile Manager (nl): Info.plist usage descriptions. The app name is not translated. */
+
+"NSAppleEventsUsageDescription" = "AFile Manager vraagt Finder om het infovenster te openen voor het onderdeel dat je hebt gekozen. AFile Manager wijzigt nooit bestanden.";
+"NSDesktopFolderUsageDescription" = "AFile Manager toont de inhoud van je map ‘Bureaublad’ als je die opent. AFile Manager wijzigt nooit bestanden.";
+"NSDocumentsFolderUsageDescription" = "AFile Manager toont de inhoud van je map ‘Documenten’ als je die opent. AFile Manager wijzigt nooit bestanden.";
+"NSDownloadsFolderUsageDescription" = "AFile Manager toont de inhoud van je map ‘Downloads’ als je die opent. AFile Manager wijzigt nooit bestanden.";
+"NSNetworkVolumesUsageDescription" = "AFile Manager toont de inhoud van gekoppelde volumes als je ze opent. AFile Manager wijzigt nooit bestanden.";
+"NSRemovableVolumesUsageDescription" = "AFile Manager toont de inhoud van verwisselbare volumes als je ze opent. AFile Manager wijzigt nooit bestanden.";

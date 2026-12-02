@@ -1,0 +1,232 @@
+import Foundation
+
+/// One pane's tabs joined to the pane's single `PaneModel` (004 data-model.md `PaneTabs`).
+///
+/// The model shows the active tab and is the only thing that reads or watches a folder; other
+/// tabs are plain values (FR-005). Switching saves the model's state into the old tab and asks
+/// the model to `restore` the new one (FileManager's cold load, research R2).
+@MainActor
+public final class PaneTabs {
+    public let model: PaneModel
+    public private(set) var list: TabList
+    /// Called whenever the tabs change (the bar redraws).
+    public var onChange: (() -> Void)?
+    /// True from asking the model to show the active tab until it lands; meanwhile the model
+    /// still shows the previous tab, so its state must not be saved into this one.
+    private var restoring = false
+
+    public enum CloseOutcome: Sendable, Equatable {
+        case closed
+        /// The pane's only tab: the caller closes the window (FR-016).
+        case lastTab
+        /// A pinned tab: ask first, then call again with `confirmed: true` (FR-022).
+        case needsConfirmation
+        case notFound
+    }
+
+    public init(model: PaneModel) {
+        self.model = model
+        list = TabList(first: TabState(folder: model.folder ?? model.homeFolder, sort: model.sort))
+        model.onLanding = { [weak self] landing in self?.landed(landing) }
+    }
+
+    /// Tabs restored from the session (015). Nothing is read until `showRestored()`.
+    public init(model: PaneModel, tabs: [TabState], activeIndex: Int) {
+        self.model = model
+        list = TabList(tabs: tabs, activeIndex: activeIndex,
+                       first: TabState(folder: model.homeFolder, sort: model.sort))
+        model.onLanding = { [weak self] landing in self?.landed(landing) }
+    }
+
+    /// Shows the active tab as 004 shows a tab again: its sort, its folder (falling back when gone,
+    /// FR-004 / 015 FR-011) and the cursor on its saved entry.
+    public func showRestored() {
+        showActive()
+    }
+
+    /// The tabs as they are now, with the shown tab's folder, sort and cursor taken from the model
+    /// (the session's snapshot, 015). Changes nothing.
+    public func currentTabs() -> (tabs: [TabState], activeIndex: Int) {
+        var tabs = list.tabs
+        let index = list.activeIndex
+        if !restoring, tabs.indices.contains(index) {
+            if let folder = model.folder { tabs[index].folder = folder }
+            tabs[index].sort = model.sort
+            tabs[index].cursorName = model.cursorName
+        }
+        return (tabs, index)
+    }
+
+    public var side: Side { model.side }
+    public var active: TabState { list.active }
+
+    // MARK: - Commands
+
+    /// New tab: a copy of the shown tab right after it, active; nothing is read (FR-014).
+    @discardableResult
+    public func newTab() -> Bool {
+        saveActive()
+        guard list.insertAfterActive(list.active.copy()) else {
+            model.showNotice(TabText.limitReached)
+            return false
+        }
+        changed()
+        return true
+    }
+
+    /// Shows `id` (FR-013).
+    public func select(_ id: TabID) {
+        guard id != list.activeID, list.index(of: id) != nil else { return }
+        saveActive()
+        list.select(id)
+        showActive()
+    }
+
+    /// Next / previous tab, wrapping (FR-015).
+    public func cycle(forward: Bool) {
+        guard let id = list.neighbor(forward: forward) else { return }
+        select(id)
+    }
+
+    /// Close tab (FR-016, FR-022).
+    @discardableResult
+    public func close(_ id: TabID, confirmed: Bool = false) -> CloseOutcome {
+        guard let tab = list.tab(id) else { return .notFound }
+        if list.count <= 1 { return .lastTab }
+        if tab.pinned, !confirmed { return .needsConfirmation }
+        if id == list.activeID { saveActive() }
+        switch list.close(id) {
+        case .closed(let activeChanged):
+            if activeChanged { showActive() } else { changed() }
+            return .closed
+        case .lastTab: return .lastTab
+        case .notFound: return .notFound
+        }
+    }
+
+    /// Close other tabs: keeps `id` and the pinned tabs; `id` becomes active (FR-017).
+    public func closeOthers(keeping id: TabID) {
+        guard list.index(of: id) != nil else { return }
+        saveActive()
+        let wasActive = id == list.activeID
+        list.closeOthers(keeping: id)
+        if wasActive { changed() } else { showActive() }
+    }
+
+    /// Reopen closed tab (FR-019).
+    public func reopen() {
+        saveActive()
+        switch list.reopen() {
+        case .reopened: showActive()
+        case .empty: model.showNotice(TabText.noClosedTabs)
+        case .full: model.showNotice(TabText.limitReached)
+        }
+    }
+
+    public var canReopen: Bool { !list.closed.isEmpty }
+
+    /// Pin tab / Unpin tab (FR-020).
+    public func togglePin(_ id: TabID) {
+        guard let tab = list.tab(id) else { return }
+        list.setPinned(id, !tab.pinned)
+        changed()
+    }
+
+    /// Move tab left / right (FR-024): quiet at either end; a pinned tab says why.
+    public func moveActive(by step: Int) {
+        let from = list.activeIndex
+        let to = from + step
+        guard to >= 0, to < list.count else { return }
+        report(list.reorder(list.activeID, to: to))
+    }
+
+    /// A drop within this bar (FR-023).
+    public func reorder(_ id: TabID, to index: Int) {
+        report(list.reorder(id, to: index))
+    }
+
+    /// Moves `id` from `source` to `target` (a drop on the other bar, or Move tab to other
+    /// pane). The tab keeps everything; it is not shown where it lands; its old pane shows its
+    /// neighbor if it was active (FR-026). Refusals are said in the source pane.
+    @discardableResult
+    public static func move(_ id: TabID, from source: PaneTabs, to target: PaneTabs,
+                            at index: Int? = nil) -> MoveResult {
+        guard source !== target else {
+            if let index { source.reorder(id, to: index) }
+            return .unchanged
+        }
+        if id == source.list.activeID { source.saveActive() }
+        var from = source.list
+        var into = target.list
+        let result = TabList.move(id, from: &from, to: &into, at: index)
+        if case .moved(_, let wasActive) = result {
+            source.list = from
+            target.list = into
+            if wasActive { source.showActive() } else { source.changed() }
+            target.changed()
+        } else {
+            source.report(result)
+        }
+        return result
+    }
+
+    /// Swap panes (FR-032): the two shown tabs exchange folder, sort, and cursor; tab lists and
+    /// pins stay. The models' landings record each tab's new folder.
+    public static func swapActive(_ left: PaneTabs, _ right: PaneTabs) {
+        left.model.exchange(with: right.model)
+    }
+
+    // MARK: - Keeping the active tab in step with the model
+
+    /// Copies the model's sort and cursor into the active tab (before it stops being shown).
+    func saveActive() {
+        guard !restoring else { return }
+        let model = self.model
+        list.update(list.activeID) { tab in
+            if let folder = model.folder { tab.folder = folder }
+            tab.sort = model.sort
+            tab.cursorName = model.cursorName
+        }
+    }
+
+    private func showActive() {
+        let tab = list.active
+        restoring = true
+        model.restore(folder: tab.folder, sort: tab.sort, cursorName: tab.cursorName)
+        changed()
+    }
+
+    /// A new folder is shown. A user navigation away from a pinned tab's folder opens a new
+    /// unpinned tab after it instead (FR-021); at the limit it navigates in place.
+    private func landed(_ landing: Landing) {
+        restoring = false
+        let tab = list.active
+        let moved = landing.folder.standardizedFileURL != tab.folder.standardizedFileURL
+        if landing.cause == .user, tab.pinned, moved {
+            if list.isFull {
+                model.showNotice(TabText.limitReached)
+            } else {
+                list.update(tab.id) { $0.cursorName = landing.previousCursorName }
+                list.insertAfterActive(TabState(folder: landing.folder, sort: model.sort,
+                                                cursorName: model.cursorName))
+                changed()
+                return
+            }
+        }
+        list.update(tab.id) { $0.folder = landing.folder }
+        changed()
+    }
+
+    private func report(_ result: MoveResult) {
+        switch result {
+        case .moved: changed()
+        case .unchanged: break
+        case .refused(let refusal):
+            if let text = TabText.refusal(refusal) { model.showNotice(text) }
+        }
+    }
+
+    private func changed() {
+        onChange?()
+    }
+}
