@@ -4,6 +4,8 @@ import BrowserCore
 /// Column identifiers, in display order (FR-008).
 enum ColumnID: String, CaseIterable {
     case name, ext, size, modified
+    /// 029: a found item's folder, relative to the search root; shown only on Found tabs, not sortable.
+    case folder
 
     var identifier: NSUserInterfaceItemIdentifier { NSUserInterfaceItemIdentifier(rawValue) }
 
@@ -13,12 +15,16 @@ enum ColumnID: String, CaseIterable {
         case .ext: L10n.tr("cells.ext")
         case .size: L10n.tr("panel.row.size")
         case .modified: L10n.tr("panel.row.modified")
+        case .folder: FindText.folderColumn
         }
     }
 
+    /// The four columns every folder listing has (the Folder column is added on its own).
+    static let listColumns: [ColumnID] = [.name, .ext, .size, .modified]
+
     var sortColumn: SortColumn {
         switch self {
-        case .name: .name
+        case .name, .folder: .name
         case .ext: .ext
         case .size: .size
         case .modified: .modified
@@ -51,7 +57,7 @@ enum EntryCells {
     private static func make(_ column: ColumnID) -> EntryCellView {
         let cell = EntryCellView()
         cell.isNameColumn = column == .name
-        cell.isAttributeColumn = column == .size || column == .modified
+        cell.isAttributeColumn = column == .size || column == .modified || column == .folder
         cell.identifier = column.identifier
         let text = NSTextField(labelWithString: "")
         text.translatesAutoresizingMaskIntoConstraints = false
@@ -77,8 +83,9 @@ enum EntryCells {
                 text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
-        case .ext, .size, .modified:
-            if column != .ext {
+        case .ext, .size, .modified, .folder:
+            if column == .folder { text.lineBreakMode = .byTruncatingHead }
+            if column == .size || column == .modified {
                 text.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
             }
             text.alignment = column == .size ? .right : .left
@@ -120,6 +127,9 @@ enum EntryCells {
             text.stringValue = SizeText.string(for: entry)
         case (.modified, .entry(let entry)):
             text.stringValue = DateText.string(entry.modified)
+        case (.folder, .entry(let entry)):
+            // A found entry's identity is its relative folder plus its name (029).
+            text.stringValue = entry.identity == entry.name ? "" : String(entry.identity.dropLast(entry.name.count))
         case (_, .parent):
             text.stringValue = ""
         }

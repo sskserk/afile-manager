@@ -10,11 +10,12 @@ public enum Row: Sendable, Equatable {
         return nil
     }
 
-    /// Identity used to keep the cursor across re-reads and re-sorts.
+    /// Identity used to keep the cursor across re-reads and re-sorts (029: `Entry.identity`, the name in a
+    /// folder, the relative path in a Found list).
     var key: String {
         switch self {
         case .parent: ".."
-        case .entry(let entry): "/" + entry.name
+        case .entry(let entry): "/" + entry.identity
         }
     }
 }

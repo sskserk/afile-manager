@@ -162,7 +162,7 @@ final class TabBarView: NSView {
         }
         for (item, tab) in zip(items, list.tabs) {
             item.configure(tab: tab, active: tab.id == list.activeID, paneActive: paneActive,
-                           closable: list.count > 1, git: gitLocation?(tab.folder))
+                           closable: list.count > 1, git: tab.isFound ? nil : gitLocation?(tab.folder))
         }
         plusButton.isEnabled = !list.isFull
         needsLayout = true
@@ -250,13 +250,15 @@ final class TabBarView: NSView {
         menu.autoenablesItems = false
         for index in fit.hidden where list.tabs.indices.contains(index) {
             let tab = list.tabs[index]
-            let git = gitLocation?(tab.folder)
-            let item = NSMenuItem(title: TabText.overflowItemTitle(for: tab.folder, git: git),
+            let git = tab.isFound ? nil : gitLocation?(tab.folder)
+            let item = NSMenuItem(title: tab.found?.title ?? TabText.overflowItemTitle(for: tab.folder, git: git),
                                   action: #selector(overflowPicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = tab.id
-            item.toolTip = TabText.tooltip(for: tab.folder, git: git)
-            item.image = NSImage(systemSymbolName: tab.pinned ? "lock.fill" : "folder", accessibilityDescription: nil)
+            item.toolTip = tab.found.map { FindText.tabTooltip($0) } ?? TabText.tooltip(for: tab.folder, git: git)
+            // 029: a Found tab shows a magnifying glass.
+            let symbol = tab.isFound ? "magnifyingglass" : (tab.pinned ? "lock.fill" : "folder")
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.setAccessibilityLabel(TabText.accessibilityLabel(for: tab, git: git))
             menu.addItem(item)
         }
@@ -504,13 +506,15 @@ final class TabItemView: NSView {
         self.isActive = active
         self.paneActive = paneActive
         self.closable = closable
-        label.stringValue = TabText.title(for: tab.folder)
+        label.stringValue = TabText.title(for: tab)
         label.textColor = active ? .labelColor : .secondaryLabelColor
         // 018: semibold in the focused pane, medium in the other; inactive tabs regular.
         label.font = .systemFont(ofSize: 12, weight: active ? (paneActive ? .semibold : .medium) : .regular)
-        toolTip = TabText.tooltip(for: tab.folder, git: git)
+        toolTip = tab.found.map { FindText.tabTooltip($0) } ?? TabText.tooltip(for: tab.folder, git: git)
         let tint: NSColor = active ? (paneActive ? .controlAccentColor : .secondaryLabelColor) : .tertiaryLabelColor
-        icon.image = NSImage(systemSymbolName: tab.pinned ? "lock.fill" : "folder.fill", accessibilityDescription: nil)?
+        // 029: a Found tab shows a magnifying glass and is never pinned.
+        let symbol = tab.isFound ? "magnifyingglass" : (tab.pinned ? "lock.fill" : "folder.fill")
+        icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: tab.pinned ? 9 : 10, weight: .regular)
                 .applying(.init(paletteColors: [tint])))
         setAccessibilityLabel(TabText.accessibilityLabel(for: tab, git: git))

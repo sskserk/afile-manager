@@ -130,6 +130,13 @@ import BrowserCore
     func goToFolderCommand(_ sender: Any?)
 }
 
+/// 029: Edit › Find File… (⌥F7, Far's Alt+F7); handled by the window controller, live while a pane's list
+/// has the keyboard (the terminal keeps the key).
+@MainActor
+@objc protocol FindCommands {
+    func findFileCommand(_ sender: Any?)
+}
+
 /// The Tab menu (004 contracts/tabs-ui.md); handled by the window controller for the active pane.
 @MainActor
 @objc protocol TabCommands {
@@ -243,6 +250,7 @@ enum MainMenu {
         menu.addItem(findItem(L10n.tr("menu.findEllipsis"), .showFindInterface, "f"))
         menu.addItem(findItem(L10n.tr("menu.findNext"), .nextMatch, "g"))
         menu.addItem(findItem(L10n.tr("menu.findPrevious"), .previousMatch, "g", [.command, .shift]))
+        menu.addItem(shortcutItem(FindText.menu, #selector(FindCommands.findFileCommand(_:)), .findFile))
         menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.copyPath"), #selector(ItemCommands.copyPathCommand(_:)), .copyPath))
         menu.addItem(shortcutItem(L10n.tr("menu.copyFilename"), #selector(ItemCommands.copyFilenameCommand(_:)), nil))

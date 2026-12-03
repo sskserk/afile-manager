@@ -62,14 +62,16 @@ final class CopyCoordinator {
     /// `kind` (007): `.move` runs the same dialog, engine and sheets in their Move form.
     /// `renaming` (008): one item moved inside its own folder, with the dialog worded Rename.
     /// `offersCopy` (021): F6's "Move or copy" form; the user may pick Copy instead, which runs 003's copy.
+    /// `found` (029): sources from a Found tab, from many folders (From line, notes, numbered same names).
     func start(sources: [URL], into folder: URL, kind: TransferKind = .copy, renaming: Bool = false,
-               offersCopy: Bool = false, panes: Panes, window: NSWindow, finished: Finished? = nil) {
+               offersCopy: Bool = false, found: FoundTransferContext? = nil, panes: Panes, window: NSWindow,
+               finished: Finished? = nil) {
         let present = sources.compactMap { url in CopyTarget.kind(of: url).map { (url: url, kind: $0) } }
         guard !isBusy, let first = present.first else { return }
         isBusy = true
         let dialog = CopyDialog(sources: present, sourceFolder: first.url.deletingLastPathComponent(),
                                 destinationFolder: folder, kind: kind, renaming: renaming,
-                                offersCopy: offersCopy) { [weak self] choice in
+                                offersCopy: offersCopy, found: found) { [weak self] choice in
             guard let self else { return }
             self.dialog = nil
             guard let choice else { return self.stopped(panes) }

@@ -116,6 +116,8 @@ public enum DropRules {
     public static func tabTarget(list: TabList, tab: TabID?, shownFolder: URL?) -> DropTarget? {
         let id = tab ?? list.activeID
         guard let state = list.tab(id) else { return nil }
+        // 029: a Found tab is not a folder; drops on it are refused.
+        if state.isFound { return nil }
         let folder = id == list.activeID ? (shownFolder ?? state.folder) : state.folder
         return DropTarget(folder: folder, place: .tab(id))
     }

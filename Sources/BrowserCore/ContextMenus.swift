@@ -124,6 +124,8 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         case f4
         case f5
         case f6
+        /// 029: ⌥F7 Find File (Far's Alt+F7).
+        case f7
         /// 022: F8 Move to Trash, ⇧F8 Delete Permanently.
         case f8
         case f9
@@ -175,6 +177,8 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     // 020: Far's Alt+F1 / Alt+F2 "Change drive", cmdr's ⌥F1 / ⌥F2 volume switcher.
     public static let leftLocation = Shortcut(.f1, option: true)
     public static let rightLocation = Shortcut(.f2, option: true)
+    // 029: Far's Alt+F7 "Find file" (research R1: free in panes, the command line and the menus).
+    public static let findFile = Shortcut(.f7, option: true)
     // 006 (FileManager `file-list.ts` selection commands).
     public static let toggleSelection = Shortcut(.character(" "))
     public static let selectAll = Shortcut(.character("a"), command: true)

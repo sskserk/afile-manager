@@ -51,9 +51,10 @@ public enum DeleteText {
     }
 
     /// The list's lines: up to `DeleteRules.maxListed` items, then `… and 3 more items`.
-    public static func listLines(_ items: [DeleteItem]) -> [String] {
+    /// 029: `relativeFolder` puts each item's folder (from a Found tab's search root) before it.
+    public static func listLines(_ items: [DeleteItem], relativeFolder: ((URL) -> String?)? = nil) -> [String] {
         let shown = items.count > DeleteRules.maxListed ? DeleteRules.maxListed - 1 : items.count
-        var lines = items.prefix(shown).map(itemLine)
+        var lines = items.prefix(shown).map { item in (relativeFolder?(item.url) ?? "") + itemLine(item) }
         let more = items.count - shown
         if more > 0 { lines.append(L10n.plural("delete.more", more)) }
         return lines

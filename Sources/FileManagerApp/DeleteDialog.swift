@@ -26,9 +26,14 @@ final class DeleteDialog: NSObject {
     private let content = NSView()
     private static let width: CGFloat = 500
 
-    /// `folder`: the folder the items are in (the From line).
-    init(items: [DeleteItem], routing: DeleteRouting, folder: URL, completion: @escaping (DeleteRoute?) -> Void) {
+    /// 029: each item's folder relative to a Found tab's search root (nil: the items share `folder`).
+    private let relativeFolder: ((URL) -> String?)?
+
+    /// `folder`: the folder the items are in (the From line); a Found tab's search root for found items.
+    init(items: [DeleteItem], routing: DeleteRouting, folder: URL, relativeFolder: ((URL) -> String?)? = nil,
+         completion: @escaping (DeleteRoute?) -> Void) {
         precondition(!items.isEmpty)
+        self.relativeFolder = relativeFolder
         self.items = items
         self.routing = routing
         self.folder = folder
@@ -60,7 +65,7 @@ final class DeleteDialog: NSObject {
         list.alignment = .leading
         list.spacing = 2
         list.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 0)
-        for line in DeleteText.listLines(items) {
+        for line in DeleteText.listLines(items, relativeFolder: relativeFolder) {
             let label = NSTextField(labelWithString: line)
             label.lineBreakMode = .byTruncatingMiddle
             label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -69,7 +74,8 @@ final class DeleteDialog: NSObject {
         }
         list.setAccessibilityElement(true)
         list.setAccessibilityRole(.list)
-        list.setAccessibilityLabel(L10n.tr("delete.itemsLabel", DeleteText.listLines(items).joined(separator: L10n.tr("list.separator"))))
+        list.setAccessibilityLabel(L10n.tr("delete.itemsLabel", DeleteText.listLines(items, relativeFolder: relativeFolder)
+            .joined(separator: L10n.tr("list.separator"))))
 
         for label in [warning, cloudNote] {
             label.preferredMaxLayoutWidth = Self.width - 40

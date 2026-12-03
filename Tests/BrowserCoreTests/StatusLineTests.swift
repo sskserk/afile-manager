@@ -203,3 +203,18 @@ import Testing
         #expect(byName["link"]?.permissions == 0o640)
     }
 }
+
+// MARK: - 029: the found item's folder
+
+extension StatusLineTests {
+    @Test func foundItemShowsItsFolderFirst() throws {
+        let file = Entry(url: URL(filePath: "/r/backend/deploy/s.json"), name: "s.json", kind: .file, size: 412,
+                         modified: nil, isHidden: false, identity: "backend/deploy/s.json")
+        let item = try #require(StatusLine.item(for: .entry(file), folder: "backend/deploy/"))
+        #expect(item.name == "s.json")
+        #expect(item.details.first == StatusDetail("backend/deploy/", rank: 0))
+        #expect(item.detail(maxRank: 0).hasPrefix("backend/deploy/ · "))
+        let plain = try #require(StatusLine.item(for: .entry(file), folder: nil))
+        #expect(plain.details.first?.text != "backend/deploy/")
+    }
+}

@@ -421,3 +421,35 @@ import Testing
         #expect(took < .milliseconds(100))
     }
 }
+
+// MARK: - 029: identities in a Found list
+
+extension SelectionTests {
+    func found(_ relative: String) -> Entry {
+        let name = (relative as NSString).lastPathComponent
+        return Entry(url: URL(filePath: "/r/\(relative)"), name: name, kind: .file, size: 1, modified: nil,
+                     isHidden: false, identity: relative)
+    }
+
+    @Test func sameNamesInAFoundListAreSelectedApart() {
+        let rows: [Row] = [.entry(found("a/x.txt")), .entry(found("b/x.txt")), .entry(found("y.txt"))]
+        var selection = Selection()
+        selection.toggle(at: 0, rows: rows)
+        #expect(selection.isSelected(rows[0]))
+        #expect(!selection.isSelected(rows[1]))
+        #expect(selection.entries(in: rows).map(\.url.path) == ["/r/a/x.txt"])
+        selection.selectAll(rows: rows)
+        #expect(selection.count == 3)
+        #expect(SelectionPattern.matchingNames(in: rows, pattern: "x.*") == ["a/x.txt", "b/x.txt"])
+    }
+
+    @Test func folderListingsStillKeyByName() {
+        let plain = entry("x.txt")
+        #expect(plain.identity == "x.txt")
+        var selection = Selection()
+        selection.toggle(at: 0, rows: [.entry(plain)])
+        #expect(selection.isSelected(name: "x.txt"))
+        let rows: [Row] = [.entry(entry("a")), .entry(entry("b"))]
+        #expect(CursorRules.afterSort(entryAt: 1, oldRows: rows, newRows: rows.reversed()) == 0)
+    }
+}

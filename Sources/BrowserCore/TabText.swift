@@ -15,9 +15,16 @@ public enum TabText {
         folder.standardizedFileURL.path
     }
 
+    /// 029: a tab's title: a Found tab's "Found: <masks>", else its folder's.
+    public static func title(for tab: TabState, home: URL = CloudDrives.userHome) -> String {
+        if let found = tab.found { return found.title }
+        return title(for: tab.folder, home: home)
+    }
+
     /// What a screen reader says for a tab (FR-035).
     public static func accessibilityLabel(for tab: TabState) -> String {
-        tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
+        if let found = tab.found { return FindText.tabLabel(FileMask(parsing: found.query.masks).displayText) }
+        return tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
     }
 
     /// 028: the tooltip with the working copy's branch and root; the plain path outside one.
@@ -68,7 +75,7 @@ public enum TabText {
         case .pinned: movePinnedRefused
         case .onlyTab: moveOnlyTabRefused
         case .full: limitReached
-        case .notFound: nil
+        case .notFound, .foundTab: nil
         }
     }
 }

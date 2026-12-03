@@ -28,6 +28,7 @@ public final class PaneTabs {
         self.model = model
         list = TabList(first: TabState(folder: model.folder ?? model.homeFolder, sort: model.sort))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
+        model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
     }
 
     /// Tabs restored from the session (015). Nothing is read until `showRestored()`.
@@ -36,6 +37,7 @@ public final class PaneTabs {
         list = TabList(tabs: tabs, activeIndex: activeIndex,
                        first: TabState(folder: model.homeFolder, sort: model.sort))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
+        model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
     }
 
     /// Shows the active tab as 004 shows a tab again: its sort, its folder (falling back when gone,
@@ -46,15 +48,20 @@ public final class PaneTabs {
 
     /// The tabs as they are now, with the shown tab's folder, sort and cursor taken from the model
     /// (the session's snapshot, 015). Changes nothing.
+    /// 029: Found tabs are left out (FR-029); when one is active, the tab before it counts as active.
     public func currentTabs() -> (tabs: [TabState], activeIndex: Int) {
         var tabs = list.tabs
         let index = list.activeIndex
-        if !restoring, tabs.indices.contains(index) {
+        if !restoring, tabs.indices.contains(index), !tabs[index].isFound {
             if let folder = model.folder { tabs[index].folder = folder }
             tabs[index].sort = model.sort
             tabs[index].cursorName = model.cursorName
         }
-        return (tabs, index)
+        let kept = tabs.enumerated().filter { !$0.element.isFound }
+        guard kept.count != tabs.count else { return (tabs, index) }
+        // The active tab, or the nearest normal tab before it (after it when none is before).
+        let mapped = kept.lastIndex { $0.offset <= index } ?? 0
+        return (kept.map(\.element), mapped)
     }
 
     public var side: Side { model.side }
@@ -66,11 +73,13 @@ public final class PaneTabs {
     @discardableResult
     public func newTab() -> Bool {
         saveActive()
+        let fromFound = list.active.isFound
         guard list.insertAfterActive(list.active.copy()) else {
             model.showNotice(TabText.limitReached)
             return false
         }
-        changed()
+        // 029: a copy of a Found tab is a normal tab of its search root, so it is read.
+        if fromFound { showActive() } else { changed() }
         return true
     }
 
@@ -125,9 +134,43 @@ public final class PaneTabs {
 
     public var canReopen: Bool { !list.closed.isEmpty }
 
+    /// 029 Panel: the results in this pane's Found tab (a new one after the active tab, or the existing one
+    /// replaced in place), shown at once. At the limit the pane says so and nothing changes.
+    @discardableResult
+    public func showFound(_ found: FoundList) -> Bool {
+        saveActive()
+        guard list.showFound(found, sort: model.sort) else {
+            model.showNotice(TabText.limitReached)
+            return false
+        }
+        showActive()
+        return true
+    }
+
+    /// 029 FR-028: the Found tab drops items that are gone (after an operation started from it).
+    public func pruneFound() {
+        guard list.active.isFound, model.showsFound else { return }
+        model.pruneFound()
+        saveActive()
+        changed()
+    }
+
+    /// 029 FR-024: a navigation from the Found tab opens a new normal tab right after it; at the limit
+    /// nothing opens and the pane says so.
+    private func openFromFound(_ folder: URL, cursorName: String?) -> Bool {
+        guard list.active.isFound else { return false }
+        saveActive()
+        if list.insertAfterActive(TabState(folder: folder, sort: model.sort, cursorName: cursorName)) {
+            showActive()
+        } else {
+            model.showNotice(TabText.limitReached)
+        }
+        return true
+    }
+
     /// Pin tab / Unpin tab (FR-020).
     public func togglePin(_ id: TabID) {
-        guard let tab = list.tab(id) else { return }
+        guard let tab = list.tab(id), !tab.isFound else { return }
         list.setPinned(id, !tab.pinned)
         changed()
     }
@@ -173,6 +216,8 @@ public final class PaneTabs {
     /// Swap panes (FR-032): the two shown tabs exchange folder, sort, and cursor; tab lists and
     /// pins stay. The models' landings record each tab's new folder.
     public static func swapActive(_ left: PaneTabs, _ right: PaneTabs) {
+        // 029: not while either pane shows a Found tab (its results belong to that tab).
+        guard !left.active.isFound, !right.active.isFound else { return }
         left.model.exchange(with: right.model)
     }
 
@@ -182,6 +227,16 @@ public final class PaneTabs {
     func saveActive() {
         guard !restoring else { return }
         let model = self.model
+        if list.active.isFound {
+            // The model shows this tab's results: keep the pruned list, the sort and the cursor's identity.
+            guard let found = model.found else { return }
+            list.update(list.activeID) { tab in
+                tab.found = found
+                tab.sort = model.sort
+                tab.cursorName = model.cursorRow?.entry?.identity
+            }
+            return
+        }
         list.update(list.activeID) { tab in
             if let folder = model.folder { tab.folder = folder }
             tab.sort = model.sort
@@ -191,6 +246,12 @@ public final class PaneTabs {
 
     private func showActive() {
         let tab = list.active
+        if let found = tab.found {
+            restoring = false
+            model.show(found: found, sort: tab.sort, cursorKey: tab.cursorName)
+            changed()
+            return
+        }
         restoring = true
         model.restore(folder: tab.folder, sort: tab.sort, cursorName: tab.cursorName)
         changed()
@@ -201,6 +262,8 @@ public final class PaneTabs {
     private func landed(_ landing: Landing) {
         restoring = false
         let tab = list.active
+        // 029: a Found tab is never navigated in place (its navigations open new tabs).
+        guard !tab.isFound else { return }
         let moved = landing.folder.standardizedFileURL != tab.folder.standardizedFileURL
         if landing.cause == .user, tab.pinned, moved {
             if list.isFull {

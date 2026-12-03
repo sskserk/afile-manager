@@ -51,6 +51,14 @@ public final class PaneModel {
     /// Told after every navigation that shows a new folder (not after a re-read of the same
     /// folder). Tabs use it to keep the active tab's folder and to fork pinned tabs (004).
     public var onLanding: ((Landing) -> Void)?
+    /// 029: the results a Found tab shows instead of a folder (nil: a folder is shown). While set there is
+    /// no folder, no watcher and no `..` row.
+    public private(set) var found: FoundList?
+    /// 029: a user navigation from a Found tab (Return on a found folder or file, Backspace, ⌘↑, a typed
+    /// path, a favourite): the folder to show and the entry to put the cursor on. The Found tab never
+    /// navigates in place; the tabs open a new tab instead (FR-024). Returns false when the tabs did not
+    /// take it (the Found tab is already being left), and the pane then navigates as usual.
+    public var onNavigateFromFound: ((URL, String?) -> Bool)?
 
     /// Where the pane starts, and where it falls back to when a volume goes away.
     public let homeFolder: URL
@@ -76,6 +84,9 @@ public final class PaneModel {
     }
 
     public var folder: URL? { listing?.folder }
+
+    /// 029: whether a Found list is shown.
+    public var showsFound: Bool { found != nil }
 
     /// True when the shown folder has no visible entries.
     public var isEmptyFolder: Bool {
@@ -118,6 +129,11 @@ public final class PaneModel {
             case .folder, .package, .linkToFolder:
                 return navigate(to: entry.url, placement: .first, notice: nil, fallback: .none, cause: .user)
             case .file, .linkToFile:
+                // 029: on a Found tab, Return on a file opens its folder with the cursor on it (FR-024).
+                if found != nil {
+                    _ = onNavigateFromFound?(entry.url.deletingLastPathComponent(), entry.name)
+                    return nil
+                }
                 onOpenFile?(entry.url)
                 return nil
             case .brokenLink:
@@ -153,7 +169,8 @@ public final class PaneModel {
     /// Swaps folder, rows, cursor, sort and notice with `other` (Swap panes, 002 FR-012).
     /// In-flight reads of both panes are dropped; each pane watches its new folder.
     public func exchange(with other: PaneModel) {
-        guard other !== self else { return }
+        // 029: a Found list belongs to its tab; Swap panes waits until both panes show folders.
+        guard other !== self, found == nil, other.found == nil else { return }
         let before = [(listing?.folder, cursorName), (other.listing?.folder, other.cursorName)]
         swap(&listing, &other.listing)
         swap(&rows, &other.rows)
@@ -194,6 +211,10 @@ public final class PaneModel {
     /// Opens the parent with the cursor on the folder just left (FR-018). Nothing at `/`.
     @discardableResult
     public func goToParent() -> Task<Void, Never>? {
+        if let found {
+            _ = onNavigateFromFound?(found.roots.searchRoot, nil)
+            return nil
+        }
         guard let listing, let parent = listing.parent else { return nil }
         return navigate(to: parent, placement: .child(listing.folder), notice: nil, fallback: .none, cause: .user)
     }
@@ -201,6 +222,13 @@ public final class PaneModel {
     /// Sorts by `column`, keeping the cursor on the same entry (FR-023, FR-027).
     public func choose(_ column: SortColumn) {
         sort = sort.choosing(column)
+        if found != nil {
+            let old = rows
+            rows = foundRows()
+            cursor = CursorRules.afterSort(entryAt: cursor, oldRows: old, newRows: rows)
+            onChange?(.rows)
+            return
+        }
         guard let listing else { onChange?(.rows); return }
         let old = rows
         rows = listing.rows(showHidden: showHidden, sort: sort)
@@ -364,9 +392,9 @@ public final class PaneModel {
         selection.commandClick(at: row, cursor: cursor, rows: rows)
         moveCursor(to: row)
         if selection != before {
-            let name = rows[row].entry?.name
-            let state = name.map { selection.isSelected(name: $0) }
-            selectionChanged(name.flatMap { n in state.map { SelectionText.toggled(name: n, selected: $0) } })
+            let entry = rows[row].entry
+            let state = entry.map { selection.isSelected(name: $0.identity) }
+            selectionChanged(entry.flatMap { e in state.map { SelectionText.toggled(name: e.name, selected: $0) } })
         }
     }
 
@@ -402,7 +430,7 @@ public final class PaneModel {
     /// added (FileManager's `applyIndices`).
     public func selectSameKind() {
         guard let kind = sameKind else { return }
-        add(rows.compactMap { row in row.entry.flatMap { kind.matches($0) ? $0.name : nil } })
+        add(rows.compactMap { row in row.entry.flatMap { kind.matches($0) ? $0.identity : nil } })
     }
 
     /// How many entries `pattern` matches now (the dialog's live count).
@@ -426,7 +454,7 @@ public final class PaneModel {
     private func add(_ names: [String]) {
         let fresh = Set(names).subtracting(selection.names)
         selection.add(names)
-        if let first = rows.firstIndex(where: { $0.entry.map { fresh.contains($0.name) } ?? false }),
+        if let first = rows.firstIndex(where: { $0.entry.map { fresh.contains($0.identity) } ?? false }),
            first != cursor {
             cursor = first
             onChange?(.cursor)
@@ -440,6 +468,47 @@ public final class PaneModel {
         let before = selection
         selection.remove(names)
         if selection != before { selectionChanged() }
+    }
+
+    // MARK: - Found list (029)
+
+    /// Shows a Found tab's results (research R8): no folder, no watcher, no `..`; the cursor on the entry
+    /// whose identity is `cursorKey` (else the first row). In-flight reads are dropped.
+    public func show(found list: FoundList, sort: SortOrder, cursorKey: String?) {
+        generation += 1
+        readInFlight = false
+        needsReread = false
+        pendingCursorName = nil
+        watcher?.cancel()
+        watcher = nil
+        found = list
+        listing = nil
+        self.sort = sort
+        rows = foundRows()
+        selection.clear()
+        cursor = cursorKey.flatMap { key in rows.firstIndex { $0.entry?.identity == key } } ?? 0
+        notice = nil
+        onChange?(.rows)
+    }
+
+    /// FR-028: after an operation started here, items that are gone leave the list and the rest are
+    /// re-read (one metadata read each, never the contents).
+    public func pruneFound(read: (URL) -> Entry? = FoundList.liveEntry) {
+        guard let found else { return }
+        let next = found.removingMissing(read: read)
+        guard next != found else { return }
+        self.found = next
+        let old = rows
+        rows = foundRows()
+        cursor = CursorRules.afterHidingHidden(oldRows: old, oldCursor: cursor, newRows: rows)
+        selection.retain(rows: rows)
+        onChange?(.rows)
+    }
+
+    /// The Found list's entries in the pane's sort; never a `..` row.
+    private func foundRows() -> [Row] {
+        guard let found else { return [] }
+        return Sorting.sorted(found.entries, by: sort).map(Row.entry)
     }
 
     // MARK: - Watcher events
@@ -487,6 +556,10 @@ public final class PaneModel {
     @discardableResult
     private func navigate(to target: URL, placement: Placement, notice: String?,
                           fallback: Fallback, cause: LandingCause) -> Task<Void, Never> {
+        if found != nil, cause == .user {
+            let name: String? = if case .named(let name) = placement { name } else { nil }
+            if onNavigateFromFound?(target, name) == true { return Task {} }
+        }
         generation += 1
         pendingCursorName = nil
         let gen = generation
@@ -523,6 +596,7 @@ public final class PaneModel {
                        cause: LandingCause) {
         let previousFolder = self.listing?.folder
         let previousCursorName = cursorName
+        found = nil
         self.listing = listing
         self.rows = rows
         selection.clear()

@@ -102,4 +102,89 @@ import Testing
             #expect(commit.contains("1a2b3c4"))
         }
     }
+
+    /// 029: every Find File sentence (sheet, results, end lines with skip counts, Found tab, transfers) resolves,
+    /// with its numbers, in every language.
+    @Test(arguments: LanguageSettings.ids)
+    func findFileTextResolves(language: String) {
+        L10n.$languageOverride.withValue(language) {
+            let home = URL(filePath: "/Users/someone", directoryHint: .isDirectory)
+            let root = URL(filePath: "/Users/someone/dev/school", directoryHint: .isDirectory)
+            var fixed: [String] = [FindText.menu, FindText.title, FindText.kindLabel, FindText.maskLabel, FindText.textLabel,
+                                   FindText.caseSensitive, FindText.wholeWords, FindText.regex, FindText.scopeLabel,
+                                   FindText.includeHidden, FindText.followLinks, FindText.skipCloudOnly,
+                                   FindText.modifiedAfter, FindText.largerThan, FindText.hint, FindText.sizeError,
+                                   FindText.find, FindText.newSearch, FindText.view, FindText.edit, FindText.panel,
+                                   FindText.stop, FindText.close, FindText.goTo, FindText.nothingFound,
+                                   FindText.folderColumn, FindText.searchAgain, FindText.deleteMultiDrive,
+                                   FindText.started, FindText.sheetLabel, FindText.resultsLabel,
+                                   FindText.issue(.invalidRegex("bad")), FindText.issue(.invalidSize),
+                                   FindText.goToGone("report")]
+            fixed += FindKinds.allCases.map(FindText.kind)
+            fixed += FindScope.allCases.map { FindText.scope($0, current: root, home: home) }
+            fixed += FindText.SizeUnit.allCases.map(\.title)
+            for (index, text) in fixed.enumerated() {
+                assertNoRawKey(text, language, "find text \(index)")
+                #expect(!text.hasPrefix("find."), "\(language): \(text)")
+            }
+            #expect(FindText.scope(.currentAndSubfolders, current: root, home: home).contains("~/dev/school"))
+
+            let scopes: [FindRoots] = [
+                FindRoots(roots: [root], displayRoot: root, recursive: true, crossDevices: false),
+                FindRoots(roots: [URL(filePath: "/")], displayRoot: nil, recursive: true, crossDevices: true),
+            ]
+            for kinds in FindKinds.allCases {
+                for text in ["", "api_key"] {
+                    for roots in scopes {
+                        let header = FindText.header(FindQuery(masks: "*.json; deploy*", kinds: kinds, text: text),
+                                                     roots: roots, home: home)
+                        assertNoRawKey(header, language, "header")
+                        #expect(header.contains("*.json; deploy*"), "\(language): \(header)")
+                        if !text.isEmpty, kinds != .folders { #expect(header.contains("api_key"), "\(language): \(header)") }
+                    }
+                }
+            }
+            let reading = FindText.reading("/Users/someone/dev/school/backend", home: home)
+            assertNoRawKey(reading, language, "reading")
+            #expect(reading.contains("~/dev/school/backend"))
+            let counts = FindText.counts(checked: 4_812, folders: 2, files: 5)
+            assertNoRawKey(counts, language, "counts")
+            #expect(counts.contains(L10n.number(4_812)) && counts.contains("2") && counts.contains("5"), "\(language): \(counts)")
+
+            for state in [FindState.complete, .stopped, .capped, .failed("Disk gone"), .running] {
+                let summary = FindSummary(state: state, checked: 900, foldersFound: 3, filesFound: 7,
+                                          unreadableFolders: 4, notSearched: 6, onlineOnlySkipped: 8)
+                let line = FindText.endLine(summary)
+                assertNoRawKey(line, language, "end line \(state)")
+                for number in ["4", "6", "8"] { #expect(line.contains(number), "\(language): \(line) lacks \(number)") }
+                if state == .capped { #expect(line.contains(L10n.number(10))) }
+                let info = FindText.infoLine(summary: summary, root: "~/dev/school")
+                assertNoRawKey(info, language, "info line \(state)")
+                #expect(info.contains("3") && info.contains("7") && info.contains("~/dev/school"), "\(language): \(info)")
+            }
+
+            let item = FoundItem(node: FindNode(path: "/Users/someone/dev/school/backend/report", name: "report",
+                                                kind: .file, size: 412),
+                                 displayRoot: root, home: home)
+            let list = FoundList(query: FindQuery(masks: "*.json"), roots: scopes[0], items: [item],
+                                 summary: FindSummary(state: .complete, filesFound: 1))
+            for (what, text) in [("tab title", list.title), ("tab label", FindText.tabLabel("*.json")),
+                                 ("tab tooltip", FindText.tabTooltip(list, home: home)),
+                                 ("row", FindText.rowLabel(item)),
+                                 ("from", FindText.transferFrom(items: 5, folders: 3, root: "~/dev/school")),
+                                 ("nested", FindText.transferNested(2)),
+                                 ("numbered", FindText.transferNumbered(4, example: "report (1)"))] {
+                assertNoRawKey(text, language, what)
+            }
+            #expect(list.title.contains("*.json"))
+            #expect(FindText.rowLabel(item).contains("report") && FindText.rowLabel(item).contains("backend/"))
+            let from = FindText.transferFrom(items: 5, folders: 3, root: "~/dev/school")
+            #expect(from.contains("5") && from.contains("3") && from.contains("~/dev/school"), "\(language): \(from)")
+            #expect(FindText.transferNested(2).contains("2"))
+            let numbered = FindText.transferNumbered(4, example: "report (1)")
+            #expect(numbered.contains("4") && numbered.contains("report (1)"), "\(language): \(numbered)")
+            let status = StatusLine.item(for: .entry(item.entry), folder: item.relativeFolder)
+            assertNoRawKey(status?.detail(maxRank: 2), language, "status")
+        }
+    }
 }

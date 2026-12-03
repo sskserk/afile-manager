@@ -44,6 +44,17 @@ final class TransferPanel: NSPanel {
     }
 }
 
+/// 029 FR-026: what a copy or move from a Found tab adds to the dialog: the From line for sources in many
+/// folders, the note about sources left out (inside selected folders), and numbering of same names.
+struct FoundTransferContext {
+    /// "5 items from 3 folders in ~/dev/wheel/school"; nil when the sources share one folder.
+    var fromLine: String?
+    /// "Left out because their folder is selected too: 2 items"; nil when none.
+    var nestedNote: String?
+    /// Same-named sources get `name (N).ext` targets (FoundTransfer.targets).
+    var numbering: Bool
+}
+
 /// The confirmation sheet (spec FR-003–FR-009, contracts/copy-dialogs.md), for one item or several
 /// (006). It reads the disk only to check the typed target and to count the sources; it never
 /// writes.
@@ -76,6 +87,11 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
     private let renaming: Bool
     private let sources: [(url: URL, kind: ItemKind)]
     private let sourceFolder: URL
+    /// 029: sources from a Found tab.
+    private let found: FoundTransferContext?
+    private let foundNote = NSTextField(wrappingLabelWithString: "")
+    /// The destination's names, read once per folder typed (numbering avoids them).
+    private var existingNames: (folder: String, names: Set<String>)?
     private let completion: (Choice?) -> Void
     private var isSingle: Bool { sources.count == 1 }
     private var source: URL { sources[0].url }
@@ -109,8 +125,10 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
     private var finished = false
 
     init(sources: [(url: URL, kind: ItemKind)], sourceFolder: URL, destinationFolder: URL, kind: TransferKind = .copy,
-         renaming: Bool = false, offersCopy: Bool = false, completion: @escaping (Choice?) -> Void) {
+         renaming: Bool = false, offersCopy: Bool = false, found: FoundTransferContext? = nil,
+         completion: @escaping (Choice?) -> Void) {
         precondition(!sources.isEmpty)
+        self.found = found
         self.kind = kind
         self.renaming = renaming && kind == .move && sources.count == 1
         self.offersCopy = offersCopy && kind == .move && !self.renaming
@@ -143,7 +161,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
 
         // Several items: the folder they are in (FileManager's From card).
         let fromText = isSingle ? source.path : sourceFolder.standardizedFileURL.path
-        let fromPath = NSTextField(labelWithString: paths.display(fromText))
+        let fromPath = NSTextField(labelWithString: (isSingle ? nil : found?.fromLine) ?? paths.display(fromText))
         fromPath.lineBreakMode = .byTruncatingMiddle
         fromPath.isSelectable = true
         fromPath.toolTip = isSingle ? paths.display(fromText) : sources.map(\.url.lastPathComponent).joined(separator: "\n")
@@ -175,6 +193,11 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         scanNote.textColor = .systemOrange
         scanNote.isHidden = true
         scanNote.preferredMaxLayoutWidth = Self.width - 40
+
+        foundNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        foundNote.textColor = .secondaryLabelColor
+        foundNote.preferredMaxLayoutWidth = Self.width - 40
+        foundNote.isHidden = true
 
         clashBox.orientation = .vertical
         clashBox.alignment = .leading
@@ -215,7 +238,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             title,
             sectionLabel(L10n.tr("dialog.from")), fromPath,
             sectionLabel(L10n.tr("dialog.to")), field, message, spaceLabel,
-            scanRow, scanNote,
+            scanRow, scanNote, foundNote,
             clashBox,
             buttons,
         ])
@@ -230,7 +253,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         stack.translatesAutoresizingMaskIntoConstraints = false
         // 021: no empty band under the buttons; the sheet is as tall as its content (see fitToContent).
         stack.setHuggingPriority(.defaultHigh, for: .vertical)
-        for view in [fromPath, field, message, scanNote, buttons, clashBox] {
+        for view in [fromPath, field, message, scanNote, foundNote, buttons, clashBox] {
             view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -40).isActive = true
         }
         content.addSubview(stack)
@@ -366,7 +389,13 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
                 targets = nil
                 issue = failure.message
             case .success(let folder):
-                targets = sources.map { folder.appending(path: $0.url.lastPathComponent, directoryHint: .notDirectory) }
+                if found?.numbering == true {
+                    // 029: same names from different folders never overwrite each other (FR-026).
+                    targets = FoundTransfer.targets(for: sources.map { ($0.url, $0.kind == .folder) }, into: folder,
+                                                    existing: names(in: folder))
+                } else {
+                    targets = sources.map { folder.appending(path: $0.url.lastPathComponent, directoryHint: .notDirectory) }
+                }
                 for action in actions {
                     checks[action] = CopyTarget.check(folder: folder, sources: sources.map(\.url), moving: action == .move)
                 }
@@ -386,6 +415,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         } else {
             spaceLabel.isHidden = true
         }
+        renderFoundNote()
         let newCard = unchangedRename ? Card() : makeCard()
         if newCard != card || clashBox.arrangedSubviews.isEmpty != newCard.lines.isEmpty {
             card = newCard
@@ -419,6 +449,31 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         fitToContent()
     }
 
+    /// 029: the nested and numbered notes under the scan line.
+    private func renderFoundNote() {
+        guard let found else { return }
+        var lines: [String] = []
+        if let nested = found.nestedNote { lines.append(nested) }
+        if found.numbering, let targets {
+            let urls = sources.map(\.url)
+            let renamed = FoundTransfer.renamedCount(sources: urls, targets: targets)
+            if renamed > 0, let example = zip(urls, targets).first(where: { $0.lastPathComponent != $1.lastPathComponent }) {
+                lines.append(FindText.transferNumbered(renamed, example: example.1.lastPathComponent))
+            }
+        }
+        foundNote.stringValue = lines.joined(separator: "\n")
+        foundNote.isHidden = lines.isEmpty
+    }
+
+    /// The names in `folder` now (read once per folder; empty when it does not exist yet).
+    private func names(in folder: URL) -> Set<String> {
+        let path = folder.standardizedFileURL.path
+        if let existingNames, existingNames.folder == path { return existingNames.names }
+        let names = Set((try? FileManager.default.contentsOfDirectory(atPath: path)) ?? [])
+        existingNames = (path, names)
+        return names
+    }
+
     /// What the destination already holds (FR-009): one item's clash, or several counted (006).
     private func makeCard() -> Card {
         guard let targets, let first = targets.first else { return Card() }
@@ -431,7 +486,19 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             case .none, .crossKind: return Card(lines: lines) // a cross-kind clash is asked during the copy
             }
         }
-        let counts = CopyTarget.preview(folder: first.deletingLastPathComponent(), sources: sources.map(\.url))
+        var counts = CopyTarget.preview(folder: first.deletingLastPathComponent(), sources: sources.map(\.url))
+        if found?.numbering == true {
+            // Numbered targets are fresh names: count the clashes of the targets themselves.
+            counts = ClashCounts()
+            for (source, target) in zip(sources, targets) {
+                switch CopyTarget.preview(target: target, incoming: source.kind) {
+                case .none: break
+                case .sameKind: counts.sameKind += 1
+                case .merge: counts.merge += 1
+                case .crossKind: counts.crossKind += 1
+                }
+            }
+        }
         return Card(lines: CopyText.clashLines(counts), choices: counts.sameKind > 0 || counts.merge > 0,
                     merge: counts.sameKind == 0 && counts.merge > 0)
     }

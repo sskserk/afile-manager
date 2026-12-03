@@ -4,9 +4,10 @@ import Foundation
 ///
 /// FileManager's rules (`selection-state.svelte.ts`, `pane-pointer.ts`), ported one to one. Every
 /// operation takes the pane's current rows; the `..` row is never selected. Items are kept by name,
-/// which is unique within the shown folder and survives re-reads and re-sorts (research R1).
+/// which is unique within the shown folder and survives re-reads and re-sorts (research R1). 029: by
+/// `Entry.identity`, which is the name in a folder and the relative path in a Found list.
 public struct Selection: Sendable, Equatable {
-    /// Names of the selected entries.
+    /// Identities (in a folder: names) of the selected entries.
     public private(set) var names: Set<String> = []
     /// Where a ⇧-click range starts (row index), while the range lasts.
     public private(set) var anchor: Int?
@@ -24,7 +25,7 @@ public struct Selection: Sendable, Equatable {
 
     public func isSelected(_ row: Row) -> Bool {
         guard let entry = row.entry else { return false }
-        return names.contains(entry.name)
+        return names.contains(entry.identity)
     }
 
     public func isSelected(name: String) -> Bool {
@@ -35,7 +36,7 @@ public struct Selection: Sendable, Equatable {
     public func entries(in rows: [Row]) -> [Entry] {
         guard !names.isEmpty else { return [] }
         return rows.compactMap { row in
-            guard let entry = row.entry, names.contains(entry.name) else { return nil }
+            guard let entry = row.entry, names.contains(entry.identity) else { return nil }
             return entry
         }
     }
@@ -46,8 +47,8 @@ public struct Selection: Sendable, Equatable {
     @discardableResult
     public mutating func toggle(at index: Int, rows: [Row]) -> Bool? {
         guard rows.indices.contains(index), let entry = rows[index].entry else { return nil }
-        if names.remove(entry.name) != nil { return false }
-        names.insert(entry.name)
+        if names.remove(entry.identity) != nil { return false }
+        names.insert(entry.identity)
         return true
     }
 
@@ -60,7 +61,7 @@ public struct Selection: Sendable, Equatable {
         let select = oldIsParent ? true : !isSelected(rows[old])
         func apply(_ index: Int) {
             guard rows.indices.contains(index), let entry = rows[index].entry else { return }
-            if select { names.insert(entry.name) } else { names.remove(entry.name) }
+            if select { names.insert(entry.identity) } else { names.remove(entry.identity) }
         }
         if !oldIsParent { apply(old) }
         let step = new > old ? 1 : (new < old ? -1 : 0)
@@ -85,14 +86,14 @@ public struct Selection: Sendable, Equatable {
         guard let anchor else { return }
         let newRange = index == anchor ? [] : Self.indices(from: anchor, to: index, rows: rows)
         for i in newRange {
-            guard let name = rows[i].entry?.name else { continue }
+            guard let name = rows[i].entry?.identity else { continue }
             if deselecting { names.remove(name) } else { names.insert(name) }
         }
         if let rangeEnd, !deselecting {
             let oldRange = rangeEnd == anchor ? [] : Self.indices(from: anchor, to: rangeEnd, rows: rows)
             let kept = Set(newRange)
             for i in oldRange where !kept.contains(i) {
-                if let name = rows[i].entry?.name { names.remove(name) }
+                if let name = rows[i].entry?.identity { names.remove(name) }
             }
         }
         rangeEnd = index
@@ -103,12 +104,12 @@ public struct Selection: Sendable, Equatable {
     /// (Finder), unless it is the clicked row, `..`, or the row the previous ⌘-click changed.
     public mutating func commandClick(at index: Int, cursor: Int, rows: [Row]) {
         if names.isEmpty, cursor != index, rows.indices.contains(cursor), let entry = rows[cursor].entry,
-           entry.name != lastCommandClicked {
-            names.insert(entry.name)
+           entry.identity != lastCommandClicked {
+            names.insert(entry.identity)
         }
         toggle(at: index, rows: rows)
         endRange()
-        lastCommandClicked = rows.indices.contains(index) ? rows[index].entry?.name : nil
+        lastCommandClicked = rows.indices.contains(index) ? rows[index].entry?.identity : nil
     }
 
     /// A plain click, a ⌘-click, or releasing ⇧ ends the ⇧-click range.
@@ -127,7 +128,7 @@ public struct Selection: Sendable, Equatable {
     // MARK: - Bulk
 
     public mutating func selectAll(rows: [Row]) {
-        names = Set(rows.compactMap { $0.entry?.name })
+        names = Set(rows.compactMap { $0.entry?.identity })
         endRange()
     }
 
@@ -137,7 +138,7 @@ public struct Selection: Sendable, Equatable {
     }
 
     public mutating func invert(rows: [Row]) {
-        let all = Set(rows.compactMap { $0.entry?.name })
+        let all = Set(rows.compactMap { $0.entry?.identity })
         names = all.subtracting(names)
         endRange()
     }
@@ -154,7 +155,7 @@ public struct Selection: Sendable, Equatable {
     /// Keeps only names still among the rows (a re-read, or hidden entries hidden).
     public mutating func retain(rows: [Row]) {
         guard !names.isEmpty else { return }
-        let present = Set(rows.compactMap { $0.entry?.name })
+        let present = Set(rows.compactMap { $0.entry?.identity })
         names.formIntersection(present)
         if let anchor, !rows.indices.contains(anchor) { endRange() }
     }
@@ -236,35 +237,14 @@ public enum SameKind: Sendable, Equatable {
 public enum SelectionPattern {
     public static func matches(_ name: String, pattern: String) -> Bool {
         guard !pattern.isEmpty else { return false }
-        let n = Array(name.lowercased())
-        let p = Array(pattern.lowercased())
-        var i = 0, j = 0
-        var star = -1, mark = 0
-        while i < n.count {
-            if j < p.count, p[j] == "?" || (p[j] != "*" && p[j] == n[i]) {
-                i += 1
-                j += 1
-            } else if j < p.count, p[j] == "*" {
-                star = j
-                mark = i
-                j += 1
-            } else if star >= 0 {
-                j = star + 1
-                mark += 1
-                i = mark
-            } else {
-                return false
-            }
-        }
-        while j < p.count, p[j] == "*" { j += 1 }
-        return j == p.count
+        return Glob.match(name: Array(name.lowercased()), pattern: Array(pattern.lowercased()))
     }
 
-    /// The names among `rows` the pattern matches (never `..`).
+    /// The identities (in a folder: names) of the entries among `rows` the pattern matches (never `..`).
     public static func matchingNames(in rows: [Row], pattern: String) -> [String] {
         rows.compactMap { row in
             guard let entry = row.entry, matches(entry.name, pattern: pattern) else { return nil }
-            return entry.name
+            return entry.identity
         }
     }
 }

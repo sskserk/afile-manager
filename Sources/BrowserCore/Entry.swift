@@ -53,9 +53,14 @@ public struct Entry: Sendable, Equatable, Hashable {
     /// 023: the POSIX mode bits (`mode & 0o7777`) read once with the listing; a reachable link has its
     /// target's. `nil` when they could not be read.
     public var permissions: UInt16?
+    /// 029: what keeps the cursor and the selection on this entry. The name in a folder listing (unique
+    /// there); in a Found list, the folder relative to the search root plus the name, since `x.txt` can be
+    /// found in two folders.
+    public var identity: String
 
     public init(url: URL, name: String, kind: EntryKind, size: Int64?, modified: Date?, isHidden: Bool,
-                isOnlineOnly: Bool = false, permissions: UInt16? = nil) {
+                isOnlineOnly: Bool = false, permissions: UInt16? = nil, identity: String? = nil) {
+        self.identity = identity ?? name
         self.isOnlineOnly = isOnlineOnly
         self.permissions = permissions
         self.url = url

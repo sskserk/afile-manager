@@ -177,6 +177,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Quitting: sudden termination is not re-enabled now, so the shell's cleanup below still runs.
         saver?.onPendingChange = nil
         saver?.flush()
+        // 029: a running search is cancelled.
+        windowController?.cancelFind()
         windowController?.shell.stop()
         if relaunchRequested { startRelauncher() }
     }

@@ -63,6 +63,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var onOpenInNewTab: ((URL) -> Void)?
     /// 018: the path row was redrawn (folder, focus or favourites changed): the window redraws its bar.
     var onHeaderChange: (() -> Void)?
+    /// 029: Search again on a Found tab (its info line's button, or View › Refresh).
+    var onSearchAgain: ((FoundList) -> Void)?
+    /// 029: whether Search again can start now (no sheet, no other search).
+    var canSearchAgain: (() -> Bool)?
 
     /// 017: the favourites both panes share.
     let favorites: FavoritesBook
@@ -76,6 +80,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private var lastMenu: NSMenu?
 
     private let noticeLabel = NSTextField(labelWithString: "")
+    /// 029: the Found tab's info line (hidden, zero height, on a folder).
+    private let foundBar = FoundInfoBar()
+    private var foundBarHeight: NSLayoutConstraint?
     /// 023: the commander info line (replaces 006's status text).
     private let statusBar = PaneStatusBar()
     /// 027: the quick search box over the status bar, and its state (nil: closed) with the folder it searches.
@@ -144,7 +151,13 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         root.addSubview(statusBar)
         root.addSubview(pathBar)
         root.addSubview(noticeLabel)
+        foundBar.translatesAutoresizingMaskIntoConstraints = false
+        foundBar.isHidden = true
+        foundBar.onSearchAgain = { [weak self] in self?.searchAgain() }
+        root.addSubview(foundBar)
         root.addSubview(scrollView)
+        let foundBarHeight = foundBar.heightAnchor.constraint(equalToConstant: 0)
+        self.foundBarHeight = foundBarHeight
         quickSearchBar.translatesAutoresizingMaskIntoConstraints = false
         quickSearchBar.isHidden = true
         root.addSubview(quickSearchBar)
@@ -166,7 +179,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             noticeLabel.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 2),
             noticeLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             noticeLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
-            scrollView.topAnchor.constraint(equalTo: noticeLabel.bottomAnchor, constant: 2),
+            foundBar.topAnchor.constraint(equalTo: noticeLabel.bottomAnchor, constant: 2),
+            foundBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            foundBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            foundBarHeight,
+            scrollView.topAnchor.constraint(equalTo: foundBar.bottomAnchor),
             scrollView.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: root.trailingAnchor),
             // 023: the list ends where the bar starts, so its last row and scroller are never covered.
@@ -198,7 +215,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         table.doubleAction = #selector(doubleClicked(_:))
 
         let widths: [ColumnID: CGFloat] = [.name: 220, .ext: 50, .size: 90, .modified: 125]
-        for id in ColumnID.allCases {
+        for id in ColumnID.listColumns {
             let column = NSTableColumn(identifier: id.identifier)
             column.title = id.title
             column.width = widths[id] ?? 80
@@ -212,11 +229,21 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // (`NSTableView Columns LeftPaneColumns` / `… RightPaneColumns`). Set after the columns exist.
         // AppKit also restores its saved sort indicator here; the tab's own sort (004, 015) is the
         // truth, so that is not taken as a click, and `syncSortIndicator` puts the tab's back.
+        // 029: the Folder column after Name, only on Found tabs, not sortable.
+        let folder = NSTableColumn(identifier: ColumnID.folder.identifier)
+        folder.title = ColumnID.folder.title
+        folder.width = 160
+        folder.minWidth = 40
+        folder.resizingMask = [.autoresizingMask, .userResizingMask]
+        folder.isHidden = true
+        table.addTableColumn(folder)
+        table.moveColumn(table.numberOfColumns - 1, toColumn: 1)
         syncingSort = true
         table.autosaveName = model.side == .left ? "LeftPaneColumns" : "RightPaneColumns"
         table.autosaveTableColumns = true
         syncingSort = false
         applyExtColumnVisibility()
+        applyFoundMode()
         table.headerView?.menu = sortHeaderMenu()
 
         table.onOpen = { [weak self] in self?.model.openCursorRow() }
@@ -259,7 +286,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         table.markedItems = { [weak self] in
             guard let self else { return [] }
             return self.model.rows.enumerated().compactMap { index, row in
-                guard let entry = row.entry, self.model.selection.isSelected(name: entry.name) else { return nil }
+                guard let entry = row.entry, self.model.selection.isSelected(name: entry.identity) else { return nil }
                 return (index, entry.url)
             }
         }
@@ -323,8 +350,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             if quickSearch != nil, model.folder != quickSearchFolder { closeQuickSearch() }
             // 028: a landing (new folder, tab shown again) or a watcher re-read: the shown folder's HEAD again.
             if let folder = model.folder { gitBranches.check([folder], force: true) }
+            applyFoundMode()
             renderHeader()
-            table.setAccessibilityLabel(AccessibilityText.pane(model.side, folder: model.folder))
+            table.setAccessibilityLabel(model.found.map { FindText.tabLabel(FileMask(parsing: $0.query.masks).displayText) }
+                ?? AccessibilityText.pane(model.side, folder: model.folder))
             reloadTable { table.reloadData() }
             syncSortIndicator()
             renderNotice()
@@ -383,7 +412,34 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         case .entry(let entry): IconProvider.shared.icon(for: entry)
         case nil: nil
         }
-        statusBar.setItem(StatusLine.item(for: row), icon: icon)
+        // 029: on a Found tab the item's folder comes first among its details (FR-030).
+        let folder = model.showsFound ? row?.entry.map { String($0.identity.dropLast($0.name.count)) } : nil
+        statusBar.setItem(StatusLine.item(for: row, folder: folder), icon: icon)
+    }
+
+    // MARK: - Found tab (029)
+
+    /// The Folder column and the info line follow whether a Found list is shown. AppKit's column autosave
+    /// restores a hidden flag at launch, so this runs after it too.
+    private func applyFoundMode() {
+        let found = model.found
+        if let column = table.tableColumn(withIdentifier: ColumnID.folder.identifier), column.isHidden != (found == nil) {
+            column.isHidden = found == nil
+        }
+        foundBar.isHidden = found == nil
+        foundBarHeight?.constant = found == nil ? 0 : FoundInfoBar.height
+        if let found {
+            foundBar.show(found)
+            foundBar.setSearchEnabled(canSearchAgain?() ?? true)
+        }
+    }
+
+    /// The folder this pane stands for: its folder, or a Found tab's search root.
+    var shownFolder: URL? { model.folder ?? model.found?.roots.searchRoot }
+
+    private func searchAgain() {
+        guard let found = model.found, canSearchAgain?() ?? true else { return }
+        onSearchAgain?(found)
     }
 
     /// 023: the right part: totals, or the marked items. Also called when a size calculation finishes.
@@ -697,7 +753,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         if model.rows.indices.contains(row) { model.moveCursor(to: row) }
         if row >= 0, model.rows.indices.contains(row), let entry = model.rows[row].entry {
             // Inside the selection: the menu acts on all of it; outside: on this row only (006 FR-016).
-            let targets = model.selection.isSelected(name: entry.name) ? model.selectedEntries : [entry]
+            let targets = model.selection.isSelected(name: entry.identity) ? model.selectedEntries : [entry]
             let favorite = MenuTargets.applies(.addToFavorites, to: entry.kind) ? favorites.contains(entry.url) : nil
             lastMenu = ContextMenuBuilder.menu(ContextMenus.rowMenu(for: entry, targets: targets, favorite: favorite),
                                                kind: .row,
@@ -841,11 +897,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     func renderHeader() {
         guard isViewLoaded else { return }
         // 024: the folder changed under the editing (a tab closed, a drop): cancel it.
-        if pathBar.isEditing, model.folder.map(PathText.fullPath) != editingFolder.map(PathText.fullPath) {
+        if pathBar.isEditing, shownFolder.map(PathText.fullPath) != editingFolder.map(PathText.fullPath) {
             pathBar.endEditing(refocus: pathBar.editorHasKeyboard)
         }
-        pathBar.update(folder: model.folder, home: home, active: isActive,
-                       isFavorite: model.folder.map(favorites.contains))
+        pathBar.update(folder: shownFolder, home: home, active: isActive,
+                       isFavorite: shownFolder.map(favorites.contains))
         renderLocation()
         onHeaderChange?()
     }
@@ -854,7 +910,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// Turns the path field into a text field holding this folder's display form, all selected.
     func beginPathEditing() {
-        guard isViewLoaded, let folder = model.folder, view.window != nil else { return }
+        guard isViewLoaded, let folder = shownFolder, view.window != nil else { return }
         if !pathBar.isEditing { activate() }
         let display = DisplayPaths.current(including: [folder], home: home)
         editingDisplay = display
@@ -1239,7 +1295,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// The cursor row's item, or the folder on `..`.
     private var commandTarget: URL? {
-        model.folder.map { MenuTargets.pathTarget(cursor: model.cursorRow, folder: $0) }
+        shownFolder.map { MenuTargets.pathTarget(cursor: model.cursorRow, folder: $0) }
     }
 
     @objc func openItem(_ sender: Any?) { model.openCursorRow() }
@@ -1326,7 +1382,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     @objc func copyFilenameCommand(_ sender: Any?) {
         let selected = model.selectedEntries
         if !selected.isEmpty { return ItemActions.copy(MenuTargets.lines(selected.map(\.url), names: true)) }
-        guard let folder = model.folder else { return }
+        guard let folder = shownFolder else { return }
         ItemActions.copy(MenuTargets.nameTarget(cursor: model.cursorRow, folder: folder))
     }
 
@@ -1342,7 +1398,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     @objc func sortByExt(_ sender: Any?) { model.choose(.ext) }
     @objc func sortBySize(_ sender: Any?) { model.choose(.size) }
     @objc func sortByModified(_ sender: Any?) { model.choose(.modified) }
-    @objc func refresh(_ sender: Any?) { model.refresh() }
+    /// ⌘R; on a Found tab it means Search again (029 FR-023, research R10).
+    @objc func refresh(_ sender: Any?) {
+        if model.showsFound { return searchAgain() }
+        model.refresh()
+    }
     @objc func goToEnclosingFolder(_ sender: Any?) { model.goToParent() }
     @objc func switchPane(_ sender: Any?) { onSwitchPane?(false) }
 
@@ -1362,7 +1422,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         }
         switch menuItem.action {
         case #selector(goToEnclosingFolder(_:)):
-            return model.listing?.parent != nil
+            return model.listing?.parent != nil || model.showsFound
+        case #selector(refresh(_:)):
+            return !model.showsFound || (canSearchAgain?() ?? true)
         case #selector(openItem(_:)):
             guard let row = model.cursorRow else { return false }
             return row.entry.map { $0.kind != .brokenLink } ?? true
@@ -1397,7 +1459,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             if commandLineHasText?() == true, !QuickLookSource.isVisible { return false }
             return QuickLookSource.isVisible || quickLookItem != nil
         case #selector(showInFinderCommand(_:)), #selector(getInfoCommand(_:)),
-             #selector(copyPathCommand(_:)), #selector(copyFilenameCommand(_:)), #selector(clonePaneCommand(_:)):
+             #selector(copyPathCommand(_:)), #selector(copyFilenameCommand(_:)):
+            return shownFolder != nil
+        case #selector(clonePaneCommand(_:)):
             return model.folder != nil
         default:
             return true

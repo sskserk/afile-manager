@@ -72,10 +72,21 @@ public enum StatusLine {
 
     /// The cursor row's item; nil with no row.
     public static func item(for row: Row?, now: Date = Date(), timeZone: TimeZone = .current) -> StatusItem? {
+        item(for: row, folder: nil, now: now, timeZone: timeZone)
+    }
+
+    /// 029 FR-030: on a Found tab, the item's folder (relative to the search root) is its first detail,
+    /// kept when space is short.
+    public static func item(for row: Row?, folder: String?, now: Date = Date(),
+                            timeZone: TimeZone = .current) -> StatusItem? {
         switch row {
         case nil: return nil
         case .parent: return StatusItem(name: parentName, details: [StatusDetail(parentDetail, rank: 0)], isParent: true)
-        case .entry(let entry): return item(for: entry, now: now, timeZone: timeZone)
+        case .entry(let entry):
+            let plain = item(for: entry, now: now, timeZone: timeZone)
+            guard let folder, !folder.isEmpty else { return plain }
+            return StatusItem(name: plain.name,
+                              details: [StatusDetail(FindText.statusFolderDetail(folder), rank: 0)] + plain.details)
         }
     }
 
@@ -156,7 +167,7 @@ public enum StatusLine {
             guard let entry = row.entry else { continue }
             let isFolder = entry.kind.isFolderLike
             if isFolder { folders += 1 } else { files += 1 }
-            guard selection.isSelected(name: entry.name) else { continue }
+            guard selection.isSelected(name: entry.identity) else { continue }
             selected += 1
             if isFolder {
                 if let known = knownFolderBytes(entry.url) {

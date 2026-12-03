@@ -16,19 +16,26 @@ public struct TabState: Sendable, Equatable {
     /// The entry under the cursor, restored by name; `nil` means the first row.
     public var cursorName: String?
     public var pinned: Bool
+    /// 029: a Found tab's results (nil for every normal tab). `folder` then holds the search root, the
+    /// cursor is kept by `Entry.identity`, and the tab is never pinned, moved or saved (FR-029).
+    public var found: FoundList?
 
     public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
-                pinned: Bool = false) {
+                pinned: Bool = false, found: FoundList? = nil) {
         self.id = id
         self.folder = folder
         self.sort = sort
         self.cursorName = cursorName
-        self.pinned = pinned
+        self.pinned = found == nil ? pinned : false
+        self.found = found
     }
 
-    /// The same place as a new, unpinned tab (New tab, FR-014).
+    public var isFound: Bool { found != nil }
+
+    /// The same place as a new, unpinned tab (New tab, FR-014). A Found tab gives a normal tab of its
+    /// search root.
     public func copy() -> TabState {
-        TabState(folder: folder, sort: sort, cursorName: cursorName, pinned: false)
+        TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
     }
 }
 
@@ -44,6 +51,8 @@ public enum TabRefusal: Sendable, Equatable {
     case onlyTab
     case full
     case notFound
+    /// 029: a Found tab can't be pinned or moved to the other pane.
+    case foundTab
 }
 
 public enum CloseResult: Sendable, Equatable {
@@ -118,6 +127,20 @@ public struct TabList: Sendable, Equatable {
         return true
     }
 
+    /// 029 Panel: shows `list` in the pane's Found tab, replacing an existing one in place, else in a new
+    /// tab right after the active one; either becomes active. `false` at the limit.
+    @discardableResult
+    public mutating func showFound(_ list: FoundList, sort: SortOrder) -> Bool {
+        if let index = tabs.firstIndex(where: \.isFound) {
+            tabs[index].found = list
+            tabs[index].folder = list.roots.searchRoot
+            tabs[index].cursorName = nil
+            activeID = tabs[index].id
+            return true
+        }
+        return insertAfterActive(TabState(folder: list.roots.searchRoot, sort: sort, found: list))
+    }
+
     /// Makes `id` the active tab.
     @discardableResult
     public mutating func select(_ id: TabID) -> Bool {
@@ -167,7 +190,7 @@ public struct TabList: Sendable, Equatable {
     }
 
     public mutating func setPinned(_ id: TabID, _ pinned: Bool) {
-        update(id) { $0.pinned = pinned }
+        update(id) { $0.pinned = pinned && !$0.isFound }
     }
 
     /// Moves `id` within this pane so it ends at `toIndex` (clamped). A pinned tab stays; the
@@ -189,6 +212,7 @@ public struct TabList: Sendable, Equatable {
                             at toIndex: Int? = nil) -> MoveResult {
         guard let from = source.index(of: id) else { return .refused(.notFound) }
         if source.tabs[from].pinned { return .refused(.pinned) }
+        if source.tabs[from].isFound { return .refused(.foundTab) }
         if source.tabs.count <= 1 { return .refused(.onlyTab) }
         if target.isFull { return .refused(.full) }
         let wasActive = source.activeID == id
@@ -210,6 +234,8 @@ public struct TabList: Sendable, Equatable {
     }
 
     private mutating func remember(_ entry: ClosedTab) {
+        // 029: a Found tab is not offered by Reopen Closed Tab; its results are freed.
+        guard !entry.tab.isFound else { return }
         closed.append(entry)
         if closed.count > Self.closedLimit { closed.removeFirst(closed.count - Self.closedLimit) }
     }

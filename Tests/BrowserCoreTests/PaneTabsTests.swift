@@ -307,3 +307,154 @@ import Testing
         #expect(PaneModel.readableFallback(for: URL(filePath: "/nonexistent-\(UUID())"), home: home).path == "/Users")
     }
 }
+
+// MARK: - 029: Found tabs
+
+extension PaneTabsTests {
+    func foundList(_ tree: TempTree, masks: String = "*.txt") -> FoundList {
+        let roots = FindRoots(roots: [tree.root], displayRoot: tree.root, recursive: true, crossDevices: false)
+        let paths = ["A/a1.txt", "A/a2.txt", "B/b1.txt"]
+        let items = paths.map { path in
+            FoundItem(node: FindNode(path: tree.root.appending(path: path).path, name: (path as NSString).lastPathComponent,
+                                     kind: .file, size: 0),
+                      displayRoot: tree.root, home: URL(filePath: "/nonexistent-home"))
+        }
+        return FoundList(query: FindQuery(masks: masks), roots: roots, items: items,
+                         summary: FindSummary(state: .complete, filesFound: items.count))
+    }
+
+    @Test func panelInsertsAFoundTabAfterTheActiveOneAndReplacesItInPlace() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.newTab()
+        tabs.select(tabs.list.tabs[0].id)
+        #expect(tabs.showFound(foundList(tree)))
+        #expect(tabs.list.count == 3)
+        #expect(tabs.list.activeIndex == 1)
+        #expect(tabs.active.isFound)
+        #expect(!tabs.active.pinned)
+        #expect(tabs.model.showsFound)
+        #expect(tabs.model.folder == nil)
+        #expect(tabs.model.rows.count == 3)
+        #expect(!tabs.model.rows.contains { $0.entry == nil })
+        #expect(TabText.title(for: tabs.active) == "Found: *.txt")
+        // A second Panel replaces it, in its place.
+        tabs.select(tabs.list.tabs[2].id)
+        await settle(tabs, on: tree.root)
+        let second = foundList(tree, masks: "a*")
+        #expect(tabs.showFound(second))
+        #expect(tabs.list.count == 3)
+        #expect(tabs.list.activeIndex == 1)
+        #expect(tabs.active.found?.id == second.id)
+    }
+
+    @Test func navigationFromAFoundTabOpensANewTab() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.showFound(foundList(tree))
+        let foundID = tabs.active.id
+        // Return on a file: its folder in a new tab, cursor on it.
+        let row = try #require(tabs.model.rows.firstIndex { $0.entry?.name == "b1.txt" })
+        tabs.model.moveCursor(to: row)
+        tabs.model.openCursorRow()
+        let folderB = tree.root.appending(path: "B")
+        await settle(tabs, on: folderB)
+        #expect(tabs.list.count == 3)
+        #expect(tabs.list.index(of: foundID) == 1)
+        #expect(tabs.list.activeIndex == 2)
+        #expect(tabs.model.folder?.path == folderB.path)
+        #expect(tabs.model.cursorName == "b1.txt")
+        // Backspace on the Found tab: the search root in a new tab.
+        tabs.select(foundID)
+        #expect(tabs.model.showsFound)
+        tabs.model.goToParent()
+        await settle(tabs, on: tree.root)
+        #expect(tabs.list.count == 4)
+        #expect(tabs.list.tab(foundID)?.isFound == true)
+    }
+
+    @Test func navigationFromAFoundTabRefusesAtTheLimit() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        for _ in 0..<(TabList.maxTabs - 2) { tabs.newTab() }
+        tabs.showFound(foundList(tree))
+        #expect(tabs.list.isFull)
+        tabs.model.goToParent()
+        #expect(tabs.list.count == TabList.maxTabs)
+        #expect(tabs.model.showsFound)
+        #expect(tabs.model.notice == TabText.limitReached)
+    }
+
+    @Test func currentTabsLeaveFoundTabsOut() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.newTab()
+        tabs.showFound(foundList(tree))
+        #expect(tabs.list.count == 3)
+        #expect(tabs.list.activeIndex == 2)
+        let current = tabs.currentTabs()
+        #expect(current.tabs.count == 2)
+        #expect(!current.tabs.contains { $0.isFound })
+        #expect(current.activeIndex == 1)
+        // The session never holds a Found tab.
+        let pane = PaneSession(tabs: current.tabs.map(TabSession.init), activeIndex: current.activeIndex,
+                               home: tree.root)
+        let data = SessionCodec.encode(SessionState(left: pane, right: pane))
+        let text = String(decoding: data, as: UTF8.self)
+        #expect(!text.contains("Found"))
+        let decoded = try #require(SessionCodec.decode(data, home: tree.root))
+        #expect(decoded.left.tabs.count == 2)
+    }
+
+    @Test func foundTabsAreNotRememberedPinnedOrMoved() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.showFound(foundList(tree))
+        let id = tabs.active.id
+        tabs.togglePin(id)
+        #expect(tabs.list.tab(id)?.pinned == false)
+        let other = await make(tree.root, side: .right)
+        #expect(PaneTabs.move(id, from: tabs, to: other) == .refused(.foundTab))
+        #expect(TabText.refusal(.foundTab) == nil)
+        #expect(tabs.close(id) == .closed)
+        await settle(tabs, on: tree.root)
+        #expect(!tabs.canReopen)
+        #expect(!tabs.model.showsFound)
+    }
+
+    @Test func aNewTabFromAFoundTabIsANormalTabOfItsRoot() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.showFound(foundList(tree))
+        tabs.newTab()
+        await settle(tabs, on: tree.root)
+        #expect(!tabs.active.isFound)
+        #expect(tabs.active.folder.path == tree.root.path)
+        #expect(tabs.model.folder?.path == tree.root.path)
+    }
+
+    @Test func switchingBackToAFoundTabKeepsItsCursorByIdentity() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.newTab()
+        tabs.showFound(foundList(tree))
+        let foundID = tabs.active.id
+        let row = try #require(tabs.model.rows.firstIndex { $0.entry?.name == "a2.txt" })
+        tabs.model.moveCursor(to: row)
+        tabs.select(tabs.list.tabs[0].id)
+        await settle(tabs, on: tree.root)
+        #expect(!tabs.model.showsFound)
+        tabs.select(foundID)
+        #expect(tabs.model.cursorRow?.entry?.identity == "A/a2.txt")
+    }
+
+    @Test func pruneFoundDropsMissingItems() async throws {
+        let tree = try tree()
+        let tabs = await make(tree.root)
+        tabs.showFound(foundList(tree))
+        try FileManager.default.removeItem(at: tree.root.appending(path: "A/a1.txt"))
+        tabs.pruneFound()
+        #expect(tabs.model.rows.compactMap(\.entry?.name).sorted() == ["a2.txt", "b1.txt"])
+        #expect(tabs.active.found?.items.count == 2)
+    }
+}

@@ -25,8 +25,9 @@ final class DeleteCoordinator {
 
     /// Opens the sheet for `items` (all in `folder`). `finished` is called with the summary once the
     /// operation ends (not when the sheet is cancelled).
-    func start(items: [DeleteItem], mode: DeleteMode, folder: URL, window: NSWindow,
-               refocus: @escaping () -> Void, finished: @escaping @MainActor (DeleteSummary) -> Void) {
+    func start(items: [DeleteItem], mode: DeleteMode, folder: URL, relativeFolder: ((URL) -> String?)? = nil,
+               window: NSWindow, refocus: @escaping () -> Void,
+               finished: @escaping @MainActor (DeleteSummary) -> Void) {
         guard !isBusy, !items.isEmpty else { return }
         isBusy = true
         self.refocus = refocus
@@ -34,7 +35,8 @@ final class DeleteCoordinator {
             return showAlert(title: DeleteText.homeFolderTitle, text: DeleteText.homeFolderMessage(url), on: window)
         }
         let routing = mode == .trash ? DeleteRouting.forTrash(items) : .permanent
-        let dialog = DeleteDialog(items: items, routing: routing, folder: folder) { [weak self] route in
+        let dialog = DeleteDialog(items: items, routing: routing, folder: folder,
+                                  relativeFolder: relativeFolder) { [weak self] route in
             guard let self else { return }
             self.dialog = nil
             guard let route else { return self.stopped() }

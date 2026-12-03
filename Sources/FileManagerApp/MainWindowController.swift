@@ -7,7 +7,8 @@ import SystemConfiguration
 /// there is one, and reports every change that matters to the `SessionSaver`.
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCommands, TabCommands,
-    CommandLineCommands, PanelCommands, FavoriteCommands, LocationCommands, GoToFolderCommands, NSMenuItemValidation,
+    CommandLineCommands, PanelCommands, FavoriteCommands, LocationCommands, GoToFolderCommands, FindCommands,
+    NSMenuItemValidation,
     NSSplitViewDelegate
 {
     private let left: PaneViewController
@@ -99,6 +100,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private var volumeObservers: [NSObjectProtocol] = []
     /// 018: the one favourites bar above both panes; it acts on the focused pane.
     private let favoritesBar = FavoritesBarView()
+    /// 029: Find File (⌥F7): the sheet, its one search and the last query (in memory only).
+    private lazy var finder = makeFinder()
 
     /// `session`: what to restore (nil: the first-launch state of 001 FR-005 / 004 FR-006).
     init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook) {
@@ -191,6 +194,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             // 023: the status bar adds a folder's size only when ⌥F3 / the Info panel already found it.
             pane.knownFolderBytes = { [weak self] url in self?.knownFolderBytes(url) }
             pane.onHeaderChange = { [weak self] in self?.renderFavoritesBar() }
+            // 029: Search again on a Found tab (its info line, or ⌘R).
+            pane.onSearchAgain = { [weak self] list in self?.finder.searchAgain(list) }
+            pane.canSearchAgain = { [weak self] in
+                guard let self, let window = self.window else { return false }
+                return window.attachedSheet == nil && self.fileView == nil && !self.finder.isActive
+            }
             // 017: a favourite in a new tab (004's limit: nothing opens when the pane is full).
             pane.onOpenInNewTab = { [unowned pane] folder in
                 if pane.tabs.newTab() { pane.model.open(folder: folder) }
@@ -256,6 +265,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     func windowWillClose(_ notification: Notification) {
         // 015: the session is written before anything is torn down.
         saver.flush()
+        // 029: a running search is cancelled without asking.
+        cancelFind()
         stopSizeCalculation(record: false)
         panelGate.reset()
         left.model.stop()
@@ -471,11 +482,39 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// from here (F6, File › Move…, Move… in the context menu) opens the "Move or copy" form (021).
     private func copy(_ urls: [URL], from source: PaneViewController, kind: TransferKind = .copy) {
         let destination = other(than: source)
-        guard let window, !urls.isEmpty, let folder = destination.model.folder else { return }
-        copier.start(sources: urls, into: folder, kind: kind, offersCopy: kind == .move,
+        // 029: a Found tab as the destination stands for its search root.
+        guard let window, !urls.isEmpty, let folder = destination.shownFolder else { return }
+        var sources = urls
+        var found: FoundTransferContext?
+        if let list = source.model.found {
+            // 029 FR-026: sources inside another selected found folder come with it; same names are numbered.
+            let folders = Set(source.model.rows.compactMap(\.entry).filter { $0.kind.isFolderLike }.map(\.url))
+            let pruned = FoundTransfer.pruneNested(urls, isFolder: { folders.contains($0) })
+            sources = pruned.kept
+            let spans = FoundTransfer.spansFolders(sources)
+            let folderCount = Set(sources.map { $0.deletingLastPathComponent().standardizedFileURL.path }).count
+            found = FoundTransferContext(
+                fromLine: spans ? FindText.transferFrom(items: sources.count, folders: folderCount,
+                                                        root: FindText.rootText(list.roots)) : nil,
+                nestedNote: pruned.inside > 0 ? FindText.transferNested(pruned.inside) : nil,
+                numbering: spans)
+        }
+        guard !sources.isEmpty else { return }
+        copier.start(sources: sources, into: folder, kind: kind, offersCopy: kind == .move, found: found,
                      panes: CopyCoordinator.Panes(source: source.model, destination: destination.model,
                                                   refocus: { [weak source] in source?.activate() }),
-                     window: window, finished: deselecter(in: source, items: urls))
+                     window: window, finished: afterTransfer(in: source, items: sources))
+    }
+
+    /// 006's deselection, and 029 FR-028: a Found tab drops what is gone once the operation ends.
+    private func afterTransfer(in pane: PaneViewController, items: [URL]) -> CopyCoordinator.Finished? {
+        let deselect = deselecter(in: pane, items: items)
+        guard pane.model.showsFound else { return deselect }
+        return { [weak pane] outcome in
+            deselect?(outcome)
+            if case .declined = outcome { return }
+            pane?.tabs.pruneFound()
+        }
     }
 
     /// A copy, move or delete is open or running.
@@ -485,6 +524,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// pane deselects what is gone, re-reads with the cursor on the nearest remaining row (FR-012), and
     /// the other pane re-reads when it shows the same folder.
     private func delete(_ items: [DeleteItem], mode: DeleteMode, from pane: PaneViewController) {
+        if pane.model.showsFound { return deleteFound(items, mode: mode, from: pane) }
         guard let window, !fileOperationBusy, let first = items.first else { return }
         let model = pane.model
         let folder = first.url.deletingLastPathComponent()
@@ -504,6 +544,32 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             let other = self.other(than: pane).model
             if other.folder?.standardizedFileURL.path == folder.standardizedFileURL.path { other.refresh() }
+        }
+    }
+
+    /// 029 FR-027: F8 / ⇧F8 on a Found tab: items inside another selected found folder come with it, the list
+    /// shows each item's folder, F8 across cloud drives is refused, and deleted items leave the tab.
+    private func deleteFound(_ items: [DeleteItem], mode: DeleteMode, from pane: PaneViewController) {
+        guard let window, !fileOperationBusy, let list = pane.model.found else { return }
+        let folders = Set(items.filter { $0.kind == .folder }.map(\.url))
+        let kept = Set(FoundTransfer.pruneNested(items.map(\.url), isFolder: { folders.contains($0) }).kept)
+        let remaining = items.filter { kept.contains($0.url) }
+        guard !remaining.isEmpty else { return }
+        if mode == .trash, let refusal = FoundTransfer.deleteRefusal(remaining) {
+            pane.model.showNotice(refusal)
+            return
+        }
+        deleter.start(items: remaining, mode: mode, folder: list.roots.searchRoot,
+                      relativeFolder: { list.relativeFolder(of: $0) }, window: window,
+                      refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
+            guard let pane else { return }
+            pane.tabs.pruneFound()
+            if summary.isCleanSuccess { pane.model.showNotice(DeleteText.notice(summary)) }
+            // The other pane re-reads when it shows a folder something was deleted from.
+            guard let self else { return }
+            let other = self.other(than: pane).model
+            let touched = Set(summary.removed.map { $0.deletingLastPathComponent().standardizedFileURL.path })
+            if let shown = other.folder?.standardizedFileURL.path, touched.contains(shown) { other.refresh() }
         }
     }
 
@@ -641,6 +707,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         refreshFunctionKeyBar()
         // 016: the shell catches up with a pane that moved while the file view covered it.
         tellShell(about: activePane)
+        // 029: results put aside for F3 / F4 come back.
+        finder.fileViewClosed()
     }
 
     /// Rename (008 FR-013): 007's Move of one item into its own folder, worded Rename. The pane
@@ -650,7 +718,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         copier.start(sources: [url], into: url.deletingLastPathComponent(), kind: .move, renaming: true,
                      panes: CopyCoordinator.Panes(source: pane.model, destination: pane.model,
                                                   refocus: { [weak pane] in pane?.activate() }),
-                     window: window, finished: deselecter(in: pane, items: [url]))
+                     window: window, finished: afterTransfer(in: pane, items: [url]))
     }
 
     /// Swap panes (002 FR-012): the shown tabs exchange folder, sort and cursor; tab lists and
@@ -902,6 +970,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let menu = NSMenu()
         menu.autoenablesItems = false
         let pin = TabMenuItem(TabText.pinLabel(pinned: tab.pinned)) { [unowned pane] in pane.tabs.togglePin(id) }
+        // 029: a Found tab is never pinned.
+        pin.isEnabled = !tab.isFound
         let others = TabMenuItem(TabText.closeOtherTabs) { [unowned pane] in pane.tabs.closeOthers(keeping: id) }
         others.isEnabled = pane.tabs.list.hasOtherUnpinned(than: id)
         let close = TabMenuItem(TabText.closeTab) { [weak self, unowned pane] in self?.close(id, in: pane) }
@@ -929,6 +999,72 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private var canGoToFolder: Bool {
         guard let window, window.attachedSheet == nil, fileView == nil, !layout.panesHidden else { return false }
         return activePane !== coveredPane && !slotView(activePane).isHidden
+    }
+
+    // MARK: - Find File (029)
+
+    /// ⌥F7 / Edit › Find File…: the sheet, or the open results brought to the front (FR-001).
+    @objc func findFileCommand(_ sender: Any?) {
+        guard canFindFile else { return }
+        finder.open()
+    }
+
+    /// Panes shown, no file view, no other sheet, and the keyboard not in the terminal (it keeps ⌥F7).
+    private var canFindFile: Bool {
+        guard let window, fileView == nil, !layout.panesHidden else { return false }
+        if finder.isShowing { return true }
+        guard window.attachedSheet == nil, !finder.isActive else { return false }
+        if let view = window.firstResponder as? NSView, view.isDescendant(of: shell.terminal) { return false }
+        return activePane !== coveredPane
+    }
+
+    /// The window closes or the app quits.
+    func cancelFind() {
+        finder.cancelAll()
+    }
+
+    private func makeFinder() -> FindCoordinator {
+        let host = FindCoordinator.Host(
+            context: { [unowned self] in self.findContext() },
+            goTo: { [unowned self] item in self.goTo(item) },
+            panel: { [unowned self] list in
+                let pane = self.activePane
+                pane.tabs.showFound(list)
+                pane.activate()
+            },
+            view: { [unowned self] url in self.openViewer(url) },
+            edit: { [unowned self] url in self.openEditor(url) },
+            refocus: { [unowned self] in self.activePane.activate() })
+        return FindCoordinator(window: window ?? NSWindow(), host: host)
+    }
+
+    /// The active pane's places (FR-003, US4): a Found tab offers its search root and its selected found
+    /// folders.
+    private func findContext() -> FindScopeContext {
+        let model = activePane.model
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let current = model.found?.roots.searchRoot ?? model.folder ?? home
+        let selected = model.selectedEntries
+        var folders = selected.filter { $0.kind.isFolderLike }.map(\.url)
+        if selected.isEmpty, let entry = model.cursorRow?.entry, entry.kind.isFolderLike { folders = [entry.url] }
+        return FindScopeContext(currentFolder: current, selectedFolders: folders, home: home)
+    }
+
+    /// Go to (FR-020): the item's folder with the cursor on it, a user navigation (004's pinned rule; from a
+    /// Found tab, a new tab). An item gone meanwhile: its folder, and the pane says so.
+    private func goTo(_ item: FoundItem) {
+        let pane = activePane
+        let folder = item.entry.url.deletingLastPathComponent()
+        let gone = FoundList.liveEntry(item.entry.url) == nil
+        let task = pane.model.open(folder: folder, placingCursorOn: gone ? nil : item.entry.name)
+        pane.activate()
+        if gone {
+            let name = item.entry.name
+            Task { @MainActor [weak pane] in
+                await task.value
+                pane?.model.showNotice(FindText.goToGone(name))
+            }
+        }
     }
 
     // MARK: - Location menu (020)
@@ -1014,6 +1150,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         if let enabled = validateFavoriteItem(menuItem) { return enabled }
         if let enabled = validatePanelItem(menuItem) { return enabled }
         switch menuItem.action {
+        case #selector(findFileCommand(_:)):
+            return canFindFile
         case #selector(goToFolderCommand(_:)):
             return canGoToFolder
         case #selector(showLeftLocationMenu(_:)):
@@ -1040,7 +1178,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             return tabs.list.count > 1
         case #selector(togglePinTab(_:)):
             menuItem.title = L10n.tr(tabs.active.pinned ? "menu.unpinTab" : "menu.pinTab")
-            return true
+            return !tabs.active.isFound
         case #selector(closeOtherTabs(_:)):
             return tabs.list.hasOtherUnpinned(than: tabs.active.id)
         case #selector(moveTabLeft(_:)):
@@ -1048,8 +1186,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         case #selector(moveTabRight(_:)):
             return tabs.list.activeIndex < tabs.list.count - 1
         case #selector(moveTabToOtherPane(_:)):
-            // 013: not into a side hidden under a panel.
-            return !modes.hasPanel
+            // 013: not into a side hidden under a panel. 029: a Found tab stays in its pane.
+            return !modes.hasPanel && !tabs.active.isFound
         default:
             return true
         }

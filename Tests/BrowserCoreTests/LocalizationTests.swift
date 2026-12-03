@@ -257,4 +257,41 @@ import Testing
         #expect(LanguageSettings.choose("xx", appDomain: store.values, in: store))
         #expect(store.values["AppleLanguages"] == nil)
     }
+
+    // MARK: 029 Find File
+
+    /// Every `find.` key of contracts/find-file-ui.md is in every table, and each takes the number of inserts
+    /// the code passes (a translation may reorder them, never drop or add one).
+    @Test(arguments: LanguageSettings.ids)
+    func findKeysAndTheirInserts(_ lang: String) {
+        let inserts: [String: Int] = [
+            "find.scope.currentAndSub": 1, "find.error.regex": 1, "find.header.matching": 2,
+            "find.header.containing": 2, "find.header.in": 2, "find.progress.reading": 1, "find.progress.counts": 3,
+            "find.end.complete": 2, "find.end.stopped": 2, "find.end.capped": 1, "find.end.failed": 1,
+            "find.end.unreadable": 1, "find.end.notSearched": 1, "find.end.onlineOnly": 1, "find.tab.title": 1,
+            "find.tab.axLabel": 1, "find.tab.tooltip": 2, "find.info.counts": 3, "find.info.stopped": 1,
+            "find.info.capped": 2, "find.transfer.from": 3, "find.transfer.nested": 1, "find.transfer.numbered": 2,
+            "find.goTo.gone": 1, "find.ax.row": 3,
+        ]
+        let plain = ["find.menu", "find.title", "find.kind.label", "find.kind.both", "find.kind.files", "find.kind.folders",
+                     "find.mask.label", "find.mask.placeholder", "find.text.label", "find.text.caseSensitive",
+                     "find.text.wholeWords", "find.text.regex", "find.scope.label", "find.scope.currentOnly",
+                     "find.scope.selected", "find.scope.home", "find.scope.allDisks", "find.option.hidden",
+                     "find.option.followLinks", "find.option.skipCloud", "find.option.modifiedAfter",
+                     "find.option.largerThan", "find.unit.kb", "find.unit.mb", "find.unit.gb", "find.hint",
+                     "find.error.size", "find.button.find", "find.button.newSearch", "find.button.view",
+                     "find.button.edit", "find.button.panel", "find.button.stop", "find.button.close",
+                     "find.button.goTo", "find.header.kind.both", "find.header.kind.files", "find.header.kind.folders",
+                     "find.header.allDisks", "find.nothingFound", "find.column.folder", "find.info.searchAgain",
+                     "find.delete.multiDrive", "find.ax.started", "find.ax.sheet", "find.ax.results"]
+        let table = Self.table(lang)
+        let findKeys = Set(table.strings.keys.filter { $0.hasPrefix("find.") })
+        #expect(findKeys == Set(inserts.keys).union(plain), "\(lang): \(findKeys.symmetricDifference(Set(inserts.keys).union(plain)).sorted())")
+        for key in plain {
+            #expect(Self.inserts(table.strings[key] ?? "").isEmpty, "\(lang): \(key) has an insert")
+        }
+        for (key, count) in inserts {
+            #expect(Self.inserts(table.strings[key] ?? "") == Set(1...count), "\(lang): \(key)")
+        }
+    }
 }

@@ -155,6 +155,7 @@ enum KeyEquivalents {
         case .f4: item.keyEquivalent = String(Character(UnicodeScalar(NSF4FunctionKey)!))
         case .f5: item.keyEquivalent = String(Character(UnicodeScalar(NSF5FunctionKey)!))
         case .f6: item.keyEquivalent = String(Character(UnicodeScalar(NSF6FunctionKey)!))
+        case .f7: item.keyEquivalent = String(Character(UnicodeScalar(NSF7FunctionKey)!))
         case .f8: item.keyEquivalent = String(Character(UnicodeScalar(NSF8FunctionKey)!))
         case .f9: item.keyEquivalent = String(Character(UnicodeScalar(NSF9FunctionKey)!))
         }

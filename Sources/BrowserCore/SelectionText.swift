@@ -24,7 +24,7 @@ public struct SelectionSummary: Sendable, Equatable {
     public init(rows: [Row], selection: Selection) {
         for row in rows {
             guard let entry = row.entry else { continue }
-            let selected = selection.isSelected(name: entry.name)
+            let selected = selection.isSelected(name: entry.identity)
             if entry.kind.isFolderLike {
                 totalDirs += 1
                 if selected { selectedDirs += 1 }

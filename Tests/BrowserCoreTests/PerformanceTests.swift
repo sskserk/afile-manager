@@ -25,4 +25,52 @@ import Testing
         let elapsed = try await timeLoad(count: 10_000)
         #expect(elapsed < .seconds(1), "10k entries took \(elapsed)")
     }
+
+    /// 029 SC-001: a name search over a 20k-item temp tree ends well within its budget.
+    @Test func findOverTwentyThousandItems() throws {
+        let tree = try TempTree()
+        for folder in 0..<200 {
+            let url = try tree.folder("d\(folder)")
+            for file in 0..<99 {
+                FileManager.default.createFile(atPath: url.appending(path: "file\(file).txt").path, contents: nil)
+            }
+        }
+        let roots = FindRoots(roots: [tree.root], displayRoot: tree.root, recursive: true, crossDevices: false)
+        let clock = ContinuousClock()
+        var summary = FindSummary()
+        let elapsed = clock.measure {
+            summary = FindEngine.run(query: FindQuery(masks: "file1*"), roots: roots,
+                                     home: URL(filePath: "/nonexistent-home"), cancel: FindCancel()) { _ in }
+        }
+        #expect(summary.state == .complete)
+        #expect(summary.checked == 200 * 100)
+        #expect(summary.filesFound == 200 * 11)
+        #expect(elapsed < .seconds(5), "20k items took \(elapsed)")
+    }
+
+    /// 029 SC-002: Stop during a large file's text scan takes effect within half a second.
+    @Test func cancelDuringALargeTextScan() throws {
+        let tree = try TempTree()
+        let url = tree.root.appending(path: "big.txt")
+        let line = Data((String(repeating: "abcdefghij", count: 12) + "\n").utf8)
+        var data = Data(capacity: 40_000_000)
+        while data.count < 40_000_000 { data.append(line) }
+        try data.write(to: url)
+        let matcher = try TextMatcher.make(text: "needle", caseSensitive: false, wholeWords: false, regex: true).get()
+        let cancel = FindCancel()
+        let done = DispatchSemaphore(value: 0)
+        nonisolated(unsafe) var result: ContentResult?
+        DispatchQueue.global(qos: .userInitiated).async {
+            result = FileContentScanner.scan(path: url.path, followLinks: false, matcher: matcher, cancel: cancel)
+            done.signal()
+        }
+        Thread.sleep(forTimeInterval: 0.05)
+        let clock = ContinuousClock()
+        let start = clock.now
+        cancel.cancel()
+        done.wait()
+        let latency = clock.now - start
+        #expect(result == .cancelled || result == .noMatch)
+        #expect(latency < .milliseconds(500), "cancel took \(latency)")
+    }
 }
