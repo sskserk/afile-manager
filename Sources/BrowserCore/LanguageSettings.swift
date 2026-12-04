@@ -22,7 +22,6 @@ public enum LanguageSettings {
         AppLanguage(id: "en", name: "English (US)"),
         AppLanguage(id: "en-AU", name: "English (Australia)"),
         AppLanguage(id: "en-GB", name: "English (UK)"),
-        AppLanguage(id: "cs", name: "Čeština"),
         AppLanguage(id: "de", name: "Deutsch"),
         AppLanguage(id: "es", name: "Español (España)"),
         AppLanguage(id: "es-419", name: "Español (Latinoamérica)"),

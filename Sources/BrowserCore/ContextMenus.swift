@@ -187,6 +187,50 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     public static let invertSelection = Shortcut(.character("*"))
     public static let selectFiles = Shortcut(.character("+"))
     public static let deselectFiles = Shortcut(.character("-"))
+    // 030: SFTP connections. ⇧F4 is New Connection in the Connections tab and the location menu (Far
+    // NetBox), F7 New Folder (built for local and remote panes), ⇧⌘K Go › Connections, ⌥⌘T Open SSH
+    // Terminal Here, ⌃⇧` Next Terminal Session (spec Clarifications; checked free 2026-12-03).
+    public static let newConnection = Shortcut(.f4, shift: true)
+    public static let newFolder = Shortcut(.f7)
+    public static let goConnections = Shortcut(.character("k"), command: true, shift: true)
+    public static let openSSHTerminal = Shortcut(.character("t"), command: true, option: true)
+    public static let nextTerminalSession = Shortcut(.character("`"), shift: true, control: true)
+    // 030 FR-067 (follow-up 2026-12-03): File › Edit Connection… for a server tab's connection; ⌘E, ⌥⌘E and ⇧⌘E
+    // were all unused, and ⌥⌘E reads as "Edit".
+    public static let editConnection = Shortcut(.character("e"), command: true, option: true)
+    // 031 (server right-click menu, research R10; checked free 2026-12-04): ⇧F5 Duplicate on Server (Far's Shift+F5),
+    // ⌥F6 New Link (Far's Alt+F6). ⇧F4 New File shares its key with New Connection (Connections tab and location
+    // menu): the two are never live on one tab, so `newFile` is left out of `all` on purpose.
+    public static let duplicateOnServer = Shortcut(.f5, shift: true)
+    public static let newLink = Shortcut(.f6, option: true)
+    public static let newFile = newConnection
+    // The keys the server menus show that the lists and the menu bar already had.
+    public static let open = Shortcut(.character("\r"))
+    public static let openInNewTab = Shortcut(.character("\r"), command: true)
+    public static let reload = Shortcut(.character("r"), command: true)
+    public static let closeTab = Shortcut(.character("w"), command: true)
+    public static let showHiddenFiles = Shortcut(.character("."), command: true, shift: true)
+    public static let paste = Shortcut(.character("v"), command: true)
+    public static let insertPath = Shortcut(.character("f"), control: true)
+
+    /// Every named shortcut of the menus and lists (tests: no two collide).
+    public static let all: [(name: String, shortcut: Shortcut)] = [
+        ("showInFinder", showInFinder), ("copyPath", copyPath), ("getInfo", getInfo),
+        ("openTerminalHere", openTerminalHere), ("copy", copy), ("move", move), ("moveToTrash", moveToTrash),
+        ("deletePermanently", deletePermanently), ("moveToTrashMenu", moveToTrashMenu),
+        ("deletePermanentlyMenu", deletePermanentlyMenu), ("rename", rename), ("view", view), ("edit", edit),
+        ("quickLook", quickLook), ("swapPanes", swapPanes), ("clonePane", clonePane), ("newTab", newTab),
+        ("infoPanel", infoPanel), ("quickViewPanel", quickViewPanel), ("calculateSize", calculateSize),
+        ("showFavorites", showFavorites), ("toggleFavorite", toggleFavorite), ("leftLocation", leftLocation),
+        ("rightLocation", rightLocation), ("findFile", findFile), ("toggleSelection", toggleSelection),
+        ("selectAll", selectAll), ("deselectAll", deselectAll), ("selectSameKind", selectSameKind),
+        ("invertSelection", invertSelection), ("selectFiles", selectFiles), ("deselectFiles", deselectFiles),
+        ("newConnection", newConnection), ("newFolder", newFolder), ("goConnections", goConnections),
+        ("openSSHTerminal", openSSHTerminal), ("nextTerminalSession", nextTerminalSession),
+        ("editConnection", editConnection), ("duplicateOnServer", duplicateOnServer), ("newLink", newLink),
+        ("open", open), ("openInNewTab", openInNewTab), ("reload", reload), ("closeTab", closeTab),
+        ("showHiddenFiles", showHiddenFiles), ("paste", paste), ("insertPath", insertPath),
+    ]
 }
 
 /// One line of a context menu (data-model.md `MenuRow`).

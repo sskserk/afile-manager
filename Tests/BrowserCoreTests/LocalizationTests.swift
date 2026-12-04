@@ -15,7 +15,7 @@ import Testing
         "de": ["one", "other"], "nl": ["one", "other"],
         "es": ["one", "many", "other"], "es-419": ["one", "many", "other"],
         "fr": ["one", "many", "other"], "pt-BR": ["one", "many", "other"],
-        "cs": ["one", "few", "many", "other"], "ru": ["one", "few", "many", "other"],
+        "ru": ["one", "few", "many", "other"],
         "ko": ["other"], "zh-Hans": ["other"], "zh-Hant": ["other"],
     ]
 
@@ -57,12 +57,12 @@ import Testing
         let info = try #require(NSDictionary(contentsOf: Self.support.appending(path: "Info.plist")) as? [String: Any])
         let declared = try #require(info["CFBundleLocalizations"] as? [String])
         #expect(declared == LanguageSettings.ids)
-        #expect(declared.count == 14)
+        #expect(declared.count == 13)
         #expect(Set(declared) == Set(Self.pluralForms.keys))
         let folders = try FileManager.default.contentsOfDirectory(atPath: Self.resources.path)
             .filter { $0.hasSuffix(".lproj") }.map { String($0.dropLast(6)) }
         #expect(Set(folders) == Set(declared))
-        for excluded in ["hu", "sv", "uk", "vi"] { #expect(!declared.contains(excluded)) }
+        for excluded in ["cs", "hu", "sv", "uk", "vi"] { #expect(!declared.contains(excluded)) }
     }
 
     @Test func languageNamesAreUniqueEndonyms() {
@@ -159,7 +159,7 @@ import Testing
         for verb in ["copy", "move", "rename", "moveOrCopy", "trash", "delete"] {
             #expect(keys.contains("title.\(verb)") && keys.contains("title.\(verb).bare"))
         }
-        for noun in ["file", "folder", "item", "dir"] { #expect(keys.contains("count.\(noun)")) }
+        for noun in ["file", "folder", "item", "dir", "connection", "group", "sshSession", "menuItem"] { #expect(keys.contains("count.\(noun)")) }
         for unit in ["kB", "MB", "GB", "TB", "PB"] { #expect(keys.contains("size.unit.\(unit)")) }
         for mode in ["copy", "move"] {
             for end in ["allSkippedOne", "allSkipped", "doneSkipped", "done"] { #expect(keys.contains("summary.\(mode).\(end)")) }
@@ -192,14 +192,8 @@ import Testing
         #expect(L10n.plural("count.file", 1_234, language: "ru").hasPrefix("1\u{A0}234"))
     }
 
-    @Test func czechCountsUseFew() {
-        let few = L10n.plural("count.folder", 2, language: "cs")
-        let other = L10n.plural("count.folder", 5, language: "cs")
-        #expect(few.dropFirst(2) != other.dropFirst(2))
-    }
-
     @Test func otherLanguagesDifferFromEnglish() {
-        for lang in ["cs", "de", "es", "fr", "ko", "nl", "pt-BR", "ru", "zh-Hans", "zh-Hant"] {
+        for lang in ["de", "es", "fr", "ko", "nl", "pt-BR", "ru", "zh-Hans", "zh-Hant"] {
             let text = L10n.tr("delete.button.trash", language: lang)
             #expect(!text.isEmpty && text != "Move to Trash" && text != "delete.button.trash", "\(lang): \(text)")
             #expect(L10n.tr("copy.spaceLine", language: lang, "1 GB", "2 GB").contains("2 GB"))

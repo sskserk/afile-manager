@@ -102,11 +102,51 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private let favoritesBar = FavoritesBarView()
     /// 029: Find File (⌥F7): the sheet, its one search and the last query (in memory only).
     private lazy var finder = makeFinder()
+    /// 030: the saved connections and the ones in use (owned by the app delegate, closed at quit).
+    let connections: ConnectionManager
+    /// 030: the sheets that answer `ssh`'s questions.
+    private lazy var prompts = ConnectionPrompts(window: window)
+    /// 030: F3 on server files (temporary copies).
+    private lazy var remoteFiles = RemoteCoordinator(connections: connections)
+    /// 030 US2: F5 / F6 to and from servers.
+    private lazy var transfers: RemoteTransferCoordinator = {
+        let coordinator = RemoteTransferCoordinator(connections: connections)
+        coordinator.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
+        return coordinator
+    }()
+    /// 031: the server commands behind the right-click menu and its keys.
+    private lazy var servers: ServerActions = {
+        let actions = ServerActions(connections: connections)
+        actions.window = { [weak self] in self?.window }
+        actions.otherPane = { [weak self] pane in self?.other(than: pane) }
+        actions.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
+        actions.edit = { [weak self] url, pane in self?.editRemoteFile(url, from: pane) }
+        return actions
+    }()
+    /// 031: an F4 upload is running (a save while it runs uploads again after it).
+    private var editUploads: Set<URL> = []
+    /// 030 follow-up (FR-109): the file promises of server tabs' drags to other apps.
+    private lazy var promises: RemoteFilePromises = {
+        let promises = RemoteFilePromises()
+        promises.run = { [weak self] entries, folder, finished in
+            guard let self else { return finished(L10n.tr("sftp.error.failed", entries.first?.name ?? "")) }
+            self.runPromisedDownload(entries, into: folder, finished: finished)
+        }
+        return promises
+    }()
+    /// 030 follow-up (FR-112): the refusal notice already shown during this hover.
+    private var lastDropNotice: String?
+    /// 030: the open connection sheet.
+    private var connectionSheet: ConnectionSheet?
+    /// 030 FR-068: the connect each pane started and still waits for (Esc cancels it).
+    fileprivate var pendingConnects: [ObjectIdentifier: ConnectionID] = [:]
+    private var connectionsToken: Int?
 
     /// `session`: what to restore (nil: the first-launch state of 001 FR-005 / 004 FR-006).
-    init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook) {
+    init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook, connections: ConnectionManager) {
         self.saver = saver
         self.favorites = favorites
+        self.connections = connections
         let home = FileManager.default.homeDirectoryForCurrentUser
         showHidden = session?.showHidden ?? false
         fileViewWrap = session?.fileViewWrap ?? false
@@ -157,12 +197,16 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                 self?.other(than: pane).model.open(folder: folder)
             }
             pane.onSwapPanes = { [weak self] in self?.swapPanes() }
+            pane.onFindFile = { [weak self] in self?.findFileCommand(nil) }
             pane.onCopy = { [weak self, unowned pane] in self?.copy(from: pane) }
             pane.onCopyItems = { [weak self, unowned pane] items in self?.copy(items, from: pane) }
             pane.onMove = { [weak self, unowned pane] in self?.copy(pane.model.commandEntries.map(\.url), from: pane, kind: .move) }
             pane.onMoveItems = { [weak self, unowned pane] items in self?.copy(items, from: pane, kind: .move) }
             pane.onRename = { [weak self, unowned pane] url in self?.rename(url, in: pane) }
             pane.onDelete = { [weak self, unowned pane] items, mode in self?.delete(items, mode: mode, from: pane) }
+            pane.onServerCommand = { [weak self, unowned pane] command, entries in
+                self?.serverCommand(command, entries, in: pane)
+            }
             pane.onView = { [weak self] url in self?.openViewer(url) }
             pane.onEdit = { [weak self] url in self?.openEditor(url) }
             pane.canStartCopy = { [weak self] in
@@ -179,7 +223,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                 self?.noteActiveSide(pane.model.side)
                 self?.tellShell(about: pane)
             }
-            pane.onTabsChange = { [weak self] in self?.noteSessionChange() }
+            pane.onTabsChange = { [weak self] in
+                self?.noteSessionChange()
+                // 030: a connection stays open while a tab shows it, and ends with the last one (FR-003).
+                self?.syncConnections()
+            }
             pane.commandLineHasText = { [weak self] in self?.shell.lineHasText ?? false }
             pane.table.onCommandLineKey = { [weak self, unowned pane] event in
                 self?.commandLineKey(event, in: pane) ?? false
@@ -210,6 +258,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             configureTabBar(of: pane)
             configureDrops(of: pane)
+            // 030: server folders come from the connections; the pane asks the window to connect.
+            pane.model.remoteSource = connections
+            pane.remoteHost = self
         }
         left.table.nextKeyView = right.table
         right.table.nextKeyView = left.table
@@ -219,6 +270,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         deleter.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
         configureFavoritesBar()
         observeFavorites()
+        observeConnections()
         watchModifiers()
         configureShell()
         observeSettings()
@@ -282,6 +334,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         for observer in volumeObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         volumeObservers = []
         shell.stop()
+        // 030: open prompts answer Cancel, the download stops, copies go, and every connection ends.
+        prompts.cancelAll()
+        remoteFiles.cancelAll()
+        transfers.stop()
+        servers.stopSize()
+        SSHTerminalWindow.closeAll()
+        if let connectionsToken { connections.book.removeObserver(connectionsToken) }
+        connectionsToken = nil
+        connections.closeAll()
     }
 
     // MARK: Settings (014)
@@ -400,7 +461,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             return
         }
         let pane: PaneViewController? = left.isActive ? left : (right.isActive ? right : nil)
-        let context = pane?.functionKeyContext ?? .none
+        // 030 US3: the Connections tab has its own row (FR-023).
+        if let pane, pane.model.showsConnections {
+            functionKeyBar.update(FunctionKeyBar.connectionCells(shift: shiftHeld, available: pane.connectionsList.availableKeys,
+                                                                 canAct: window?.attachedSheet == nil))
+            return
+        }
+        var context = pane?.functionKeyContext ?? .none
+        // 030 FR-074: F5 reads Upload on a local tab facing a connected server tab.
+        if let pane { context.otherRemoteConnected = other(than: pane).model.remoteConnected }
         functionKeyBar.update(FunctionKeyBar.cells(shift: shiftHeld, context: context))
     }
 
@@ -482,6 +551,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// from here (F6, File › Move…, Move… in the context menu) opens the "Move or copy" form (021).
     private func copy(_ urls: [URL], from source: PaneViewController, kind: TransferKind = .copy) {
         let destination = other(than: source)
+        // 030 US2: a server on either side.
+        if source.model.showsRemote || destination.model.showsRemote {
+            return remoteTransfer(urls, from: source, to: destination, move: kind == .move)
+        }
         // 029: a Found tab as the destination stands for its search root.
         guard let window, !urls.isEmpty, let folder = destination.shownFolder else { return }
         var sources = urls
@@ -518,7 +591,76 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     }
 
     /// A copy, move or delete is open or running.
-    var fileOperationBusy: Bool { copier.isBusy || deleter.isBusy }
+    var fileOperationBusy: Bool {
+        copier.isBusy || deleter.isBusy || remoteFiles.isBusy || transfers.isBusy || servers.isBusy
+    }
+
+    /// 030 US2 (FR-033, FR-037, FR-080): F5 / F6 between a server tab and a local folder, or F6 between two tabs
+    /// of one server. Copies between servers are refused (Clarifications).
+    private func remoteTransfer(_ urls: [URL], from source: PaneViewController, to destination: PaneViewController,
+                                move: Bool) {
+        guard let window, !urls.isEmpty else { return }
+        if transfers.isBusy { return source.model.showNotice(RemoteText.transferBusy) }
+        let sourceRef = source.model.remote
+        let destinationRef = destination.model.remote
+        for (pane, ref) in [(source, sourceRef), (destination, destinationRef)] where ref != nil && !pane.model.remoteConnected {
+            return source.model.showNotice(RemoteText.message(.connectionLost, connections.context(ref!.connection)))
+        }
+        if let sourceRef, let destinationRef {
+            // 031: F5 between two tabs of one server copies on the server (`cp -R`, needs a shell).
+            if !move, sourceRef.connection == destinationRef.connection,
+               connections.shell(sourceRef.connection) == .available {
+                let entries = source.model.rows.compactMap(\.entry).filter { urls.contains($0.url) }
+                return servers.copyOnServer(entries, from: source, to: destination)
+            }
+            guard move, sourceRef.connection == destinationRef.connection else {
+                return source.model.showNotice(L10n.tr(move ? "sftp.move.acrossConnections" : "sftp.copy.betweenServers"))
+            }
+            guard let connection = connections.connection(sourceRef.connection) else { return }
+            let entries = source.model.rows.compactMap(\.entry).filter { urls.contains($0.url) }
+            transfers.moveOnServer(entries, to: destinationRef, connection: connection, window: window,
+                                   sourcePane: source.model) { [weak self] outcome in
+                self?.afterRemoteTransfer(outcome, source: source, destination: destination)
+            }
+            return
+        }
+        if let sourceRef {
+            // Download: into the local folder the other pane shows.
+            guard let folder = destination.model.folder, let connection = connections.connection(sourceRef.connection)
+            else { return source.model.showNotice(RemoteText.notOnServer) }
+            let entries = source.model.rows.compactMap(\.entry).filter { urls.contains($0.url) }
+            guard !entries.isEmpty else { return }
+            let request = RemoteTransferCoordinator.Request(direction: .download, move: move, connection: connection,
+                                                            remoteFolder: sourceRef, localFolder: folder, localSources: [],
+                                                            remoteSources: entries)
+            transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+                self?.afterRemoteTransfer(outcome, source: source, destination: destination)
+            }
+        } else if let destinationRef, let connection = connections.connection(destinationRef.connection) {
+            // Upload: local items into the server folder the other pane shows.
+            let local = urls.filter(\.isFileURL)
+            guard let first = local.first else { return }
+            let request = RemoteTransferCoordinator.Request(direction: .upload, move: move, connection: connection,
+                                                            remoteFolder: destinationRef,
+                                                            localFolder: source.model.folder ?? first.deletingLastPathComponent(),
+                                                            localSources: local, remoteSources: [])
+            transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+                self?.afterRemoteTransfer(outcome, source: source, destination: destination)
+            }
+        }
+    }
+
+    /// FR-041: both panes re-list (the destination with the cursor on what landed); the source deselects what
+    /// was done.
+    private func afterRemoteTransfer(_ outcome: RemoteTransferCoordinator.Outcome, source: PaneViewController,
+                                     destination: PaneViewController) {
+        source.model.deselect(names: outcome.finishedNames)
+        destination.model.refresh(placingCursorOn: outcome.landedName)
+        if source !== destination { source.model.refresh() }
+        if source.model.showsFound { source.tabs.pruneFound() }
+        source.activate()
+        refreshFunctionKeyBar()
+    }
 
     /// F8 / ⇧F8 (022): `items` of `pane` to the Trash or deleted, after the confirmation. Afterwards the
     /// pane deselects what is gone, re-reads with the cursor on the nearest remaining row (FR-012), and
@@ -593,11 +735,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
 
     /// F3 (009): the viewer takes over the window's content, as in Norton Commander.
     private func openViewer(_ url: URL) {
+        // 030: a server file is viewed through a private copy (US1-7).
+        if RemoteURL.isRemote(url) { return viewRemoteFile(url, from: activePane) }
         present(ViewerViewController(url: url, start: FileViewStart(wrap: fileViewWrap)))
     }
 
     /// F4 (010): the editor, with the remembered wrap (015 extension).
     private func openEditor(_ url: URL) {
+        // 031: a server file is edited through a private copy that each save uploads.
+        if RemoteURL.isRemote(url) { return editRemoteFile(url, from: activePane) }
         present(EditorViewController(url: url, start: FileViewStart(wrap: fileViewWrap)))
     }
 
@@ -692,6 +838,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// Back to the panes exactly as they were; they watch again and re-read their folders.
     private func dismissFileView() {
         guard let controller = fileView else { return }
+        // 030: a server file's copy is deleted as its viewer closes (FR-042).
+        remoteFiles.closed(controller.url)
         controller.tearDown()
         controller.view.removeFromSuperview()
         fileView = nil
@@ -729,75 +877,228 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         noteSessionChange()
     }
 
-    // MARK: - Drag and drop (005, 007)
+    // MARK: - Drag and drop (005, 007; 030 follow-up FR-105–FR-114)
 
     private func configureDrops(of pane: PaneViewController) {
-        pane.fileDragOver = { [weak self] target, info in
-            self?.dropOperation(target, info) ?? []
+        pane.fileDragOver = { [weak self, unowned pane] target, info in
+            self?.dropOperation(target, info, on: pane) ?? []
         }
         pane.fileDrop = { [weak self, unowned pane] target, info in
             self?.fileDrop(target, info, on: pane) ?? false
+        }
+        pane.fileDragLeft = { [weak self] in self?.lastDropNotice = nil }
+        pane.remoteDragWriter = { [weak self] entry in
+            guard let self else { return nil }
+            return RemoteFilePromise(entry: entry, delegate: self.promises)
         }
 
         let bar = pane.tabBar
         bar.fileDragOver = { [weak self, unowned pane] tab, info in
             guard let self, let target = DropRules.tabTarget(list: pane.tabs.list, tab: tab,
-                                                             shownFolder: pane.model.folder),
-                  case .tab(let id) = target.place else { return nil }
-            let operation = self.dropOperation(target, info)
+                                                             shownFolder: Self.dropFolder(of: pane)),
+                  case .tab(let id) = target.place, Self.takesDrops(pane.tabs.list.tab(id)) else { return nil }
+            let operation = self.dropOperation(target, info, on: pane)
             return operation.isEmpty ? nil : (id, operation)
         }
         bar.fileDrop = { [weak self, unowned pane] tab, info in
             guard let self, let target = DropRules.tabTarget(list: pane.tabs.list, tab: tab,
-                                                             shownFolder: pane.model.folder) else { return false }
+                                                             shownFolder: Self.dropFolder(of: pane)),
+                  case .tab(let id) = target.place, Self.takesDrops(pane.tabs.list.tab(id)) else { return false }
             return self.fileDrop(target, info, on: pane)
         }
+        bar.fileDragLeft = { [weak self] in self?.lastDropNotice = nil }
     }
 
-    /// The one verdict for a hover and for the release (FR-010, research R5; 007 FR-009). A drop
-    /// can't start while a copy or move is open or running, or while any sheet is on the window.
-    private func dropVerdict(_ target: DropTarget, _ info: NSDraggingInfo) -> DropVerdict {
+    /// The folder the pane shows, as a drop target: a local folder, or (030) the server folder's internal URL.
+    private static func dropFolder(of pane: PaneViewController) -> URL? {
+        if let ref = pane.model.remote { return RemoteURL.make(ref) }
+        return pane.model.folder
+    }
+
+    /// A tab takes dropped files when it shows a local folder or (030 follow-up) a server folder; never the
+    /// Connections tab (FR-025) or a Found tab (029, refused by `tabTarget`).
+    private static func takesDrops(_ tab: TabState?) -> Bool {
+        guard let tab, !tab.isConnections else { return false }
+        return tab.remote != nil || tab.folder.isFileURL
+    }
+
+    /// Whether a server's connection is up for drops (FR-111): connected, and no pane shows it lost.
+    private func dropConnected(_ id: ConnectionID) -> Bool {
+        connections.state(id).isConnected
+            && ![left, right].contains { $0.model.remote?.connection == id && !$0.model.remoteConnected }
+    }
+
+    /// The one verdict for a hover and for the release (FR-010, research R5; 007 FR-009; 030 FR-105). A drop
+    /// can't start while a copy, move, delete or transfer is open or running, or while any sheet is on the window.
+    private func dropVerdict(_ target: DropTarget, _ info: NSDraggingInfo) -> RemoteDropVerdict {
         let payload = DragPayload(info)
         let canStart = !fileOperationBusy && window?.attachedSheet == nil
-        return DropRules.verdict(items: payload.items, target: target.folder, modifiers: DragSupport.currentModifiers,
-                                 offer: payload.offer, canStart: canStart)
+        let source: RemoteDropSource
+        if !payload.remoteItems.isEmpty {
+            // Items of one of this window's server tabs (FR-113).
+            guard let pane = [left, right].first(where: { $0.table === payload.sourceTable }),
+                  let ref = pane.model.remote else { return .refused(.noFile) }
+            let paths = payload.remoteItems.compactMap(RemoteURL.ref(of:)).filter { $0.connection == ref.connection }
+                .map(\.path)
+            source = .server(ref.connection, items: paths, connected: pane.model.remoteConnected)
+        } else {
+            source = .local(payload.items)
+        }
+        let destination = RemoteDropDestination.of(target.folder) { [unowned self] in self.dropConnected($0) }
+        return RemoteDropRules.verdict(source: source, destination: destination, modifiers: DragSupport.currentModifiers,
+                                       offer: payload.offer, canStart: canStart)
+    }
+
+    /// FR-112: a refusal with words is said once per hover in the notice line of the pane under the pointer.
+    private func explain(_ verdict: RemoteDropVerdict, on pane: PaneViewController) {
+        guard let refusal = verdict.refusal,
+              let text = RemoteText.dropNotice(refusal, context: { [unowned self] in self.connections.context($0) }),
+              text != lastDropNotice else { return }
+        lastDropNotice = text
+        pane.model.showNotice(text)
     }
 
     /// A hover: what AppKit shows — the copy badge for Copy, none for Move, "not allowed" for a
     /// refusal (007 SC-004: the dialog then matches it).
-    private func dropOperation(_ target: DropTarget, _ info: NSDraggingInfo) -> NSDragOperation {
-        switch dropVerdict(target, info).operation {
-        case .copy: .copy
-        case .move: .move
-        case nil: []
+    private func dropOperation(_ target: DropTarget, _ info: NSDraggingInfo, on pane: PaneViewController) -> NSDragOperation {
+        let verdict = dropVerdict(target, info)
+        explain(verdict, on: pane)
+        switch verdict.operation {
+        case .copy: return .copy
+        case .move: return .move
+        case nil: return []
         }
     }
 
-    /// A release: re-decides with the release-time keys and disk, then opens 003's dialog in its
-    /// Copy or Move form, prefilled with the target (FR-014–FR-016, research R8; 007 FR-010).
-    /// Nothing is written here.
+    /// A release: re-decides with the release-time keys and disk, then opens the dialog of the same operation by
+    /// key: 003's Copy or Move for local folders, F5/F6's transfer for a server (030 follow-up). Nothing is
+    /// written here.
     private func fileDrop(_ target: DropTarget, _ info: NSDraggingInfo, on pane: PaneViewController) -> Bool {
-        guard let window, case .transfer(let operation, let sources, let folder) = dropVerdict(target, info) else {
-            return false
-        }
-        let sourceTable = DragPayload(info).sourceTable
-        let fromPane = [left, right].first { $0.table === sourceTable }
-        let refocusPane = fromPane ?? pane
-        let panes = CopyCoordinator.Panes(source: other(than: pane).model, destination: pane.model,
-                                          refocus: { [weak refocusPane] in refocusPane?.activate() })
-        if fromPane == nil {
+        guard let window else { return false }
+        let verdict = dropVerdict(target, info)
+        let payload = DragPayload(info)
+        let fromPane = [left, right].first { $0.table === payload.sourceTable }
+        if fromPane == nil, verdict.isAccepted {
             // From another app: come to the front so Return and Escape reach the dialog.
             NSApp.activate()
             window.makeKeyAndOrderFront(nil)
             pane.activate()
         }
-        // On the next main-queue turn, so the drag session finishes before the sheet appears.
-        Task { @MainActor [weak self] in
-            // A dropped move offers Copy too, like F6 (021).
-            self?.copier.start(sources: sources, into: folder, kind: operation == .move ? .move : .copy,
-                               offersCopy: operation == .move, panes: panes, window: window, finished: self?.deselecter(in: fromPane, items: sources))
+        switch verdict {
+        case .refused(let refusal):
+            if refusal.hasNotice { explain(verdict, on: pane) }
+            return false
+        case .local(.refused):
+            return false
+        case .local(.transfer(let operation, let sources, let folder)):
+            let refocusPane = fromPane ?? pane
+            let panes = CopyCoordinator.Panes(source: other(than: pane).model, destination: pane.model,
+                                              refocus: { [weak refocusPane] in refocusPane?.activate() })
+            // On the next main-queue turn, so the drag session finishes before the sheet appears.
+            Task { @MainActor [weak self] in
+                // A dropped move offers Copy too, like F6 (021).
+                self?.copier.start(sources: sources, into: folder, kind: operation == .move ? .move : .copy,
+                                   offersCopy: operation == .move, panes: panes, window: window,
+                                   finished: self?.deselecter(in: fromPane, items: sources))
+            }
+            return true
+        case .upload(let operation, let sources, let ref):
+            guard let connection = connections.connection(ref.connection), let first = sources.first else { return false }
+            let request = RemoteTransferCoordinator.Request(
+                direction: .upload, move: operation == .move, connection: connection, remoteFolder: ref,
+                localFolder: fromPane?.model.folder ?? first.deletingLastPathComponent(), localSources: sources,
+                remoteSources: [])
+            let noticePane = fromPane ?? pane
+            Task { @MainActor [weak self] in
+                self?.transfers.start(request, window: window, sourcePane: noticePane.model) { [weak self] outcome in
+                    self?.afterDrop(outcome, from: fromPane, source: first.deletingLastPathComponent(),
+                                    destination: RemoteURL.make(ref), focus: noticePane)
+                }
+            }
+            return true
+        case .download(let operation, let id, let paths, let folder):
+            guard let source = fromPane, let sourceRef = source.model.remote, sourceRef.connection == id,
+                  let connection = connections.connection(id) else { return false }
+            let entries = Self.entries(of: source, paths: paths)
+            guard !entries.isEmpty else { return false }
+            let request = RemoteTransferCoordinator.Request(
+                direction: .download, move: operation == .move, connection: connection, remoteFolder: sourceRef,
+                localFolder: folder, localSources: [], remoteSources: entries)
+            Task { @MainActor [weak self] in
+                self?.transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+                    self?.afterDrop(outcome, from: source, source: RemoteURL.make(sourceRef), destination: folder,
+                                    focus: source)
+                }
+            }
+            return true
+        case .moveOnServer(let paths, let ref):
+            guard let source = fromPane, let sourceRef = source.model.remote,
+                  let connection = connections.connection(ref.connection) else { return false }
+            let entries = Self.entries(of: source, paths: paths)
+            guard !entries.isEmpty else { return false }
+            Task { @MainActor [weak self] in
+                self?.transfers.moveOnServer(entries, to: ref, connection: connection, window: window,
+                                             sourcePane: source.model) { [weak self] outcome in
+                    self?.afterDrop(outcome, from: source, source: RemoteURL.make(sourceRef),
+                                    destination: RemoteURL.make(ref), focus: source)
+                }
+            }
+            return true
         }
-        return true
+    }
+
+    /// The listed entries of a server tab for dragged server paths.
+    private static func entries(of pane: PaneViewController, paths: [String]) -> [Entry] {
+        let wanted = Set(paths)
+        return pane.model.rows.compactMap(\.entry).filter { RemoteURL.ref(of: $0.url).map { wanted.contains($0.path) } ?? false }
+    }
+
+    /// Whether `pane` shows `folder` (a local folder, or a server folder's internal URL).
+    private static func shows(_ pane: PaneViewController, _ folder: URL) -> Bool {
+        if let ref = RemoteURL.ref(of: folder) { return pane.model.remote == ref }
+        return pane.model.folder?.standardizedFileURL.path == folder.standardizedFileURL.path
+    }
+
+    /// FR-041 for drops: the panes showing the destination re-list with the cursor on what landed, the panes showing
+    /// the source re-list, and the pane the items came from deselects what was done.
+    private func afterDrop(_ outcome: RemoteTransferCoordinator.Outcome, from sourcePane: PaneViewController?,
+                           source: URL, destination: URL, focus: PaneViewController) {
+        sourcePane?.model.deselect(names: outcome.finishedNames)
+        for pane in [left, right] {
+            if Self.shows(pane, destination) {
+                pane.model.refresh(placingCursorOn: outcome.landedName)
+            } else if Self.shows(pane, source) {
+                pane.model.refresh()
+            }
+        }
+        focus.activate()
+        refreshFunctionKeyBar()
+    }
+
+    /// 030 follow-up FR-109: what another app's file promise runs: a download into the folder it named, no dialog.
+    private func runPromisedDownload(_ entries: [Entry], into folder: URL, finished: @escaping (String?) -> Void) {
+        guard let window, let first = entries.first, let ref = RemoteURL.ref(of: first.url),
+              let connection = connections.connection(ref.connection) else {
+            return finished(L10n.tr("sftp.error.failed", entries.first?.name ?? ""))
+        }
+        let folderRef = ref.with(path: RemotePath.parent(of: ref.path) ?? "/")
+        let pane = [left, right].first { $0.model.remote == folderRef } ?? activePane
+        if fileOperationBusy {
+            pane.model.showNotice(RemoteText.transferBusy)
+            return finished(RemoteText.transferBusy)
+        }
+        let request = RemoteTransferCoordinator.Request(direction: .download, move: false, connection: connection,
+                                                        remoteFolder: folderRef, localFolder: folder, localSources: [],
+                                                        remoteSources: entries)
+        transfers.startPromised(request, window: window, sourcePane: pane.model) { [weak self] outcome in
+            if let self {
+                for pane in [self.left, self.right] where Self.shows(pane, folder) {
+                    pane.model.refresh(placingCursorOn: outcome.landedName)
+                }
+                self.refreshFunctionKeyBar()
+            }
+            finished(outcome.failure)
+        }
     }
 
     @objc func toggleHiddenFiles(_ sender: Any?) {
@@ -969,9 +1270,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         guard let tab = pane.tabs.list.tab(id) else { return nil }
         let menu = NSMenu()
         menu.autoenablesItems = false
+        // 030 FR-079: a server tab's own menu (board 3.3).
+        if let ref = tab.remote, let connection = connections.connection(ref.connection) {
+            return serverTabMenu(tab, ref: ref, connection: connection, in: pane)
+        }
         let pin = TabMenuItem(TabText.pinLabel(pinned: tab.pinned)) { [unowned pane] in pane.tabs.togglePin(id) }
         // 029: a Found tab is never pinned.
-        pin.isEnabled = !tab.isFound
+        pin.isEnabled = !tab.isFound && !tab.isConnections
         let others = TabMenuItem(TabText.closeOtherTabs) { [unowned pane] in pane.tabs.closeOthers(keeping: id) }
         others.isEnabled = pane.tabs.list.hasOtherUnpinned(than: id)
         let close = TabMenuItem(TabText.closeTab) { [weak self, unowned pane] in self?.close(id, in: pane) }
@@ -986,6 +1291,76 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         switchItem.submenu = pane.locationMenu(tab: id, hotkeys: false)
         menu.addItem(switchItem)
         return menu
+    }
+
+    /// FR-079: Edit Connection…, Open SSH Terminal Here, Reconnect, Disconnect, Copy Address, Duplicate Tab, Move Tab
+    /// to Other Pane, Close Tab.
+    private func serverTabMenu(_ tab: TabState, ref: RemoteRef, connection: Connection, in pane: PaneViewController) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        let id = tab.id
+        let state = connections.state(ref.connection)
+        let shown = pane.tabs.active.id == id
+        let edit = TabMenuItem(RemoteText.menuEdit) { [weak self, unowned pane] in
+            self?.editConnection(ref.connection, in: pane)
+        }
+        edit.keyEquivalent = "e"
+        edit.keyEquivalentModifierMask = [.command, .option]
+        edit.isEnabled = canOpenConnectionSheet
+        // 031: a terminal window on the server (research R9), in the tab's folder.
+        let ssh = TabMenuItem(L10n.tr("sftp.term.open")) { [weak self, unowned pane] in
+            if pane.tabs.active.id != id { pane.tabs.select(id) }
+            self?.servers.openTerminal(in: pane, folder: ref.path)
+        }
+        ssh.keyEquivalent = "t"
+        ssh.keyEquivalentModifierMask = [.command, .option]
+        ssh.isEnabled = state.isConnected && connections.shell(ref.connection) == .available
+        let reconnect = TabMenuItem(RemoteText.reconnectButton) { [weak self, unowned pane] in
+            if pane.tabs.active.id != id { pane.tabs.select(id) }
+            self?.reconnect(pane)
+        }
+        reconnect.keyEquivalent = "r"
+        reconnect.keyEquivalentModifierMask = [.command]
+        reconnect.isEnabled = !state.isConnecting && (!state.isConnected || (shown && pane.model.isStale))
+        let disconnect = TabMenuItem(RemoteText.disconnectItem) { [weak self] in
+            self?.disconnectConnection(ref.connection)
+        }
+        disconnect.isEnabled = state.isConnected || state.isConnecting
+        let copy = TabMenuItem(L10n.tr("sftp.ctx.copyAddress")) {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(connection.sftpAddress(path: ref.path).url, forType: .string)
+        }
+        let duplicate = TabMenuItem(RemoteText.duplicateTabItem) { [unowned pane] in
+            if pane.tabs.active.id != id { pane.tabs.select(id) }
+            pane.tabs.openRemote(ref, newTab: true)
+        }
+        let move = TabMenuItem(L10n.tr("menu.moveTabToOtherPane")) { [weak self, unowned pane] in
+            guard let self else { return }
+            PaneTabs.move(id, from: pane.tabs, to: self.other(than: pane).tabs)
+        }
+        move.isEnabled = !tab.pinned && pane.tabs.list.count > 1
+        let close = TabMenuItem(TabText.closeTab) { [weak self, unowned pane] in self?.close(id, in: pane) }
+        close.keyEquivalent = "w"
+        close.keyEquivalentModifierMask = [.command]
+        close.isEnabled = pane.tabs.list.count > 1
+        for item in [edit, ssh, reconnect, disconnect, copy] { menu.addItem(item) }
+        menu.addItem(.separator())
+        menu.addItem(duplicate)
+        menu.addItem(move)
+        menu.addItem(.separator())
+        menu.addItem(close)
+        return menu
+    }
+
+    /// FR-079 Disconnect: the connection ends for every tab on it; they stay, "Not connected" (FR-077). A transfer
+    /// on it stops as by Stop.
+    private func disconnectConnection(_ id: ConnectionID) {
+        if transfers.activeConnection == id { transfers.stop() }
+        if connections.state(id).isConnecting { prompts.cancelAll() }
+        connections.disconnect(id)
+        for pane in [left, right] where pane.model.remote?.connection == id { pane.model.markNotConnected() }
+        syncConnections()
+        refreshFunctionKeyBar()
     }
 
     // MARK: - Go to Folder (024)
@@ -1015,6 +1390,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         if finder.isShowing { return true }
         guard window.attachedSheet == nil, !finder.isActive else { return false }
         if let view = window.firstResponder as? NSView, view.isDescendant(of: shell.terminal) { return false }
+        // 030 FR-031: no Find File on a server or the Connections list.
+        if activePane.model.showsRemote || activePane.model.showsConnections { return false }
         return activePane !== coveredPane
     }
 
@@ -1149,6 +1526,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         if let enabled = validateCommandLineItem(menuItem) { return enabled }
         if let enabled = validateFavoriteItem(menuItem) { return enabled }
         if let enabled = validatePanelItem(menuItem) { return enabled }
+        if let enabled = validateConnectionItem(menuItem) { return enabled }
         switch menuItem.action {
         case #selector(findFileCommand(_:)):
             return canFindFile
@@ -1178,7 +1556,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             return tabs.list.count > 1
         case #selector(togglePinTab(_:)):
             menuItem.title = L10n.tr(tabs.active.pinned ? "menu.unpinTab" : "menu.pinTab")
-            return !tabs.active.isFound
+            return !tabs.active.isFound && !tabs.active.isConnections
         case #selector(closeOtherTabs(_:)):
             return tabs.list.hasOtherUnpinned(than: tabs.active.id)
         case #selector(moveTabLeft(_:)):
@@ -1276,7 +1654,7 @@ extension MainWindowController {
 
     private var panesHaveKeyboard: Bool {
         guard let window, window.attachedSheet == nil, fileView == nil else { return false }
-        return window.firstResponder === left.table || window.firstResponder === right.table
+        return left.ownsList(window.firstResponder) || right.ownsList(window.firstResponder)
     }
 
     private func announce(_ text: String) {
@@ -1335,12 +1713,27 @@ extension MainWindowController {
     private func insert(_ kind: CommandInsertion) {
         let active = activePane
         let other = other(than: active)
-        let snapshot = { (pane: PaneViewController) in PaneSnapshot(folder: pane.model.folder, cursor: pane.model.cursorRow) }
+        // 031 (030 contract "Insertion keys"): a server pane's paths go in as `user@host:/path` for scp / rsync.
+        let snapshot = { [connections] (pane: PaneViewController) -> PaneSnapshot in
+            var remote: RemotePlace?
+            if let ref = pane.model.remote, let connection = connections.connection(ref.connection) {
+                remote = RemotePlace(prefix: RemotePlace.prefix(connection, resolvedUser: connections.resolvedUser(ref.connection)),
+                                     folder: ref.path)
+            }
+            return PaneSnapshot(folder: pane.model.folder, cursor: pane.model.cursorRow, remote: remote)
+        }
         guard let text = kind.text(active: snapshot(active), other: snapshot(other), activeSide: active.model.side) else {
             return NSSound.beep()
         }
         shell.type(text)
         announce(CommandLineText.inserted(text))
+        // A port other than 22 isn't in `user@host:/path`: the pane says how to reach it.
+        for pane in [active, other] {
+            guard let ref = pane.model.remote, let port = connections.connection(ref.connection)?.port, port != 22,
+                  text.contains(RemotePath.normalize(ref.path)) else { continue }
+            active.model.showNotice(L10n.tr("sftp.term.portNote", String(port)))
+            break
+        }
     }
 
     private func searchHistory() {
@@ -1351,6 +1744,8 @@ extension MainWindowController {
     }
 
     private func pasteIntoCommandLine() {
+        // 031: ⌘V on a server tab with files on the clipboard (copied in Finder) uploads them (F5's upload).
+        if activePane.model.showsRemote, uploadFromClipboard(into: activePane) { return }
         guard let text = NSPasteboard.general.string(forType: .string) else { return }
         let line = CommandLineKeys.pasteText(text)
         guard !line.isEmpty else { return }
@@ -1626,7 +2021,11 @@ extension MainWindowController {
         let home = FileManager.default.homeDirectoryForCurrentUser
         func saved(_ pane: PaneViewController) -> PaneSession {
             let current = pane.tabs.currentTabs()
-            return PaneSession(tabs: current.tabs.map(TabSession.init), activeIndex: current.activeIndex, home: home)
+            // 030 stage 1: server and Connections tabs are not saved yet (their session keys come with US6);
+            // the active one counts as the tab before it, as 029 does for Found tabs.
+            let kept = current.tabs.enumerated().filter { $0.element.remote == nil && !$0.element.isConnections }
+            let active = kept.lastIndex { $0.offset <= current.activeIndex } ?? 0
+            return PaneSession(tabs: kept.map { TabSession($0.element) }, activeIndex: active, home: home)
         }
         var state = SessionState(left: saved(left), right: saved(right))
         state.activeSide = (paneBeforeFileView ?? activePane).model.side
@@ -2147,6 +2546,22 @@ extension MainWindowController {
         let model = activePane.model
         let folder = model.folder
         let row = model.cursorRow
+        // 030 (T055): a server tab: Info shows the listing's facts; Quick View downloads nothing.
+        if model.showsRemote || model.showsConnections {
+            lastFolderDetails = nil
+            lastInfo = nil
+            let connection = model.remote.flatMap { connections.connection($0.connection) }
+            sidePanel.setDetail(model.remote.flatMap { connections.headerText($0) } ?? RemoteText.connectionsTab)
+            switch sidePanel.kind {
+            case .info:
+                var sections: [PanelSection] = []
+                if let entry = row?.entry { sections.append(RemoteText.infoSection(entry, connection: connection)) }
+                sidePanel.showSections(sections, description: nil)
+            case .quickView:
+                sidePanel.showMessage(RemoteText.quickViewUnavailable)
+            }
+            return
+        }
         switch sidePanel.kind {
         case .info:
             let names = model.listing?.entries.map(\.name) ?? []
@@ -2310,6 +2725,8 @@ extension MainWindowController {
     /// The selection, else the cursor item, else (on `..`) the folder.
     private func sizeTargets() -> [URL] {
         let model = activePane.model
+        // 030 FR-031: no ⌥F3 on a server (nothing local to measure).
+        if model.showsRemote || model.showsConnections { return [] }
         let selected = model.selectedEntries.map(\.url)
         if !selected.isEmpty { return selected }
         switch model.cursorRow {
@@ -2334,6 +2751,12 @@ extension MainWindowController {
     }
 
     @objc func calculateSizeCommand(_ sender: Any?) {
+        // 031: on a server tab, a recursive SFTP walk; the answer goes to the pane's notice.
+        let pane = activePane
+        if pane.model.showsRemote {
+            let targets = ServerMenuTargets.of(sender) ?? pane.model.commandEntries
+            return servers.calculateSize(targets, in: pane)
+        }
         if sizeCancel != nil { return stopSizeCalculation(record: true) }
         let targets = sizeTargets()
         guard sidePanel != nil, !targets.isEmpty else { return NSSound.beep() }
@@ -2412,11 +2835,630 @@ extension MainWindowController {
         case #selector(quickViewPanelCommand(_:)):
             item.state = modes.kind == .quickView ? .on : .off
             return canAct
+        case #selector(calculateSizeCommand(_:)) where activePane.model.showsRemote:
+            item.title = servers.isCalculating ? PanelText.stopCalculating : PanelText.calculateSize
+            return window?.attachedSheet == nil && fileView == nil && panesHaveKeyboard
+                && (servers.isCalculating || (activePane.model.remoteConnected && !activePane.model.commandEntries.isEmpty))
         case #selector(calculateSizeCommand(_:)):
             item.title = sizeCancel != nil ? PanelText.stopCalculating : PanelText.calculateSize
             return canAct && sidePanel != nil && (sizeCancel != nil || !sizeTargets().isEmpty)
         default:
             return nil
         }
+    }
+}
+
+// MARK: - SFTP connections (030)
+
+extension MainWindowController: RemoteHost, ConnectionCommands {
+    var connectionList: ConnectionList { connections.list }
+
+    func connection(_ id: ConnectionID) -> Connection? { connections.connection(id) }
+
+    func headerText(_ ref: RemoteRef) -> String? { connections.headerText(ref) }
+
+    /// The panes follow their connections' states, and a drop turns their rows stale (FR-032).
+    fileprivate func observeConnections() {
+        connections.onStateChange = { [weak self] id, state in
+            guard let self else { return }
+            for pane in [self.left, self.right] where pane.model.remote?.connection == id {
+                if case .disconnected(let error) = state, pane.model.listing != nil {
+                    pane.model.markDisconnected(error)
+                } else {
+                    pane.model.setRemoteState(state)
+                }
+            }
+            self.refreshFunctionKeyBar()
+        }
+        // 031 R1: the shell probe answered: ⇧F5 and F5's label may change.
+        connections.onShellChange = { [weak self] _, _ in self?.refreshFunctionKeyBar() }
+        connections.onDisconnect = { [weak self] id, _ in
+            guard let self, let name = self.connections.connection(id)?.name else { return }
+            self.announce(RemoteText.disconnectedAnnouncement(name))
+            self.syncConnections()
+        }
+        connectionsToken = connections.book.addObserver { [weak self] in
+            guard let self else { return }
+            for pane in [self.left, self.right] { pane.connectionsChanged() }
+        }
+    }
+
+    /// The connections the two panes' tabs show stay open; the others end (FR-003).
+    fileprivate func syncConnections() {
+        connections.tabsUse(left.tabs.connectionsInUse.union(right.tabs.connectionsInUse))
+    }
+
+    /// File › New Connection… (no key): the sheet for the active pane.
+    @objc func newConnectionCommand(_ sender: Any?) {
+        newConnection(in: activePane)
+    }
+
+    fileprivate var canOpenConnectionSheet: Bool {
+        guard let window else { return false }
+        return window.attachedSheet == nil && fileView == nil && !layout.panesHidden && connectionSheet == nil
+    }
+
+    func newConnection(in pane: PaneViewController) {
+        // ⇧F4 inside a group of the Connections tab: the new connection goes there.
+        newConnection(in: pane, group: pane.model.showsConnections ? pane.connectionsList.currentGroup : nil)
+    }
+
+    fileprivate func newConnection(in pane: PaneViewController, group: GroupID?) {
+        guard canOpenConnectionSheet else { return }
+        var prefill = ConnectionSheet.newDraft()
+        prefill.group = group
+        present(ConnectionSheet(editing: nil, list: connections.list, prefill: prefill), for: pane)
+    }
+
+    /// FR-067 / T072: the sheet with the saved values. In use, it says the change applies at the next connect;
+    /// Save moves a saved password when host, user or port change (FR-018) and never disconnects anything.
+    func editConnection(_ id: ConnectionID, in pane: PaneViewController) {
+        guard canOpenConnectionSheet, let connection = connections.connection(id) else { return }
+        let saved = connections.hasSavedSecret(connection)
+        let sheet = ConnectionSheet(editing: connection, list: connections.list, inUse: isInUse(id),
+                                    hasSavedPassword: saved.password, hasSavedPassphrase: saved.passphrase)
+        present(sheet, for: pane)
+    }
+
+    /// A tab shows the connection, or it is connected or connecting.
+    fileprivate func isInUse(_ id: ConnectionID) -> Bool {
+        left.tabs.connectionsInUse.contains(id) || right.tabs.connectionsInUse.contains(id) || connections.isActive(id)
+    }
+
+    private func present(_ sheet: ConnectionSheet, for pane: PaneViewController) {
+        guard let window else { return }
+        sheet.commit = { [weak self] draft in self?.connections.save(draft) }
+        sheet.test = { [weak self] connection, password in
+            guard let self else { return ("", false) }
+            return await self.connections.test(connection, ui: self.prompts, oneTimePassword: password)
+        }
+        sheet.stopTest = { [weak self] in self?.connections.stopTest() }
+        sheet.resolveAlias = { [weak self] alias in await self?.connections.resolve(alias: alias) }
+        connectionSheet = sheet
+        sheet.present(on: window) { [weak self, weak pane] outcome in
+            guard let self else { return }
+            self.connectionSheet = nil
+            guard let pane else { return }
+            switch outcome {
+            case .connect(let connection, let password)?:
+                self.connect(connection.id, in: pane, newTab: false, oneTimePassword: password)
+            case .saved(let connection)?:
+                if pane.model.showsConnections { pane.connectionsList.select(.connection(connection.id)) }
+                pane.activate()
+            case nil:
+                pane.activate()
+            }
+        }
+    }
+
+    func connect(_ id: ConnectionID, in pane: PaneViewController, newTab: Bool) {
+        connect(id, in: pane, newTab: newTab, oneTimePassword: nil)
+    }
+
+    /// Signs in (prompting as needed), then shows the start folder in the pane's active tab (or a new tab).
+    /// Cancelled: "Connection cancelled" and nothing changes; failed: the reason, in plain words (FR-052).
+    /// FR-068: from the Connections tab or into a new tab, the tab becomes the server tab at once and shows
+    /// "Connecting to ‹host›…" with Cancel; from a local folder tab the pane's notice says it (Esc cancels).
+    private func connect(_ id: ConnectionID, in pane: PaneViewController, newTab: Bool, oneTimePassword: String?) {
+        guard let connection = connections.connection(id) else { return }
+        pane.activate()
+        let alreadyConnected = connections.state(id).isConnected
+        if !alreadyConnected {
+            pane.model.showNotice(RemoteText.connectingTo(connection.name))
+            announce(RemoteText.connectingAnnouncement(connection.name))
+        }
+        let inTab = !alreadyConnected && (newTab || pane.model.showsConnections)
+        let hold = UserToken()
+        pendingConnects[ObjectIdentifier(pane)] = id
+        Task { [weak self, weak pane] in
+            guard let self else { return }
+            var newTab = newTab
+            if inTab, let pane {
+                let start = connection.startFolder.flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/"
+                await pane.tabs.openRemote(RemoteRef(connection: id, path: start), newTab: newTab)?.value
+                newTab = false
+                pane.model.setRemoteState(.connecting(.resolving))
+            }
+            let result = await self.connections.connect(id, ui: self.prompts, oneTimePassword: oneTimePassword, hold: hold)
+            defer { self.connections.release(hold, of: id) }
+            guard let pane else { return }
+            self.pendingConnects[ObjectIdentifier(pane)] = nil
+            switch result {
+            case .success(let connected):
+                let ref = RemoteRef(connection: id, path: connected.start)
+                // The tab takes the connection over before the connect's own hold ends (see `connect`).
+                await pane.tabs.openRemote(ref, newTab: newTab)?.value
+                pane.model.setRemoteState(self.connections.state(id))
+                self.syncConnections()
+                if let missing = connected.startFolderMissing {
+                    pane.model.showNotice(RemoteText.message(.startFolderNotFound(missing), self.connections.context(id)))
+                }
+                self.announce(RemoteText.connectedAnnouncement(connection.name))
+                pane.activate()
+            case .failure(let error):
+                self.syncConnections()
+                self.connectFailed(error, connection: connection, pane: pane)
+            }
+        }
+    }
+
+    /// FR-068: Cancel / Esc: the pane's connect in progress ends (an open prompt answers Cancel).
+    func cancelConnect(_ pane: PaneViewController) {
+        var target = pendingConnects[ObjectIdentifier(pane)]
+        if let ref = pane.model.remote, connections.state(ref.connection).isConnecting { target = ref.connection }
+        guard let target, connections.state(target).isConnecting else { return }
+        prompts.cancelAll()
+        connections.cancelConnect(target)
+    }
+
+    func resolvedUser(_ id: ConnectionID) -> String? { connections.resolvedUser(id) }
+
+    private func connectFailed(_ error: RemoteError, connection: Connection, pane: PaneViewController) {
+        if case .hostKeyChanged(let change) = error { prompts.showHostKeyChanged(change, connection: connection) }
+        let text = error == .cancelled ? RemoteText.cancelledNotice
+            : RemoteText.message(error, connections.context(connection.id))
+        if pane.model.remote?.connection == connection.id { pane.model.setRemoteState(connections.state(connection.id)) }
+        pane.model.showNotice(text)
+        announce(text)
+    }
+
+    /// Connect / Reconnect / Return / ⌘R on a server tab that isn't connected: connect, then list it again
+    /// (a user command, FR-047).
+    func reconnect(_ pane: PaneViewController) {
+        guard let ref = pane.model.remote, let connection = connections.connection(ref.connection) else { return }
+        if connections.state(ref.connection).isConnected {
+            pane.model.setRemoteState(connections.state(ref.connection))
+            pane.model.reloadRemote()
+            return
+        }
+        pane.model.setRemoteState(.connecting(.resolving))
+        announce(RemoteText.connectingAnnouncement(connection.name))
+        let hold = UserToken()
+        Task { [weak self, weak pane] in
+            guard let self else { return }
+            let result = await self.connections.connect(ref.connection, ui: self.prompts, hold: hold)
+            defer { self.connections.release(hold, of: ref.connection) }
+            guard let pane else { return }
+            self.syncConnections()
+            switch result {
+            case .success:
+                guard pane.model.remote?.connection == ref.connection else { return }
+                pane.model.setRemoteState(self.connections.state(ref.connection))
+                await pane.model.reloadRemote()?.value
+                self.syncConnections()
+                self.announce(RemoteText.connectedAnnouncement(connection.name))
+            case .failure(let error):
+                self.connectFailed(error, connection: connection, pane: pane)
+            }
+        }
+    }
+
+    func viewRemoteFile(_ url: URL, from pane: PaneViewController) {
+        guard let window, fileView == nil, window.attachedSheet == nil, pane.model.remoteConnected else { return }
+        remoteFiles.view(url, from: pane, window: window) { [weak self] copy, subtitle in
+            guard let self, self.fileView == nil else {
+                self?.remoteFiles.closed(copy)
+                return
+            }
+            let viewer = ViewerViewController(url: copy, start: FileViewStart(wrap: self.fileViewWrap))
+            viewer.allowsSwitch = false
+            self.present(viewer)
+            self.window?.subtitle = subtitle
+        }
+    }
+
+    fileprivate func validateConnectionItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case #selector(openSSHTerminalCommand(_:)):
+            activePane.model.remoteConnected && window?.attachedSheet == nil
+                && activePane.model.remote.map { connections.shell($0.connection) == .available } == true
+        case #selector(disconnectCommand(_:)):
+            activePane.model.remote.map { connections.state($0.connection).isConnected } == true
+        case #selector(newConnectionCommand(_:)): canOpenConnectionSheet
+        case #selector(editConnectionCommand(_:)): canOpenConnectionSheet && editTarget != nil
+        case #selector(goConnectionsCommand(_:)): canOpenConnectionSheet
+        case #selector(connectionsKeyCommand(_:)): canOpenConnectionSheet && activePane.model.showsConnections
+        default: nil
+        }
+    }
+
+    // MARK: US3: managing connections (T067–T073)
+
+    /// What File › Edit Connection… edits: the active server tab's connection, or the Connections tab's cursor
+    /// connection (FR-067).
+    private var editTarget: ConnectionID? {
+        let pane = activePane
+        if let ref = pane.model.remote { return connections.connection(ref.connection)?.id }
+        if pane.model.showsConnections { return pane.connectionsList.cursorConnection?.id }
+        return nil
+    }
+
+    /// File › Edit Connection… (⌥⌘E).
+    @objc func editConnectionCommand(_ sender: Any?) {
+        guard let id = editTarget else { return }
+        editConnection(id, in: activePane)
+    }
+
+    /// Go › Connections (⇧⌘K): the active pane's Connections tab (FR-027, T069).
+    @objc func goConnectionsCommand(_ sender: Any?) {
+        guard canOpenConnectionSheet else { return }
+        let pane = activePane
+        pane.tabs.showConnections()
+        pane.activate()
+    }
+
+    /// A function key cell of the Connections tab (its tag is the key).
+    @objc func connectionsKeyCommand(_ sender: Any?) {
+        guard canOpenConnectionSheet, activePane.model.showsConnections,
+              let tag = (sender as? NSControl)?.tag ?? (sender as? NSMenuItem)?.tag,
+              ConnectionsKey.allCases.indices.contains(tag) else { return }
+        activePane.connectionsList.perform(ConnectionsKey.allCases[tag])
+    }
+
+    func connectionsAction(_ action: ConnectionsAction, in pane: PaneViewController) {
+        switch action {
+        case .connect(let id, let newTab):
+            connect(id, in: pane, newTab: newTab)
+        case .edit(let id):
+            editConnection(id, in: pane)
+        case .new(let group):
+            newConnection(in: pane, group: group)
+        case .duplicate(let id):
+            guard canOpenConnectionSheet else { return }
+            var copy: Connection?
+            connections.book.change { copy = $0.duplicate(id) }
+            if let copy { pane.connectionsList.select(.connection(copy.id)) }
+        case .rename(let id):
+            renameConnection(id, in: pane)
+        case .renameGroup(let id):
+            renameGroup(id, in: pane)
+        case .newGroup:
+            newGroup(in: pane)
+        case .delete(let id):
+            guard let connection = connections.connection(id) else { return }
+            confirmDelete(title: RemoteText.deleteTitle(connection.name), name: connection.name, ids: [id], group: nil,
+                          in: pane)
+        case .deleteGroup(let id):
+            guard let group = connections.list.group(id) else { return }
+            let members = connections.list.connections(in: id)
+            confirmDelete(title: RemoteText.deleteGroupQuestion(group.name, count: members.count), name: group.name,
+                          ids: Set(members.map(\.id)), group: id, in: pane)
+        case .reload:
+            pane.refresh(nil)
+        case .close:
+            closeTab(nil)
+        case .enterGroup, .leaveGroup:
+            break
+        }
+    }
+
+    /// Clear Last Used Dates (US3-11, FR-049): every connection's date goes; the recent rows with them.
+    func clearLastUsed() {
+        connections.book.change { $0.clearLastUsed() }
+    }
+
+    /// F6 / ⇧F6: the name and the group (moving between groups) in one sheet.
+    private func renameConnection(_ id: ConnectionID, in pane: PaneViewController) {
+        guard canOpenConnectionSheet, let window, let connection = connections.connection(id) else { return }
+        let list = connections.list
+        let sheet = ConnectionNameSheet(title: RemoteText.renameTitle, name: connection.name,
+                                        okTitle: L10n.tr("common.rename"), groups: list.groups,
+                                        selectedGroup: connection.group) { name in
+            let clean = ConnectionList.cleanName(name)
+            if clean.isEmpty || clean.count > ConnectionList.maxNameLength { return RemoteText.issue(.emptyName) }
+            return list.isConnectionNameFree(clean, for: id) ? nil : RemoteText.issue(.duplicateName)
+        }
+        sheet.present(on: window) { [weak self, weak pane] name, group in
+            guard let self else { return }
+            self.connections.book.change { _ = $0.rename(id, to: name, group: group) }
+            pane?.connectionsList.select(.connection(id))
+            pane?.activate()
+        }
+    }
+
+    private func renameGroup(_ id: GroupID, in pane: PaneViewController) {
+        guard canOpenConnectionSheet, let window, let group = connections.list.group(id) else { return }
+        let list = connections.list
+        let sheet = ConnectionNameSheet(title: RemoteText.renameGroupTitle, name: group.name,
+                                        okTitle: L10n.tr("common.rename"), check: Self.groupNameIssue(list, id: id))
+        sheet.present(on: window) { [weak self, weak pane] name, _ in
+            guard let self else { return }
+            self.connections.book.change { _ = $0.renameGroup(id, to: name) }
+            pane?.connectionsList.select(.group(id))
+            pane?.activate()
+        }
+    }
+
+    /// F7: a group named "New group" (numbered when taken).
+    private func newGroup(in pane: PaneViewController) {
+        guard canOpenConnectionSheet, let window else { return }
+        let list = connections.list
+        let sheet = ConnectionNameSheet(title: RemoteText.newGroupTitle,
+                                        name: list.uniqueGroupName(for: RemoteText.defaultGroupName),
+                                        okTitle: L10n.tr("common.ok"), check: Self.groupNameIssue(list, id: nil))
+        sheet.present(on: window) { [weak self, weak pane] name, _ in
+            guard let self else { return }
+            var made: ConnectionGroup?
+            self.connections.book.change { made = $0.addGroup(named: name) }
+            if let made { pane?.connectionsList.select(.group(made.id)) }
+            pane?.activate()
+        }
+    }
+
+    private static func groupNameIssue(_ list: ConnectionList, id: GroupID?) -> (String) -> String? {
+        { name in
+            let clean = ConnectionList.cleanName(name)
+            if clean.isEmpty || clean.count > ConnectionList.maxNameLength { return RemoteText.issue(.emptyName) }
+            return list.isGroupNameFree(clean, for: id) ? nil : RemoteText.duplicateGroupIssue
+        }
+    }
+
+    /// F8 / ⇧F8 (US3-6, US3-7, US3-8): one question. The keychain box (checked) appears only when items exist,
+    /// a passphrase only when no other connection uses the key; a connection in use is disconnected first
+    /// ("Disconnect and Delete"), its tabs going to the home folder.
+    private func confirmDelete(title: String, name: String, ids: Set<ConnectionID>, group: GroupID?,
+                               in pane: PaneViewController) {
+        guard canOpenConnectionSheet, let window else { return }
+        let inUse = ids.filter(isInUse)
+        let keys = connections.existingSecrets(deleting: ids)
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        if !inUse.isEmpty { alert.informativeText = RemoteText.inUseQuestion(name) }
+        var box: NSButton?
+        if !keys.isEmpty {
+            let check = NSButton(checkboxWithTitle: RemoteText.deleteKeychainBox(keys), target: nil, action: nil)
+            check.state = .on
+            check.sizeToFit()
+            alert.accessoryView = check
+            box = check
+        }
+        alert.addButton(withTitle: inUse.isEmpty ? L10n.tr("delete.button.delete") : RemoteText.disconnectAndDelete)
+        let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
+        cancel.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self, weak pane] response in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                defer { pane?.activate() }
+                guard response == .alertFirstButtonReturn else { return }
+                for id in inUse {
+                    for side in [self.left, self.right] { side.tabs.dropConnection(id) }
+                }
+                self.connections.delete(ids, group: group, removing: box?.state == .on ? keys : [])
+                self.syncConnections()
+            }
+        }
+    }
+}
+
+// MARK: - Server right-click menu (031)
+
+extension MainWindowController: ServerWindowCommands {
+    func serverMenuContext(for pane: PaneViewController, place: ServerMenuContext.Place,
+                           primary: Entry?) -> ServerMenuContext? {
+        guard let ref = pane.model.remote, let connection = connections.connection(ref.connection) else { return nil }
+        let other = self.other(than: pane)
+        let otherPane: OtherPane
+        if let otherRef = other.model.remote {
+            otherPane = otherRef.connection == ref.connection && other.model.remoteConnected
+                ? .sameServer(RemotePath.lastComponent(otherRef.path)) : .unavailable
+        } else if let folder = other.model.folder, !other.model.showsFound {
+            otherPane = .localFolder(MenuTargets.folderName(of: folder))
+        } else {
+            otherPane = .unavailable
+        }
+        return ServerMenuContext(place: place, primaryName: primary?.name ?? "", primarySize: primary?.size,
+                                 folderPath: ref.path, connectionName: connection.name,
+                                 connected: pane.model.remoteConnected, shell: connections.shell(ref.connection),
+                                 other: otherPane, canChange: !fileOperationBusy && window?.attachedSheet == nil,
+                                 clipboardHasFiles: !clipboardFiles().isEmpty, showsHidden: showHidden,
+                                 canCloseTab: pane.tabs.list.count > 1)
+    }
+
+    func serverFacts(for pane: PaneViewController) -> (shell: Bool, otherSameServer: Bool) {
+        guard let ref = pane.model.remote else { return (false, false) }
+        let other = self.other(than: pane).model
+        return (connections.shell(ref.connection) == .available,
+                other.remote?.connection == ref.connection && other.remoteConnected)
+    }
+
+    /// A pane's server command (its key or its menu item).
+    fileprivate func serverCommand(_ command: ServerCommand, _ entries: [Entry], in pane: PaneViewController) {
+        guard fileView == nil else { return }
+        switch command {
+        case .delete: servers.delete(entries, in: pane)
+        case .rename: if let entry = entries.first { servers.rename(entry, in: pane) }
+        case .duplicate: servers.duplicate(entries, in: pane)
+        case .newFolder: servers.newFolder(in: pane)
+        case .newFile: servers.newFile(in: pane)
+        case .newLink: if let entry = entries.first { servers.newLink(to: entry, in: pane) }
+        case .downloadTo: downloadTo(entries, from: pane)
+        case .copyAddress: servers.copyAddresses(entries, in: pane)
+        case .permissions: servers.permissions(entries, in: pane)
+        }
+    }
+
+    /// Command › Open SSH Terminal Here (⌥⌘T) and the folder menu's item.
+    @objc func openSSHTerminalCommand(_ sender: Any?) {
+        let pane = activePane
+        guard pane.model.showsRemote else { return }
+        servers.openTerminal(in: pane)
+    }
+
+    /// Esc in a server tab's list stops ⌥F3.
+    func stopServerSize() { servers.stopSize() }
+
+    /// The folder menu's Disconnect (030 FR-079).
+    @objc func disconnectCommand(_ sender: Any?) {
+        guard let ref = activePane.model.remote else { return }
+        disconnectConnection(ref.connection)
+    }
+
+    /// 031 FR-024: the clipboard's local files (Finder's Copy).
+    fileprivate func clipboardFiles() -> [URL] {
+        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self],
+                                                    options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return ClipboardFiles.uploadable(urls) { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
+    }
+
+    /// ⌘V on a server tab: the clipboard's files go up through F5's upload. False when there are none.
+    fileprivate func uploadFromClipboard(into pane: PaneViewController) -> Bool {
+        let files = clipboardFiles()
+        guard !files.isEmpty else { return false }
+        guard let window, let ref = pane.model.remote, let connection = connections.connection(ref.connection) else { return true }
+        guard pane.model.remoteConnected else {
+            pane.model.showNotice(RemoteText.message(.connectionLost, connections.context(ref.connection)))
+            return true
+        }
+        guard !fileOperationBusy, window.attachedSheet == nil else { return true }
+        let request = RemoteTransferCoordinator.Request(direction: .upload, move: false, connection: connection,
+                                                        remoteFolder: ref, localFolder: files[0].deletingLastPathComponent(),
+                                                        localSources: files, remoteSources: [])
+        transfers.start(request, window: window, sourcePane: pane.model) { [weak pane] outcome in
+            guard let pane else { return }
+            pane.model.refresh(placingCursorOn: outcome.landedName)
+            pane.activate()
+        }
+        return true
+    }
+
+    /// Download to… (board 7.4): a local folder, then F5's download into it.
+    private func downloadTo(_ entries: [Entry], from pane: PaneViewController) {
+        guard let window, window.attachedSheet == nil, !fileOperationBusy, !entries.isEmpty,
+              let ref = pane.model.remote, let connection = connections.connection(ref.connection) else { return }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false)
+        var paneFolders: [String] = []
+        let other = self.other(than: pane)
+        for candidate in [other, pane] {
+            for tab in candidate.tabs.list.tabs where tab.folder.isFileURL {
+                paneFolders.append(tab.folder.path(percentEncoded: false))
+            }
+        }
+        if let shown = other.model.folder { paneFolders.insert(shown.path(percentEncoded: false), at: 0) }
+        let places = DownloadPlaces.list(paneFolders: paneFolders, favorites: favorites.list.items.map(\.path), home: home)
+            .filter { path in
+                var isFolder: ObjCBool = false
+                return FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue
+            }
+        let what = entries.count == 1 ? L10n.tr("srv.quoted", entries[0].name) : CopyText.count(entries.count, .item)
+        let sheet = DownloadToSheet(what: what, places: places, start: other.model.folder?.path(percentEncoded: false),
+                                    home: home)
+        sheet.present(on: window) { [weak self, weak pane] folder in
+            guard let self, let pane else { return }
+            guard let folder else { return pane.activate() }
+            let request = RemoteTransferCoordinator.Request(direction: .download, move: false, connection: connection,
+                                                            remoteFolder: ref, localFolder: folder, localSources: [],
+                                                            remoteSources: entries)
+            // The download dialog follows once this sheet is gone.
+            Task { @MainActor in
+                self.transfers.start(request, window: window, sourcePane: pane.model) { [weak self, weak pane] outcome in
+                    guard let self, let pane else { return }
+                    pane.model.deselect(names: outcome.finishedNames)
+                    let other = self.other(than: pane)
+                    if other.model.folder?.standardizedFileURL == folder.standardizedFileURL {
+                        other.model.refresh(placingCursorOn: outcome.landedName)
+                    }
+                    pane.activate()
+                    self.refreshFunctionKeyBar()
+                }
+            }
+        }
+    }
+
+    /// F4 on a server file (031 FR-019): a private copy in the editor; each save uploads it, never over a server file
+    /// that changed since it was opened unless the user says Replace.
+    fileprivate func editRemoteFile(_ url: URL, from pane: PaneViewController) {
+        guard let window, fileView == nil, window.attachedSheet == nil, pane.model.remoteConnected,
+              let ref = RemoteURL.ref(of: url), let session = connections.connectedSession(ref.connection),
+              let connection = connections.connection(ref.connection) else { return }
+        Task { @MainActor in
+            var expected = (try? await ServerOps.stamp(session, path: ref.path).get()) ?? nil
+            self.remoteFiles.view(url, from: pane, window: window) { [weak self] copy, subtitle in
+                guard let self, self.fileView == nil else {
+                    self?.remoteFiles.closed(copy)
+                    return
+                }
+                let editor = EditorViewController(url: copy, start: FileViewStart(wrap: self.fileViewWrap))
+                editor.allowsSwitch = false
+                editor.onSaved = { [weak self, weak editor] in
+                    guard let self, let editor else { return }
+                    self.uploadEdit(copy: copy, ref: ref, connection: connection, editor: editor, force: false,
+                                    expected: { expected }, landed: { expected = $0 })
+                }
+                self.present(editor)
+                self.window?.subtitle = subtitle
+            }
+        }
+    }
+
+    private func uploadEdit(copy: URL, ref: RemoteRef, connection: Connection, editor: EditorViewController, force: Bool,
+                            expected: @escaping () -> RemoteFileStamp?, landed: @escaping (RemoteFileStamp?) -> Void) {
+        guard let window, !editUploads.contains(copy) else { return }
+        guard let session = connections.connectedSession(ref.connection) else {
+            return editAlert(L10n.tr("srv.edit.uploadFailed", copy.lastPathComponent,
+                                     RemoteText.message(.connectionLost, connections.context(ref.connection))), on: window)
+        }
+        editUploads.insert(copy)
+        Task { @MainActor in
+            let result = await ServerOps.uploadEdited(session, copy: copy, to: ref.path, expected: expected(), force: force,
+                                                      tag: ConnectionManager.randomTag(6))
+            self.editUploads.remove(copy)
+            switch result {
+            case .uploaded(let stamp):
+                landed(stamp)
+                let time = Date().formatted(date: .omitted, time: .shortened)
+                if self.fileView === editor {
+                    window.subtitle = L10n.tr("srv.edit.uploaded", copy.lastPathComponent, connection.name, time)
+                }
+                for pane in [self.left, self.right] where pane.model.remote.map({ RemotePath.parent(of: ref.path) == $0.path }) == true {
+                    pane.model.refresh()
+                }
+            case .changed:
+                let alert = NSAlert()
+                alert.messageText = L10n.tr("srv.edit.changed.title", copy.lastPathComponent)
+                alert.informativeText = L10n.tr("srv.edit.changed.text")
+                alert.addButton(withTitle: L10n.tr("srv.edit.keepEditing"))
+                alert.addButton(withTitle: L10n.tr("srv.edit.replace"))
+                alert.beginSheetModal(for: window) { [weak self, weak editor] response in
+                    MainActor.assumeIsolated {
+                        guard let self, let editor, response == .alertSecondButtonReturn else { return }
+                        self.uploadEdit(copy: copy, ref: ref, connection: connection, editor: editor, force: true,
+                                        expected: expected, landed: landed)
+                    }
+                }
+            case .failed(let error):
+                self.editAlert(L10n.tr("srv.edit.uploadFailed", copy.lastPathComponent,
+                                       RemoteText.message(error, self.connections.context(ref.connection, path: ref.path))),
+                               on: window)
+            }
+        }
+    }
+
+    private func editAlert(_ text: String, on window: NSWindow) {
+        guard window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = text
+        alert.addButton(withTitle: L10n.tr("common.ok"))
+        alert.beginSheetModal(for: window)
     }
 }

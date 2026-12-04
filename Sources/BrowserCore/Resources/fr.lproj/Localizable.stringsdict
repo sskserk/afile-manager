@@ -164,6 +164,24 @@
 			<string>%3$@ sur %2$@ fichiers</string>
 		</dict>
 	</dict>
+	<key>count.connection</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ connexion</string>
+			<key>many</key>
+			<string>%2$@ connexions</string>
+			<key>other</key>
+			<string>%2$@ connexions</string>
+		</dict>
+	</dict>
 	<key>count.dir</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -218,6 +236,24 @@
 			<string>%2$@ dossiers</string>
 		</dict>
 	</dict>
+	<key>count.group</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ groupe</string>
+			<key>many</key>
+			<string>%2$@ groupes</string>
+			<key>other</key>
+			<string>%2$@ groupes</string>
+		</dict>
+	</dict>
 	<key>count.item</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -234,6 +270,24 @@
 			<string>%2$@ éléments</string>
 			<key>other</key>
 			<string>%2$@ éléments</string>
+		</dict>
+	</dict>
+	<key>count.sshSession</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ session SSH</string>
+			<key>many</key>
+			<string>%2$@ sessions SSH</string>
+			<key>other</key>
+			<string>%2$@ sessions SSH</string>
 		</dict>
 	</dict>
 	<key>delete.more</key>
@@ -810,6 +864,78 @@
 			<string>%2$@ lignes</string>
 			<key>other</key>
 			<string>%2$@ lignes</string>
+		</dict>
+	</dict>
+	<key>sftp.lost.minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Connexion perdue il y a %2$@ min. La liste montre ce qui s’y trouvait.</string>
+			<key>many</key>
+			<string>Connexion perdue il y a %2$@ min. La liste montre ce qui s’y trouvait.</string>
+			<key>other</key>
+			<string>Connexion perdue il y a %2$@ min. La liste montre ce qui s’y trouvait.</string>
+		</dict>
+	</dict>
+	<key>sftp.clash.forOthers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Faire de même pour l’autre conflit</string>
+			<key>many</key>
+			<string>Faire de même pour les %2$@ autres conflits</string>
+			<key>other</key>
+			<string>Faire de même pour les %2$@ autres conflits</string>
+		</dict>
+	</dict>
+	<key>sftp.summary.keptOriginals</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ original a été conservé : il a changé, ou sa copie n’a pas pu être vérifiée.</string>
+			<key>many</key>
+			<string>%2$@ originaux ont été conservés : ils ont changé, ou leurs copies n’ont pas pu être vérifiées.</string>
+			<key>other</key>
+			<string>%2$@ originaux ont été conservés : ils ont changé, ou leurs copies n’ont pas pu être vérifiées.</string>
+		</dict>
+	</dict>
+	<key>count.menuItem</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ élément</string>
+			<key>many</key>
+			<string>%2$@ éléments</string>
+			<key>other</key>
+			<string>%2$@ éléments</string>
 		</dict>
 	</dict>
 </dict>

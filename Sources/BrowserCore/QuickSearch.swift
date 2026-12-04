@@ -154,7 +154,6 @@ public enum QuickSearchKeys {
             switch (key.baseCharacters.lowercased(), mods.subtracting(.option)) {
             case ("g", [.command]): return .next
             case ("g", [.command, .shift]): return .previous
-            case ("f", [.command]): return .ignore
             case ("v", [.command]): return .pass
             default: return .closeAndPass
             }

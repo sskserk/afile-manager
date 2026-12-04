@@ -14,6 +14,8 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
     /// The file as last read or saved.
     private var stamp: FileStamp?
     private(set) var isDirty = false
+    /// 031: after each successful save (a server file's copy is uploaded then).
+    var onSaved: (() -> Void)?
     /// The lowest offset edited since the last change notification.
     private var pendingEdit: Int?
 
@@ -119,6 +121,7 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
             }
             updateStatus()
             onStateChange?()
+            onSaved?()
             then?(true)
         } catch SaveError.changedOnDisk {
             ask(L10n.tr("editor.changed.title", url.lastPathComponent), L10n.tr("editor.changed.text"),

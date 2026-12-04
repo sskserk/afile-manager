@@ -26,6 +26,10 @@ final class PaneStatusBar: NSView {
 
     private var item: StatusItem?
     private var totals = StatusTotals(text: "", isSelection: false)
+    /// 030 FR-028: a server tab's connection item, first; clickable when it offers Connect / Reconnect.
+    private let connectionButton = NSButton(title: "", target: nil, action: nil)
+    private var connection: ConnectionStatus?
+    var onConnectionAction: (() -> Void)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -38,6 +42,34 @@ final class PaneStatusBar: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
         setAccessibilityLabel(StatusLine.accessibilityLabel)
+        connectionButton.isBordered = false
+        connectionButton.font = Self.nameFont
+        connectionButton.target = self
+        connectionButton.action = #selector(connectionClicked(_:))
+        connectionButton.isHidden = true
+        addSubview(connectionButton)
+    }
+
+    /// 030: the connection item (nil on local tabs).
+    func setConnection(_ status: ConnectionStatus?) {
+        guard status != connection else { return }
+        connection = status
+        connectionButton.isHidden = status == nil
+        if let status {
+            connectionButton.attributedTitle = NSAttributedString(string: status.text, attributes: [
+                .font: Self.nameFont,
+                .foregroundColor: status.isAction ? NSColor.linkColor : NSColor.secondaryLabelColor,
+            ])
+            connectionButton.isEnabled = status.isAction
+            connectionButton.setAccessibilityLabel(status.text)
+        }
+        needsLayout = true
+        updateAccessibility()
+    }
+
+    @objc private func connectionClicked(_ sender: Any?) {
+        guard connection?.isAction == true else { return }
+        onConnectionAction?()
     }
 
     @available(*, unavailable)
@@ -76,7 +108,8 @@ final class PaneStatusBar: NSView {
     }
 
     private func updateAccessibility() {
-        setAccessibilityValue(StatusLine.accessibilityValue(item: item, totals: totals))
+        let value = StatusLine.accessibilityValue(item: item, totals: totals)
+        setAccessibilityValue(connection.map { $0.text + StatusLine.separator + value } ?? value)
     }
 
     // MARK: - Layout and drawing
@@ -99,6 +132,11 @@ final class PaneStatusBar: NSView {
         totalsField.frame = NSRect(x: right - totalsWidth, y: textY, width: totalsWidth, height: textHeight)
 
         var x = Self.padding
+        if let connection {
+            let width = Self.width(connection.text, Self.nameFont)
+            connectionButton.frame = NSRect(x: x, y: textY, width: width, height: textHeight)
+            x += width + Self.detailGap
+        }
         if !iconView.isHidden {
             iconView.frame = NSRect(x: x, y: floor((contentHeight - Self.iconSize) / 2),
                                     width: Self.iconSize, height: Self.iconSize)

@@ -1,5 +1,6 @@
 import AppKit
 import BrowserCore
+import UniformTypeIdentifiers
 
 /// AppKit side of drag and drop (005 research R3, R4): what a dragged row puts on the pasteboard,
 /// what a drag over the window carries, and which keys are held. The decisions are in
@@ -14,6 +15,13 @@ enum DragSupport {
         item.setString(url.absoluteString, forType: .fileURL)
         return item
     }
+
+    /// 030 follow-up (FR-113): the app's own type for a server tab's dragged item: its internal `x-afm-sftp://` URL.
+    /// Only this app's panes read it; it carries no `sftp://` address and no secret.
+    nonisolated static let remoteItemType = NSPasteboard.PasteboardType("com.afilemanager.remote-item")
+
+    /// The types a pane's list and the tab strip accept: files, and this app's server items.
+    static let droppedTypes: [NSPasteboard.PasteboardType] = [.fileURL, remoteItemType]
 
     /// The keys held right now; AppKit sends a new drag update when they change (FR-010).
     static var currentModifiers: DragModifiers {
@@ -33,6 +41,8 @@ struct DragPayload {
     let offer: DragOffer
     /// The list the drag started in, when it is one of this app's panes.
     let sourceTable: PaneTableView?
+    /// 030 follow-up: items of a server tab of this app (their internal URLs), when the drag started there.
+    let remoteItems: [URL]
 
     init(_ info: NSDraggingInfo) {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
@@ -43,5 +53,38 @@ struct DragPayload {
         let mask = info.draggingSourceOperationMask
         offer = DragOffer(copy: mask.contains(.copy), move: mask.contains(.move) || mask.contains(.generic))
         sourceTable = info.draggingSource as? PaneTableView
+        remoteItems = (info.draggingPasteboard.pasteboardItems ?? []).compactMap {
+            $0.string(forType: DragSupport.remoteItemType).flatMap(URL.init(string:))
+        }.filter(RemoteURL.isRemote)
+    }
+}
+
+/// 030 follow-up (FR-109, research R27): a server tab's dragged item. Other apps see a file promise (the file is
+/// downloaded when they ask for it); this app's panes read the private type with the item's internal URL instead.
+final class RemoteFilePromise: NSFilePromiseProvider {
+    let remoteURL: URL
+
+    init(entry: Entry, delegate: NSFilePromiseProviderDelegate) {
+        remoteURL = entry.url
+        super.init()
+        let type: UTType = entry.kind.isFolderLike ? .folder
+            : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data)
+        fileType = type.identifier
+        self.delegate = delegate
+        userInfo = entry
+    }
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        super.writableTypes(for: pasteboard) + [DragSupport.remoteItemType]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType,
+                                 pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        type == DragSupport.remoteItemType ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        if type == DragSupport.remoteItemType { return remoteURL.absoluteString }
+        return super.pasteboardPropertyList(forType: type)
     }
 }

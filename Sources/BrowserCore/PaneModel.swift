@@ -30,6 +30,16 @@ public struct Landing: Sendable, Equatable {
     public let cause: LandingCause
 }
 
+/// 030: lists server folders for a pane (the app's ConnectionManager). Never connects: a connection that
+/// isn't open fails with its state's error, and the pane shows its placeholder.
+@MainActor
+public protocol RemoteFolderSource: AnyObject {
+    /// Lists `ref`; `completion` runs once on the main actor. `cancel()` on the result stops the client
+    /// (the completion then gets `.remote(.cancelled, …)`).
+    func list(_ ref: RemoteRef, completion: @escaping @MainActor (Result<FolderListing, ListingError>) -> Void)
+        -> Cancellable
+}
+
 /// The non-UI state machine of one pane (data-model.md `PaneModel`). The AppKit layer renders
 /// it and forwards input. Nothing here is persisted (FR-005).
 @MainActor
@@ -63,6 +73,27 @@ public final class PaneModel {
     /// Where the pane starts, and where it falls back to when a volume goes away.
     public let homeFolder: URL
 
+    // MARK: 030 remote mode
+
+    /// Lists server folders; set by the app.
+    public var remoteSource: RemoteFolderSource?
+    /// The server folder shown (or the place a not-connected placeholder stands for). While set there is no
+    /// local `folder`, no watcher, and F9, the shell follow, drops and git are off (research R16).
+    public private(set) var remote: RemoteRef?
+    /// The connection's state as the app last reported it for this pane.
+    public private(set) var remoteState: ConnectionState?
+    /// The connection ended: the last rows stay, dimmed and read-only, until Reconnect (FR-032).
+    public private(set) var isStale = false
+    /// When the connection was lost (FR-076's "‹n› min ago", counted when the bar is drawn).
+    public private(set) var disconnectedAt: Date?
+    /// A server listing is running (the pane notice "Listing …", Esc stops it).
+    public private(set) var loadingRemotePath: String?
+    /// `..` at a server's `/`: the tabs turn this tab into the Connections list.
+    public var onLeaveServer: (() -> Void)?
+    /// The pane shows its Connections list (no folder, no rows of its own; the app draws the list).
+    public private(set) var showsConnections = false
+    private var remoteLoad: Cancellable?
+
     private var generation = 0
     private var readInFlight = false
     private var needsReread = false
@@ -83,7 +114,17 @@ public final class PaneModel {
         self.watching = watchFolders
     }
 
-    public var folder: URL? { listing?.folder }
+    /// The local folder shown; nil on a server, a Found list or the Connections list.
+    public var folder: URL? { remote == nil ? listing?.folder : nil }
+
+    /// The place shown, local or a server's internal URL (tabs keep it).
+    public var location: URL? { listing?.folder }
+
+    /// 030: a server folder or a not-connected placeholder is shown.
+    public var showsRemote: Bool { remote != nil }
+
+    /// 030: on a server and its connection is up (commands may run).
+    public var remoteConnected: Bool { remote != nil && !isStale && remoteState?.isConnected == true }
 
     /// 029: whether a Found list is shown.
     public var showsFound: Bool { found != nil }
@@ -128,6 +169,10 @@ public final class PaneModel {
             switch entry.kind {
             case .folder, .package, .linkToFolder:
                 return navigate(to: entry.url, placement: .first, notice: nil, fallback: .none, cause: .user)
+            case .linkToFile where RemoteURL.isRemote(entry.url):
+                // 030 (research R5): a server link's target is unknown; try it as a folder, else view it.
+                return navigate(to: entry.url, placement: .first, notice: nil, fallback: .none, cause: .user,
+                                openIfNotFolder: entry.url)
             case .file, .linkToFile:
                 // 029: on a Found tab, Return on a file opens its folder with the cursor on it (FR-024).
                 if found != nil {
@@ -170,7 +215,12 @@ public final class PaneModel {
     /// In-flight reads of both panes are dropped; each pane watches its new folder.
     public func exchange(with other: PaneModel) {
         // 029: a Found list belongs to its tab; Swap panes waits until both panes show folders.
-        guard other !== self, found == nil, other.found == nil else { return }
+        // 030: likewise a Connections list.
+        guard other !== self, found == nil, other.found == nil, !showsConnections, !other.showsConnections else { return }
+        swap(&remote, &other.remote)
+        swap(&remoteState, &other.remoteState)
+        swap(&isStale, &other.isStale)
+        swap(&disconnectedAt, &other.disconnectedAt)
         let before = [(listing?.folder, cursorName), (other.listing?.folder, other.cursorName)]
         swap(&listing, &other.listing)
         swap(&rows, &other.rows)
@@ -216,6 +266,10 @@ public final class PaneModel {
             return nil
         }
         guard let listing, let parent = listing.parent else { return nil }
+        if RemoteURL.isConnectionsList(parent) {
+            onLeaveServer?()
+            return nil
+        }
         return navigate(to: parent, placement: .child(listing.folder), notice: nil, fallback: .none, cause: .user)
     }
 
@@ -278,8 +332,11 @@ public final class PaneModel {
         let showHidden = showHidden
         let sort = sort
         return Task { [weak self] in
-            let result = await Self.load(folder, showHidden: showHidden, sort: sort)
-            guard let self, gen == self.generation else { return }
+            guard let self else { return }
+            let result = RemoteURL.isRemote(folder)
+                ? await self.loadRemote(folder, showHidden: showHidden, sort: sort)
+                : await Self.load(folder, showHidden: showHidden, sort: sort)
+            guard gen == self.generation else { return }
             self.readInFlight = false
             switch result {
             case .success(let (listing, rows)):
@@ -295,10 +352,16 @@ public final class PaneModel {
                     self.pendingCursorName = nil
                     if let index = newRows.firstIndex(where: { $0.entry?.name == name }) { self.cursor = index }
                 }
+                self.isStale = false
+                self.disconnectedAt = nil
                 self.onChange?(.rows)
                 if self.needsReread { self.refresh() }
-            case .failure:
-                self.folderGone()
+            case .failure(let error):
+                if RemoteURL.isRemote(folder) {
+                    self.remoteReadFailed(error)
+                } else {
+                    self.folderGone()
+                }
             }
         }
     }
@@ -317,7 +380,8 @@ public final class PaneModel {
         guard isSuspended else { return }
         isSuspended = false
         if let folder = listing?.folder { watch(folder) }
-        refresh()
+        // 030: a server folder is not re-listed for this (only on landing, ⌘R and after the app's own work).
+        if remote == nil { refresh() }
     }
 
     /// Whether the shown folder is being watched (tests).
@@ -328,6 +392,8 @@ public final class PaneModel {
         generation += 1
         watcher?.cancel()
         watcher = nil
+        remoteLoad?.cancel()
+        remoteLoad = nil
     }
 
     // MARK: - Selection (006)
@@ -475,6 +541,7 @@ public final class PaneModel {
     /// Shows a Found tab's results (research R8): no folder, no watcher, no `..`; the cursor on the entry
     /// whose identity is `cursorKey` (else the first row). In-flight reads are dropped.
     public func show(found list: FoundList, sort: SortOrder, cursorKey: String?) {
+        leaveRemoteModes()
         generation += 1
         readInFlight = false
         needsReread = false
@@ -511,6 +578,182 @@ public final class PaneModel {
         return Sorting.sorted(found.entries, by: sort).map(Row.entry)
     }
 
+    // MARK: - Remote mode (030)
+
+    /// Lists a server folder through the source (no source: not connected).
+    private func loadRemote(_ target: URL, showHidden: Bool, sort: SortOrder) async
+        -> Result<(FolderListing, [Row]), ListingError>
+    {
+        guard let ref = RemoteURL.ref(of: target) else { return .failure(.notFound) }
+        guard let remoteSource else {
+            return .failure(.remote(.connectionLost, RemoteErrorContext(name: "", host: "", path: ref.path)))
+        }
+        loadingRemotePath = ref.path
+        onChange?(.notice)
+        var handle: Cancellable?
+        let result: Result<FolderListing, ListingError> = await withCheckedContinuation { continuation in
+            var finished = false
+            handle = remoteSource.list(ref) { result in
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: result)
+            }
+            if !finished { remoteLoad = handle }
+        }
+        if let handle, remoteLoad === handle { remoteLoad = nil }
+        if loadingRemotePath == ref.path {
+            loadingRemotePath = nil
+            onChange?(.notice)
+        }
+        return result.map { listing in (listing, listing.rows(showHidden: showHidden, sort: sort)) }
+    }
+
+    /// Esc while a server listing runs: it stops and the pane stays where it was (US1-8).
+    public func cancelLoading() {
+        guard let remoteLoad else { return }
+        generation += 1
+        readInFlight = false
+        needsReread = false
+        self.remoteLoad = nil
+        remoteLoad.cancel()
+        loadingRemotePath = nil
+        onChange?(.notice)
+    }
+
+    /// ⌘R / Reconnect on a server tab: re-lists the folder, or lists the placeholder's place.
+    @discardableResult
+    public func reloadRemote() -> Task<Void, Never>? {
+        guard let remote else { return nil }
+        if listing == nil {
+            return navigate(to: RemoteURL.make(remote), placement: .first, notice: nil, fallback: .none, cause: .system)
+        }
+        return refresh()
+    }
+
+    /// The app reports the connection's state for this pane's server.
+    public func setRemoteState(_ state: ConnectionState?) {
+        guard remote != nil || state == nil, state != remoteState else { return }
+        remoteState = state
+        onChange?(.notice)
+    }
+
+    /// The connection ended: keep the rows, dimmed and read-only (FR-032).
+    public func markDisconnected(_ error: RemoteError, at date: Date = Date()) {
+        guard remote != nil else { return }
+        cancelLoading()
+        remoteState = .disconnected(error)
+        if !isStale { disconnectedAt = date }
+        isStale = true
+        onChange?(.rows)
+    }
+
+    /// FR-079 Disconnect: the tab stays, as the "Not connected" placeholder of its place (FR-077).
+    public func markNotConnected() {
+        guard let remote else { return }
+        showRemotePlaceholder(remote, state: .notConnected)
+    }
+
+    /// A not-connected placeholder for `ref`: no rows, the connection's state, and `notice` when given.
+    public func showRemotePlaceholder(_ ref: RemoteRef, state: ConnectionState?, notice: String? = nil) {
+        generation += 1
+        remoteLoad?.cancel()
+        remoteLoad = nil
+        loadingRemotePath = nil
+        watcher?.cancel()
+        watcher = nil
+        found = nil
+        showsConnections = false
+        listing = nil
+        remote = ref
+        remoteState = state
+        isStale = false
+        disconnectedAt = nil
+        rows = []
+        cursor = 0
+        selection.clear()
+        self.notice = notice
+        readInFlight = false
+        needsReread = false
+        onChange?(.rows)
+    }
+
+    /// Shows the pane's Connections list: no folder, no rows (the app draws the list).
+    public func showConnectionsList() {
+        generation += 1
+        remoteLoad?.cancel()
+        remoteLoad = nil
+        loadingRemotePath = nil
+        watcher?.cancel()
+        watcher = nil
+        found = nil
+        listing = nil
+        remote = nil
+        remoteState = nil
+        isStale = false
+        disconnectedAt = nil
+        showsConnections = true
+        rows = []
+        cursor = 0
+        selection.clear()
+        notice = nil
+        readInFlight = false
+        needsReread = false
+        onChange?(.rows)
+    }
+
+    private func leaveRemoteModes() {
+        remoteLoad?.cancel()
+        remoteLoad = nil
+        loadingRemotePath = nil
+        remote = nil
+        remoteState = nil
+        isStale = false
+        disconnectedAt = nil
+        showsConnections = false
+    }
+
+    /// A server navigation failed. A link that isn't a folder opens as a file (R5); a cancel says nothing; a
+    /// user navigation stays where it was with the reason; a tab shown again becomes the placeholder.
+    private func remoteNavigationFailed(_ target: URL, error: ListingError, cause: LandingCause, openIfNotFolder: URL?) {
+        if case .remote(let remoteError, _) = error {
+            if case .notADirectory = remoteError, let file = openIfNotFolder {
+                onOpenFile?(file)
+                return
+            }
+            if remoteError == .cancelled { return }
+        }
+        let message = error.message(folderName: RemoteURL.ref(of: target)?.path ?? "/")
+        if cause == .user, listing != nil || showsConnections {
+            notice = message
+            onChange?(.notice)
+            return
+        }
+        guard let ref = RemoteURL.ref(of: target) else { return }
+        showRemotePlaceholder(ref, state: remoteState, notice: Self.isConnectionError(error) ? nil : message)
+    }
+
+    /// A re-read of the shown server folder failed: a lost connection keeps the rows (stale), anything else
+    /// says why.
+    private func remoteReadFailed(_ error: ListingError) {
+        if case .remote(let remoteError, _) = error {
+            if remoteError == .cancelled { return }
+            if Self.isConnectionError(error) {
+                markDisconnected(remoteError)
+                return
+            }
+        }
+        notice = error.message(folderName: remote?.path ?? "/")
+        onChange?(.notice)
+    }
+
+    static func isConnectionError(_ error: ListingError) -> Bool {
+        guard case .remote(let remoteError, _) = error else { return false }
+        switch remoteError {
+        case .connectionLost, .connection, .noSFTP, .signInRefused, .timeout, .refused, .noRoute, .unknownHost: return true
+        default: return false
+        }
+    }
+
     // MARK: - Watcher events
 
     func handle(_ event: WatchEvent) {
@@ -522,7 +765,7 @@ public final class PaneModel {
     }
 
     private func folderGone() {
-        guard let folder = listing?.folder else { return }
+        guard let folder = listing?.folder, !RemoteURL.isRemote(folder) else { return }
         let target = PathRules.nearestExistingAncestor(of: folder) { PathRules.isExistingFolder($0) }
         let message = L10n.tr("pane.folderGone", folder.lastPathComponent, PathRules.displayName(of: target))
         navigate(to: target, placement: .first, notice: message, fallback: .root, cause: .system)
@@ -555,24 +798,32 @@ public final class PaneModel {
 
     @discardableResult
     private func navigate(to target: URL, placement: Placement, notice: String?,
-                          fallback: Fallback, cause: LandingCause) -> Task<Void, Never> {
+                          fallback: Fallback, cause: LandingCause, openIfNotFolder: URL? = nil) -> Task<Void, Never> {
         if found != nil, cause == .user {
             let name: String? = if case .named(let name) = placement { name } else { nil }
             if onNavigateFromFound?(target, name) == true { return Task {} }
         }
         generation += 1
         pendingCursorName = nil
+        remoteLoad?.cancel()
+        remoteLoad = nil
         let gen = generation
         let showHidden = showHidden
         let sort = sort
+        let isRemote = RemoteURL.isRemote(target)
         return Task { [weak self] in
-            let result = await Self.load(target, showHidden: showHidden, sort: sort)
-            guard let self, gen == self.generation else { return }
+            guard let self else { return }
+            let result = isRemote
+                ? await self.loadRemote(target, showHidden: showHidden, sort: sort)
+                : await Self.load(target, showHidden: showHidden, sort: sort)
+            guard gen == self.generation else { return }
             switch result {
             case .success(let (listing, rows)):
                 let newRows = (self.showHidden == showHidden && self.sort == sort)
                     ? rows : listing.rows(showHidden: self.showHidden, sort: self.sort)
                 self.apply(listing, rows: newRows, placement: placement, notice: notice, cause: cause)
+            case .failure(let error) where isRemote:
+                self.remoteNavigationFailed(target, error: error, cause: cause, openIfNotFolder: openIfNotFolder)
             case .failure(let error):
                 let message = notice ?? error.message(folderName: PathRules.displayName(of: target))
                 switch fallback {
@@ -597,6 +848,12 @@ public final class PaneModel {
         let previousFolder = self.listing?.folder
         let previousCursorName = cursorName
         found = nil
+        showsConnections = false
+        remote = RemoteURL.ref(of: listing.folder)
+        if remote == nil { remoteState = nil }
+        isStale = false
+        disconnectedAt = nil
+        loadingRemotePath = nil
         self.listing = listing
         self.rows = rows
         selection.clear()
@@ -623,7 +880,7 @@ public final class PaneModel {
     private func watch(_ folder: URL) {
         watcher?.cancel()
         watcher = nil
-        guard watching, !isSuspended else { return }
+        guard watching, !isSuspended, !RemoteURL.isRemote(folder) else { return }
         watcher = FolderWatcher(folder: folder) { [weak self] event in
             self?.handle(event)
         }

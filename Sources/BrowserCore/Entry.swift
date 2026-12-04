@@ -57,6 +57,12 @@ public struct Entry: Sendable, Equatable, Hashable {
     /// there); in a Found list, the folder relative to the search root plus the name, since `x.txt` can be
     /// found in two folders.
     public var identity: String
+    /// 030: how exact `modified` is (`.minute` / `.day` for server listings, research R4).
+    public var modifiedPrecision: DatePrecision = .exact
+    /// 030: a server item's rights as listed (`rwxr-xr-x`); nil for local entries.
+    public var remoteRights: String?
+    /// 030: the server listed this name with escapes (a line break, invalid UTF-8): commands refuse it.
+    public var isUnusableName = false
 
     public init(url: URL, name: String, kind: EntryKind, size: Int64?, modified: Date?, isHidden: Bool,
                 isOnlineOnly: Bool = false, permissions: UInt16? = nil, identity: String? = nil) {

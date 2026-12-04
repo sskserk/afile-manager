@@ -458,3 +458,165 @@ extension PaneTabsTests {
         #expect(tabs.active.found?.items.count == 2)
     }
 }
+
+// MARK: - 030 remote and Connections tabs (T034, T036)
+
+@MainActor
+@Suite struct RemoteTabsTests {
+    func make(_ source: FakeRemoteSource) async throws -> (PaneTabs, TempTree) {
+        let tree = try TempTree()
+        let model = PaneModel(side: .left, startFolder: tree.root, watchFolders: false)
+        model.remoteSource = source
+        let tabs = PaneTabs(model: model)
+        await model.start().value
+        return (tabs, tree)
+    }
+
+    func source() -> FakeRemoteSource {
+        let source = FakeRemoteSource()
+        source.folders = ["/": ["srv": .folder], "/srv": ["a.txt": .file]]
+        return source
+    }
+
+    func settle() async { for _ in 0..<40 { await Task.yield() } }
+
+    @Test func tabStateKnowsRemoteAndConnections() {
+        let ref = RemoteRef(connection: ConnectionID(), path: "/srv")
+        let remote = TabState(folder: RemoteURL.make(ref), pinned: true)
+        #expect(remote.remote == ref)
+        #expect(!remote.isConnections)
+        let copy = remote.copy()
+        #expect(copy.remote == ref && !copy.pinned && copy.id != remote.id)
+        let home = URL(filePath: "/Users/u", directoryHint: .isDirectory)
+        let connections = TabState(folder: home, pinned: true, isConnections: true)
+        #expect(!connections.pinned)
+        #expect(connections.remote == nil)
+        let copied = connections.copy(home: home)
+        #expect(!copied.isConnections && copied.folder == home)
+    }
+
+    @Test func oneConnectionsTabPerPane() {
+        let home = URL(filePath: "/Users/u", directoryHint: .isDirectory)
+        var list = TabList(first: TabState(folder: home))
+        let shown = list.showConnections(home: home, sort: .default)
+        #expect(shown)
+        #expect(list.count == 2 && list.active.isConnections)
+        let connectionsID = list.activeID
+        list.select(list.tabs[0].id)
+        let again = list.showConnections(home: home, sort: .default)
+        #expect(again)
+        #expect(list.count == 2 && list.activeID == connectionsID)
+        // Leaving a server in another tab turns that tab into the list and drops the old one.
+        let remote = TabState(folder: RemoteURL.make(RemoteRef(connection: ConnectionID(), path: "/")))
+        list.insertAfterActive(remote)
+        list.makeConnections(remote.id, home: home)
+        #expect(list.tabs.filter(\.isConnections).map(\.id) == [remote.id])
+        list.setPinned(remote.id, true)
+        #expect(list.tab(remote.id)?.pinned == false)
+        // Moving a Connections tab into a pane that has one is refused.
+        var other = TabList(first: TabState(folder: home))
+        other.showConnections(home: home, sort: .default)
+        #expect(TabList.move(remote.id, from: &list, to: &other) == .refused(.connectionsTab))
+    }
+
+    @Test func leavingTheServerTurnsTheTabIntoConnections() async throws {
+        let source = source()
+        let (tabs, tree) = try await make(source)
+        defer { withExtendedLifetime(tree) {} }
+        await tabs.openRemote(source.ref("/srv"), newTab: false)?.value
+        #expect(tabs.active.remote?.path == "/srv")
+        #expect(tabs.connectionsInUse == [source.connection])
+        await tabs.model.goToParent()?.value
+        #expect(tabs.active.remote?.path == "/")
+        #expect(tabs.model.goToParent() == nil)
+        #expect(tabs.active.isConnections)
+        #expect(tabs.model.showsConnections)
+        #expect(tabs.connectionsInUse.isEmpty)
+        #expect(tabs.list.count == 1)
+    }
+
+    @Test func currentTabsKeepRemoteAndConnectionsTabs() async throws {
+        let source = source()
+        let (tabs, tree) = try await make(source)
+        defer { withExtendedLifetime(tree) {} }
+        await tabs.openRemote(source.ref("/srv"), newTab: true)?.value
+        await settle()
+        tabs.model.moveCursor(to: 1)
+        tabs.showConnections()
+        let (saved, active) = tabs.currentTabs()
+        #expect(saved.count == 3)
+        #expect(saved[1].remote?.path == "/srv")
+        #expect(saved[1].cursorName == "a.txt")
+        #expect(saved[2].isConnections)
+        #expect(active == 2)
+        // A copy of the remote tab (New tab) is the same place, shown without a read.
+        tabs.select(saved[1].id)
+        await settle()
+        let calls = source.calls.count
+        tabs.newTab()
+        #expect(tabs.active.remote?.path == "/srv")
+        #expect(source.calls.count == calls)
+    }
+
+    @Test func aConnectFromTheConnectionsTabMakesItRemote() async throws {
+        let source = source()
+        let (tabs, tree) = try await make(source)
+        defer { withExtendedLifetime(tree) {} }
+        tabs.showConnections()
+        #expect(tabs.active.isConnections)
+        await tabs.openRemote(source.ref("/srv"), newTab: false)?.value
+        #expect(!tabs.active.isConnections)
+        #expect(tabs.active.remote?.path == "/srv")
+        #expect(tabs.list.count == 2)
+    }
+
+    @Test func remoteAndConnectionsTitles() {
+        let id = ConnectionID()
+        let names: (ConnectionID) -> String? = { $0 == id ? "prod" : nil }
+        let remote = TabState(folder: RemoteURL.make(RemoteRef(connection: id, path: "/var/www/site")))
+        #expect(TabText.title(for: remote, connectionName: names) == "site · prod")
+        let root = TabState(folder: RemoteURL.make(RemoteRef(connection: id, path: "/")))
+        #expect(TabText.title(for: root, connectionName: names) == "/ · prod")
+        let home = URL(filePath: "/Users/u", directoryHint: .isDirectory)
+        #expect(TabText.title(for: TabState(folder: home, isConnections: true), connectionName: names) == "Connections")
+        #expect(TabText.title(for: TabState(folder: home), connectionName: names, home: home) == "u")
+        #expect(TabText.accessibilityLabel(for: remote, connectionName: names) == "site on the server prod")
+        let connection = Connection(id: id, name: "prod", host: "prod.example.com", user: "deploy")
+        #expect(TabText.remoteTooltip(for: RemoteRef(connection: id, path: "/srv"), connection: connection)
+            == "deploy@prod.example.com:/srv")
+    }
+}
+
+// MARK: - 030 US3: deleting a connection in use (T072)
+
+@MainActor
+@Suite struct DropConnectionTests {
+    func settle() async { for _ in 0..<40 { await Task.yield() } }
+
+    @Test func itsTabsGoToTheHomeFolder() async throws {
+        let tree = try TempTree()
+        let model = PaneModel(side: .left, startFolder: tree.root, watchFolders: false)
+        let source = FakeRemoteSource()
+        source.folders = ["/": ["srv": .folder], "/srv": ["a.txt": .file]]
+        model.remoteSource = source
+        let tabs = PaneTabs(model: model)
+        await model.start().value
+        await tabs.openRemote(source.ref("/srv"), newTab: true)?.value
+        tabs.togglePin(tabs.list.activeID)
+        await tabs.openRemote(source.ref("/"), newTab: true)?.value
+        await settle()
+        #expect(tabs.list.count == 3)
+        #expect(tabs.connectionsInUse == [source.connection])
+        // Another connection: nothing changes.
+        #expect(!tabs.dropConnection(ConnectionID()))
+        #expect(tabs.dropConnection(source.connection))
+        await settle()
+        #expect(tabs.connectionsInUse.isEmpty)
+        #expect(tabs.list.count == 3)
+        #expect(tabs.list.tabs.allSatisfy { $0.remote == nil })
+        #expect(tabs.list.tabs[1].folder.standardizedFileURL == tree.root.standardizedFileURL)
+        #expect(tabs.list.tabs[1].pinned)
+        #expect(!tabs.model.showsRemote)
+        #expect(tabs.model.folder?.standardizedFileURL == tree.root.standardizedFileURL)
+    }
+}

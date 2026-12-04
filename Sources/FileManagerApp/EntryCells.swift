@@ -6,6 +6,8 @@ enum ColumnID: String, CaseIterable {
     case name, ext, size, modified
     /// 029: a found item's folder, relative to the search root; shown only on Found tabs, not sortable.
     case folder
+    /// 030: a server item's rights (`rwxr-xr-x`); shown only on remote tabs, not sortable.
+    case rights
 
     var identifier: NSUserInterfaceItemIdentifier { NSUserInterfaceItemIdentifier(rawValue) }
 
@@ -16,6 +18,7 @@ enum ColumnID: String, CaseIterable {
         case .size: L10n.tr("panel.row.size")
         case .modified: L10n.tr("panel.row.modified")
         case .folder: FindText.folderColumn
+        case .rights: RemoteText.rightsColumn
         }
     }
 
@@ -24,7 +27,7 @@ enum ColumnID: String, CaseIterable {
 
     var sortColumn: SortColumn {
         switch self {
-        case .name, .folder: .name
+        case .name, .folder, .rights: .name
         case .ext: .ext
         case .size: .size
         case .modified: .modified
@@ -57,7 +60,7 @@ enum EntryCells {
     private static func make(_ column: ColumnID) -> EntryCellView {
         let cell = EntryCellView()
         cell.isNameColumn = column == .name
-        cell.isAttributeColumn = column == .size || column == .modified || column == .folder
+        cell.isAttributeColumn = column == .size || column == .modified || column == .folder || column == .rights
         cell.identifier = column.identifier
         let text = NSTextField(labelWithString: "")
         text.translatesAutoresizingMaskIntoConstraints = false
@@ -83,8 +86,9 @@ enum EntryCells {
                 text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
-        case .ext, .size, .modified, .folder:
+        case .ext, .size, .modified, .folder, .rights:
             if column == .folder { text.lineBreakMode = .byTruncatingHead }
+            if column == .rights { text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
             if column == .size || column == .modified {
                 text.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
             }
@@ -126,7 +130,10 @@ enum EntryCells {
         case (.size, .entry(let entry)):
             text.stringValue = SizeText.string(for: entry)
         case (.modified, .entry(let entry)):
-            text.stringValue = DateText.string(entry.modified)
+            // 030: an older server date is known only to the day and shows without a time.
+            text.stringValue = DateText.string(entry.modified, precision: entry.modifiedPrecision)
+        case (.rights, .entry(let entry)):
+            text.stringValue = entry.remoteRights ?? ""
         case (.folder, .entry(let entry)):
             // A found entry's identity is its relative folder plus its name (029).
             text.stringValue = entry.identity == entry.name ? "" : String(entry.identity.dropLast(entry.name.count))

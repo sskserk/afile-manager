@@ -182,6 +182,26 @@
 			<string>%3$@ из %2$@ файла</string>
 		</dict>
 	</dict>
+	<key>count.connection</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ подключение</string>
+			<key>few</key>
+			<string>%2$@ подключения</string>
+			<key>many</key>
+			<string>%2$@ подключений</string>
+			<key>other</key>
+			<string>%2$@ подключения</string>
+		</dict>
+	</dict>
 	<key>count.dir</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -242,6 +262,26 @@
 			<string>%2$@ папки</string>
 		</dict>
 	</dict>
+	<key>count.group</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ группа</string>
+			<key>few</key>
+			<string>%2$@ группы</string>
+			<key>many</key>
+			<string>%2$@ групп</string>
+			<key>other</key>
+			<string>%2$@ группы</string>
+		</dict>
+	</dict>
 	<key>count.item</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -260,6 +300,26 @@
 			<string>%2$@ объектов</string>
 			<key>other</key>
 			<string>%2$@ объекта</string>
+		</dict>
+	</dict>
+	<key>count.sshSession</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ SSH-сеанс</string>
+			<key>few</key>
+			<string>%2$@ SSH-сеанса</string>
+			<key>many</key>
+			<string>%2$@ SSH-сеансов</string>
+			<key>other</key>
+			<string>%2$@ SSH-сеанса</string>
 		</dict>
 	</dict>
 	<key>delete.more</key>
@@ -900,6 +960,86 @@
 			<string>%2$@ строк</string>
 			<key>other</key>
 			<string>%2$@ строки</string>
+		</dict>
+	</dict>
+	<key>sftp.lost.minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Подключение потеряно %2$@ минуту назад. Список показывает, что там было.</string>
+			<key>few</key>
+			<string>Подключение потеряно %2$@ минуты назад. Список показывает, что там было.</string>
+			<key>many</key>
+			<string>Подключение потеряно %2$@ минут назад. Список показывает, что там было.</string>
+			<key>other</key>
+			<string>Подключение потеряно %2$@ минуты назад. Список показывает, что там было.</string>
+		</dict>
+	</dict>
+	<key>sftp.clash.forOthers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Применить к остальному %2$@ конфликту</string>
+			<key>few</key>
+			<string>Применить к остальным %2$@ конфликтам</string>
+			<key>many</key>
+			<string>Применить к остальным %2$@ конфликтам</string>
+			<key>other</key>
+			<string>Применить к остальным %2$@ конфликтам</string>
+		</dict>
+	</dict>
+	<key>sftp.summary.keptOriginals</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Сохранен %2$@ оригинал: он изменился или его копию не удалось проверить.</string>
+			<key>few</key>
+			<string>Сохранено %2$@ оригинала: они изменились или их копии не удалось проверить.</string>
+			<key>many</key>
+			<string>Сохранено %2$@ оригиналов: они изменились или их копии не удалось проверить.</string>
+			<key>other</key>
+			<string>Сохранено %2$@ оригинала: они изменились или их копии не удалось проверить.</string>
+		</dict>
+	</dict>
+	<key>count.menuItem</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ объект</string>
+			<key>few</key>
+			<string>%2$@ объекта</string>
+			<key>many</key>
+			<string>%2$@ объектов</string>
+			<key>other</key>
+			<string>%2$@ объекта</string>
 		</dict>
 	</dict>
 </dict>

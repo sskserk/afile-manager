@@ -196,7 +196,7 @@ import Testing
         #expect(QuickSearchKeys.action(Self.key(36, "\r", "\r", [.control, .shift])) == .previous)
         #expect(QuickSearchKeys.action(Self.key(5, "g", "g", [.command])) == .next)
         #expect(QuickSearchKeys.action(Self.key(5, "G", "G", [.command, .shift])) == .previous)
-        #expect(QuickSearchKeys.action(Self.key(3, "f", "f", [.command])) == .ignore)
+        #expect(QuickSearchKeys.action(Self.key(3, "f", "f", [.command])) == .closeAndPass) // 029 FR-F4: ⌘F opens Find File
         #expect(QuickSearchKeys.action(Self.key(9, "v", "v", [.command])) == .pass)
     }
 

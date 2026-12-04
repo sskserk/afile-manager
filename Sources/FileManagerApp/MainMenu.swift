@@ -137,6 +137,39 @@ import BrowserCore
     func findFileCommand(_ sender: Any?)
 }
 
+/// 030: File › New Connection… (no key; ⇧F4 is the Connections list's and the location menu's), File › Edit
+/// Connection… (⌥⌘E, FR-067), Go › Connections (⇧⌘K) and the Connections tab's function key cells; handled by
+/// the window controller for the active pane.
+@MainActor
+@objc protocol ConnectionCommands {
+    func newConnectionCommand(_ sender: Any?)
+    func editConnectionCommand(_ sender: Any?)
+    func goConnectionsCommand(_ sender: Any?)
+    /// A Connections tab cell: the sender's tag is the `ConnectionsKey`'s index.
+    func connectionsKeyCommand(_ sender: Any?)
+}
+
+/// 031: the server tab commands of the File and Edit menus (contracts/server-menu-ui.md "Keys"), handled by the
+/// active pane; enabled only on a connected server tab. A server right-click menu sends the same selectors with its
+/// targets.
+@MainActor
+@objc protocol ServerItemCommands {
+    func duplicateOnServerCommand(_ sender: Any?)
+    func newFolderCommand(_ sender: Any?)
+    func newFileCommand(_ sender: Any?)
+    func newLinkCommand(_ sender: Any?)
+    func downloadToCommand(_ sender: Any?)
+    func copyAddressCommand(_ sender: Any?)
+    func openInNewTabCommand(_ sender: Any?)
+}
+
+/// 031: Command › Open SSH Terminal Here (⌥⌘T) and the folder menu's Disconnect, handled by the window controller.
+@MainActor
+@objc protocol ServerWindowCommands {
+    func openSSHTerminalCommand(_ sender: Any?)
+    func disconnectCommand(_ sender: Any?)
+}
+
 /// The Tab menu (004 contracts/tabs-ui.md); handled by the window controller for the active pane.
 @MainActor
 @objc protocol TabCommands {
@@ -217,9 +250,21 @@ enum MainMenu {
         menu.addItem(shortcutItem(L10n.tr("menu.edit"), #selector(ItemCommands.editCommand(_:)), .edit))
         menu.addItem(item(L10n.tr("menu.save"), #selector(ViewerCommands.saveFileCommand(_:)), "s"))
         menu.addItem(.separator())
+        menu.addItem(shortcutItem(RemoteText.menuNew, #selector(ConnectionCommands.newConnectionCommand(_:)), nil))
+        // FR-067: the active server tab's connection (or the Connections tab's cursor connection).
+        menu.addItem(shortcutItem(RemoteText.menuEdit, #selector(ConnectionCommands.editConnectionCommand(_:)),
+                                  .editConnection))
+        menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.copyEllipsis"), #selector(ItemCommands.copyCommand(_:)), .copy))
         menu.addItem(shortcutItem(L10n.tr("menu.moveEllipsis"), #selector(ItemCommands.moveCommand(_:)), .move))
         menu.addItem(shortcutItem(L10n.tr("menu.renameEllipsis"), #selector(ItemCommands.renameCommand(_:)), .rename))
+        // 031: server tabs only (dimmed elsewhere, so F7 / ⇧F4 / ⌥F6 / ⇧F5 reach the Connections list and the viewer).
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.duplicate"), #selector(ServerItemCommands.duplicateOnServerCommand(_:)),
+                                  .duplicateOnServer))
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.newFolder"), #selector(ServerItemCommands.newFolderCommand(_:)), .newFolder))
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.newFile"), #selector(ServerItemCommands.newFileCommand(_:)), .newFile))
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.newLink"), #selector(ServerItemCommands.newLinkCommand(_:)), .newLink))
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.downloadChoose"), #selector(ServerItemCommands.downloadToCommand(_:)), nil))
         // 022: Finder's keys here; F8 / ⇧F8 (and ⌦ / ⇧⌦) are handled by the list itself.
         menu.addItem(shortcutItem(DeleteText.moveToTrashMenu, #selector(ItemCommands.moveToTrashCommand(_:)),
                                   .moveToTrashMenu))
@@ -254,6 +299,7 @@ enum MainMenu {
         menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.copyPath"), #selector(ItemCommands.copyPathCommand(_:)), .copyPath))
         menu.addItem(shortcutItem(L10n.tr("menu.copyFilename"), #selector(ItemCommands.copyFilenameCommand(_:)), nil))
+        menu.addItem(shortcutItem(L10n.tr("srv.menu.copyAddress"), #selector(ServerItemCommands.copyAddressCommand(_:)), nil))
         return menu
     }
 
@@ -337,6 +383,9 @@ enum MainMenu {
         cloudMenu.delegate = FavoriteMenus.cloudMenuFiller
         cloud.submenu = cloudMenu
         menu.addItem(cloud)
+        // 030 FR-027: the active pane's Connections tab.
+        menu.addItem(shortcutItem(RemoteText.goConnections, #selector(ConnectionCommands.goConnectionsCommand(_:)),
+                                  .goConnections))
         menu.addItem(.separator())
         menu.addItem(item(L10n.tr("menu.goToLineEllipsis"), #selector(ViewerCommands.goToLineCommand(_:)), "l"))
         return menu
@@ -357,6 +406,10 @@ enum MainMenu {
         menu.addItem(item(L10n.tr("menu.interrupt"), #selector(CommandLineCommands.interruptCommand(_:)), "c", [.control]))
         menu.addItem(item(L10n.tr("menu.clearTerminal"), #selector(CommandLineCommands.clearTerminalCommand(_:)), "k"))
         menu.addItem(item(L10n.tr("menu.restartShell"), #selector(CommandLineCommands.restartShellCommand(_:)), ""))
+        menu.addItem(.separator())
+        // 031: a shell on the server in its own window (research R9).
+        menu.addItem(shortcutItem(L10n.tr("sftp.term.open"), #selector(ServerWindowCommands.openSSHTerminalCommand(_:)),
+                                  .openSSHTerminal))
         return menu
     }
 

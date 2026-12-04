@@ -31,8 +31,16 @@ public struct FolderListing: Sendable {
 
     public init(folder: URL, entries: [Entry]) {
         self.folder = folder
-        self.parent = PathRules.parent(of: folder)
+        self.parent = Self.parent(of: folder)
         self.entries = entries
+    }
+
+    /// The `..` target: the parent folder; 030: on a server its parent path, and at the server's `/` the
+    /// pane's Connections list (Far NetBox: going above the root returns to the sessions).
+    static func parent(of folder: URL) -> URL? {
+        guard let ref = RemoteURL.ref(of: folder) else { return PathRules.parent(of: folder) }
+        guard let up = RemotePath.parent(of: ref.path) else { return RemoteURL.connectionsList }
+        return RemoteURL.make(ref.with(path: up))
     }
 
     /// Filters hidden entries, sorts, and prepends `..` when there is a parent.

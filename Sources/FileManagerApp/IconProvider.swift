@@ -17,6 +17,10 @@ final class IconProvider {
             return cached("folder") { NSWorkspace.shared.icon(for: .folder) }
         case .package:
             return cached("pkg:" + entry.url.path) { NSWorkspace.shared.icon(forFile: entry.url.path) }
+        // 030: a server link's target is unknown (research R5): the link badge on a plain document icon, by
+        // extension only; nothing is read for remote entries.
+        case .linkToFile where !entry.url.isFileURL && entry.ext.isEmpty:
+            return cached("link:remote") { badged(NSWorkspace.shared.icon(for: .data), symbol: "arrow.up.right.square.fill", tint: .controlAccentColor) }
         case .linkToFolder:
             return cached("link:folder") { badged(NSWorkspace.shared.icon(for: .folder), symbol: "arrow.up.right.square.fill", tint: .controlAccentColor) }
         case .file where entry.isOnlineOnly:

@@ -6,6 +6,10 @@ import BrowserCore
 @MainActor
 enum FileManagerMain {
     static func main() {
+        // 030: `ssh`'s askpass helper mode answers and exits before any AppKit object exists.
+        AskPassMode.runIfRequested()
+        // 030: a child (`sftp`) may end before reading all of its script; its closed pipe must not end the app.
+        signal(SIGPIPE, SIG_IGN)
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
@@ -25,6 +29,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var saver: SessionSaver?
     /// 017: the favourites, loaded at launch (seeded once, saved at once on every change).
     private var favorites: FavoritesBook?
+    /// 030: the saved connections and the ones in use; every connection ends at quit.
+    private var connections: ConnectionManager?
     /// 015 extension: the Settings pane to open on (saved with the session).
     private var settingsPane: SettingsPane = .general
     /// 026: Settings › General › Language's Relaunch Now asked to open the app again after quitting.
@@ -48,6 +54,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ShellIntegration.removeStale()
         // 015: keys AppKit's open panel left in our defaults domain (research R9).
         AppKitLeftovers.clean()
+        // 030 (research R3): run folders a crashed run left behind; nothing connects at launch.
+        ConnectionManager.cleanUpStaleRuns()
         let saver = makeSaver()
         self.saver = saver
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -57,7 +65,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             store: FileSessionStore(folder: stateFolder, fileName: FavoritesBook.fileName), home: home)
         self.favorites = favorites
         FavoriteMenus.goMenuFiller.book = favorites
-        let controller = MainWindowController(session: session, saver: saver, favorites: favorites)
+        // 030: the connections file beside the session's; restore-off doesn't affect it.
+        let connections = ConnectionManager(book: ConnectionsBook.load(folder: stateFolder), secrets: KeychainSecretStore())
+        self.connections = connections
+        let controller = MainWindowController(session: session, saver: saver, favorites: favorites,
+                                              connections: connections)
         settingsPane = session?.settingsPane ?? .general
         saver.snapshot = { [weak self, weak controller] in
             guard var state = controller?.sessionSnapshot() else { return nil }
@@ -180,6 +192,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // 029: a running search is cancelled.
         windowController?.cancelFind()
         windowController?.shell.stop()
+        // 030: every connection ends and the run folder (with temporary copies) is removed.
+        connections?.closeAll()
         if relaunchRequested { startRelauncher() }
     }
 

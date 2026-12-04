@@ -38,6 +38,8 @@ final class TabBarView: NSView {
     var fileDragLeft: (() -> Void)?
     /// 028: a folder's working copy, when known (the pane's `GitBranches` cache; never reads the disk).
     var gitLocation: ((URL) -> GitLocation?)?
+    /// 030: a saved connection by id (remote tabs' titles and tooltips).
+    var connectionInfo: ((ConnectionID) -> Connection?)?
 
     private(set) var list: TabList?
     private var paneActive = false
@@ -140,6 +142,9 @@ final class TabBarView: NSView {
                    in: self)
     }
 
+    /// 028: only local folder tabs have a working copy (030: never a server or the Connections list).
+    static func hasGit(_ tab: TabState) -> Bool { !tab.isFound && !tab.isConnections && tab.folder.isFileURL }
+
     @objc private func locationClicked(_ sender: Any?) {
         onLocation?()
     }
@@ -162,7 +167,8 @@ final class TabBarView: NSView {
         }
         for (item, tab) in zip(items, list.tabs) {
             item.configure(tab: tab, active: tab.id == list.activeID, paneActive: paneActive,
-                           closable: list.count > 1, git: tab.isFound ? nil : gitLocation?(tab.folder))
+                           closable: list.count > 1, git: Self.hasGit(tab) ? gitLocation?(tab.folder) : nil,
+                           connection: tab.remote.flatMap { connectionInfo?($0.connection) })
         }
         plusButton.isEnabled = !list.isFull
         needsLayout = true
@@ -250,14 +256,18 @@ final class TabBarView: NSView {
         menu.autoenablesItems = false
         for index in fit.hidden where list.tabs.indices.contains(index) {
             let tab = list.tabs[index]
-            let git = tab.isFound ? nil : gitLocation?(tab.folder)
-            let item = NSMenuItem(title: tab.found?.title ?? TabText.overflowItemTitle(for: tab.folder, git: git),
+            let git = Self.hasGit(tab) ? gitLocation?(tab.folder) : nil
+            let connection = tab.remote.flatMap { connectionInfo?($0.connection) }
+            let remoteTitle = tab.remote != nil || tab.isConnections
+                ? TabText.title(for: tab, connectionName: { _ in connection?.name }) : nil
+            let item = NSMenuItem(title: tab.found?.title ?? remoteTitle ?? TabText.overflowItemTitle(for: tab.folder, git: git),
                                   action: #selector(overflowPicked(_:)), keyEquivalent: "")
             item.target = self
             item.representedObject = tab.id
             item.toolTip = tab.found.map { FindText.tabTooltip($0) } ?? TabText.tooltip(for: tab.folder, git: git)
             // 029: a Found tab shows a magnifying glass.
-            let symbol = tab.isFound ? "magnifyingglass" : (tab.pinned ? "lock.fill" : "folder")
+            let symbol = tab.isFound ? "magnifyingglass" : tab.remote != nil || tab.isConnections ? "server.rack"
+                : (tab.pinned ? "lock.fill" : "folder")
             item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
             item.setAccessibilityLabel(TabText.accessibilityLabel(for: tab, git: git))
             menu.addItem(item)
@@ -498,7 +508,8 @@ final class TabItemView: NSView {
         if changed { needsLayout = true }
     }
 
-    func configure(tab: TabState, active: Bool, paneActive: Bool, closable: Bool, git: GitLocation? = nil) {
+    func configure(tab: TabState, active: Bool, paneActive: Bool, closable: Bool, git: GitLocation? = nil,
+                   connection: Connection? = nil) {
         self.tab = tab
         self.git = git
         badge.text = git?.head.name ?? ""
@@ -506,18 +517,23 @@ final class TabItemView: NSView {
         self.isActive = active
         self.paneActive = paneActive
         self.closable = closable
-        label.stringValue = TabText.title(for: tab)
+        // 030: "‹folder› · ‹connection›" for a server folder, "Connections" for the list.
+        let isRemote = tab.remote != nil || tab.isConnections
+        label.stringValue = isRemote ? TabText.title(for: tab, connectionName: { _ in connection?.name }) : TabText.title(for: tab)
         label.textColor = active ? .labelColor : .secondaryLabelColor
         // 018: semibold in the focused pane, medium in the other; inactive tabs regular.
         label.font = .systemFont(ofSize: 12, weight: active ? (paneActive ? .semibold : .medium) : .regular)
-        toolTip = tab.found.map { FindText.tabTooltip($0) } ?? TabText.tooltip(for: tab.folder, git: git)
+        toolTip = tab.found.map { FindText.tabTooltip($0) }
+            ?? tab.remote.map { TabText.remoteTooltip(for: $0, connection: connection) }
+            ?? (tab.isConnections ? RemoteText.connectionsTabLabel : TabText.tooltip(for: tab.folder, git: git))
         let tint: NSColor = active ? (paneActive ? .controlAccentColor : .secondaryLabelColor) : .tertiaryLabelColor
         // 029: a Found tab shows a magnifying glass and is never pinned.
-        let symbol = tab.isFound ? "magnifyingglass" : (tab.pinned ? "lock.fill" : "folder.fill")
+        let symbol = tab.isFound ? "magnifyingglass" : isRemote ? "server.rack" : (tab.pinned ? "lock.fill" : "folder.fill")
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: tab.pinned ? 9 : 10, weight: .regular)
                 .applying(.init(paletteColors: [tint])))
-        setAccessibilityLabel(TabText.accessibilityLabel(for: tab, git: git))
+        setAccessibilityLabel(isRemote ? TabText.accessibilityLabel(for: tab, connectionName: { _ in connection?.name })
+            : TabText.accessibilityLabel(for: tab, git: git))
         setAccessibilityValue(NSNumber(value: active))
         updateClose()
         needsLayout = true

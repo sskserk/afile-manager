@@ -205,3 +205,53 @@ import Testing
         #expect(Shortcut.rightLocation == Shortcut(.f2, option: true))
     }
 }
+
+// MARK: - 030 SFTP section (T037)
+
+@Suite struct LocationMenuSFTPTests {
+    let home = URL(filePath: "/Users/test", directoryHint: .isDirectory)
+
+    func build(_ list: ConnectionList?, current: ConnectionID? = nil) -> [LocationGroup] {
+        LocationMenu.build(current: nil, home: home,
+                           volumes: [LocationVolume(name: "Macintosh HD", url: URL(filePath: "/"), isStartup: true)],
+                           cloud: [CloudDrive(provider: .iCloudDrive,
+                                              root: URL(filePath: "/Users/test/Library/Mobile Documents/com~apple~CloudDocs"),
+                                              account: nil)],
+                           favorites: [Favorite(path: "/Users/test/Projects")], connections: list,
+                           currentConnection: current, isFolder: { _ in false })
+    }
+
+    @Test func sectionComesAfterCloudWithRecentsAllAndNew() throws {
+        var list = ConnectionList()
+        let base = Date(timeIntervalSince1970: 1_700_000_000)
+        for (index, name) in ["a", "b", "c", "d", "e", "f"].enumerated() {
+            list.save(Connection(name: name, host: "\(name).example.com", user: "deploy",
+                                 lastUsed: base.addingTimeInterval(Double(index))))
+        }
+        list.save(Connection(name: "never", host: "n"))
+        let current = list.connections[4].id
+        let groups = build(list, current: current)
+        #expect(groups.map(\.section) == [.places, .volumes, .cloud, .sftp, .favorites])
+        let sftp = try #require(groups.first { $0.section == .sftp })
+        #expect(sftp.items.map(\.title) == ["f", "e", "d", "c", "b", "All Connections…", "New Connection…"])
+        #expect(sftp.items.filter(\.isCurrent).map(\.title) == ["e"])
+        #expect(sftp.items[0].kind == .connection(list.connections[5].id))
+        #expect(sftp.items[0].kind.symbolName == "server.rack")
+        #expect(sftp.items[0].tooltip == "deploy@f.example.com")
+        #expect(sftp.items[5].kind == .allConnections && sftp.items[6].kind == .newConnection)
+        #expect(LocationSection.sftp.title == "SFTP")
+        // Digits continue over the SFTP rows (020's first nine), never on favourites.
+        let digits = groups.flatMap(\.items).compactMap(\.hotkey)
+        #expect(digits == ["1", "2", "3", "4", "5", "6", "7", "8", "9"])
+        #expect(groups.last?.items.allSatisfy { $0.hotkey == nil } == true)
+        // Nothing local is checked for a remote pane.
+        #expect(groups.flatMap(\.items).filter(\.isCurrent).count == 1)
+    }
+
+    @Test func withoutSavedConnectionsOnlyAllAndNew() throws {
+        let groups = build(ConnectionList())
+        let sftp = try #require(groups.first { $0.section == .sftp })
+        #expect(sftp.items.map(\.kind) == [.allConnections, .newConnection])
+        #expect(build(nil).allSatisfy { $0.section != .sftp })
+    }
+}

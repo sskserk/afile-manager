@@ -7,13 +7,15 @@ import Foundation
 
 /// A section of the location menu, in menu order (data-model.md `LocationSection`).
 public enum LocationSection: Sendable, Equatable, CaseIterable {
-    case places, volumes, cloud, favorites
+    /// 030: SFTP comes after Cloud Storage.
+    case places, volumes, cloud, sftp, favorites
 
     public var title: String {
         switch self {
         case .places: LocationText.places
         case .volumes: LocationText.volumes
         case .cloud: CloudText.section
+        case .sftp: RemoteText.menuSection
         case .favorites: FavoriteText.submenu
         }
     }
@@ -26,10 +28,22 @@ public enum LocationKind: Sendable, Equatable {
     case volume(ejectable: Bool, network: Bool)
     case cloud(CloudProvider)
     case favorite(available: Bool)
+    /// 030: a saved connection (recent), All Connections…, New Connection….
+    case connection(ConnectionID)
+    case allConnections
+    case newConnection
 
     public var isFavorite: Bool {
         if case .favorite = self { return true }
         return false
+    }
+
+    /// 030: a row of the SFTP section (not a folder).
+    public var isSFTP: Bool {
+        switch self {
+        case .connection, .allConnections, .newConnection: true
+        default: false
+        }
     }
 
     /// The SF Symbol the menu row and the tab strip's button show.
@@ -45,6 +59,9 @@ public enum LocationKind: Sendable, Equatable {
             network ? "network" : (ejectable ? "externaldrive" : "externaldrive.fill")
         case .cloud(let provider): provider == .iCloudDrive ? "icloud" : "cloud"
         case .favorite(let available): available ? "star" : "star.slash"
+        case .connection: "server.rack"
+        case .allConnections: "list.bullet"
+        case .newConnection: "plus"
         }
     }
 }
@@ -80,21 +97,25 @@ public struct LocationItem: Sendable, Equatable {
     public internal(set) var isCurrent: Bool
     /// "1"…"9" on the first nine non-favourite rows (Far's numbered drives).
     public internal(set) var hotkey: String?
+    /// 030: the tooltip when it isn't the path (a connection's address).
+    public internal(set) var detail: String?
 
     public init(title: String, path: String, kind: LocationKind, section: LocationSection,
-                isCurrent: Bool = false, hotkey: String? = nil) {
+                isCurrent: Bool = false, hotkey: String? = nil, detail: String? = nil) {
         self.title = title
         self.path = path
         self.kind = kind
         self.section = section
         self.isCurrent = isCurrent
         self.hotkey = hotkey
+        self.detail = detail
     }
 
     public var url: URL { URL(filePath: path, directoryHint: .isDirectory) }
 
     /// The row's tooltip: its real path, and what kind of volume it is when that matters.
     public var tooltip: String {
+        if let detail { return detail }
         if case .volume(_, true) = kind { return LocationText.networkTooltip(path) }
         return path
     }
@@ -113,7 +134,8 @@ public enum LocationMenu {
     /// The menu's groups for a pane showing `current` (data-model.md "Rules"). `isFolder` says whether a
     /// standard place exists; `favoriteAvailable` whether a favourite's folder is there now.
     public static func build(current: URL?, home: URL, volumes: [LocationVolume], cloud: [CloudDrive],
-                             favorites: [Favorite],
+                             favorites: [Favorite], connections: ConnectionList? = nil,
+                             currentConnection: ConnectionID? = nil,
                              isFolder: (URL) -> Bool = PathRules.isExistingFolder,
                              favoriteAvailable: (String) -> Bool = { _ in true }) -> [LocationGroup] {
         var seen = Set<String>()
@@ -152,6 +174,20 @@ public enum LocationMenu {
             add(title, drive.root, .cloud(drive.provider), .cloud)
         }
 
+        // 030 SFTP: up to five recent connections (by last used), All Connections…, New Connection…. Shown
+        // only when the app passes its connections.
+        if let connections {
+            for connection in connections.recent() {
+                rows.append(LocationItem(title: connection.name, path: "\(RemoteURL.scheme)://\(connection.id)",
+                                         kind: .connection(connection.id), section: .sftp,
+                                         isCurrent: connection.id == currentConnection, detail: connection.address()))
+            }
+            rows.append(LocationItem(title: RemoteText.menuAll, path: "\(RemoteURL.scheme)-connections://all",
+                                     kind: .allConnections, section: .sftp))
+            rows.append(LocationItem(title: RemoteText.menuNew, path: "\(RemoteURL.scheme)-connections://new",
+                                     kind: .newConnection, section: .sftp))
+        }
+
         // Favorites: the user's list, never checked, no digits.
         for favorite in favorites {
             add(favorite.name, favorite.url, .favorite(available: favoriteAvailable(favorite.path)), .favorites)
@@ -174,7 +210,7 @@ public enum LocationMenu {
     /// The index of the closest non-favourite row whose folder is `path` or holds it; nil if none.
     static func containing(_ path: String, in rows: [LocationItem]) -> Int? {
         var best: (index: Int, length: Int)?
-        for (index, row) in rows.enumerated() where !row.kind.isFavorite && contains(row.path, path) {
+        for (index, row) in rows.enumerated() where !row.kind.isFavorite && !row.kind.isSFTP && contains(row.path, path) {
             if best == nil || row.path.count > best!.length { best = (index, row.path.count) }
         }
         return best?.index
@@ -228,7 +264,7 @@ public enum LocationMenu {
         case .applications: LocationText.applications
         case .cloud: folder.flatMap { CloudDrives.locate($0, home: home)?.name } ?? CloudText.section
         case .volume: folder.flatMap { volumeRoot(key($0)) } ?? startupName
-        case .startupDisk, .favorite: startupName
+        case .startupDisk, .favorite, .connection, .allConnections, .newConnection: startupName
         }
     }
 

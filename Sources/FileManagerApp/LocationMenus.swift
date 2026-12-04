@@ -25,9 +25,13 @@ enum LocationMenus {
     }
 
     /// The groups for a pane showing `current`.
-    static func groups(current: URL?, favorites: [Favorite]) -> [LocationGroup] {
+    /// 030: `connections` adds the SFTP section (recent connections, All, New); `currentConnection` checks
+    /// the pane's own.
+    static func groups(current: URL?, favorites: [Favorite], connections: ConnectionList? = nil,
+                       currentConnection: ConnectionID? = nil) -> [LocationGroup] {
         LocationMenu.build(current: current, home: CloudDrives.userHome, volumes: mountedVolumes(),
-                           cloud: CloudDrives.discover(), favorites: favorites,
+                           cloud: CloudDrives.discover(), favorites: favorites, connections: connections,
+                           currentConnection: currentConnection,
                            favoriteAvailable: { FavoriteStatus.of(path: $0).isAvailable })
     }
 
@@ -56,7 +60,11 @@ enum LocationMenus {
                         .font: NSFont.menuFont(ofSize: 0),
                     ])
                 }
-                if hotkeys, let digit = row.hotkey {
+                // 030: New Connection… shows ⇧F4, which works while the menu is open (Clarifications).
+                if row.kind == .newConnection {
+                    KeyEquivalents.apply(.newConnection, to: item)
+                }
+                if hotkeys, let digit = row.hotkey, row.kind != .newConnection {
                     item.keyEquivalent = digit
                     item.keyEquivalentModifierMask = []
                 }

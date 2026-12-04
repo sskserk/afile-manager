@@ -260,3 +260,134 @@ import Testing
         model.stop()
     }
 }
+
+// MARK: - 030 remote tabs (T035)
+
+@Suite struct RemoteFunctionKeyTests {
+    func context(connected: Bool, onFile: Bool = true) -> FunctionKeyContext {
+        FunctionKeyContext(hasFolder: false, cursorOnItem: true, cursorOnFile: onFile, hasCommandItems: true,
+                           canStartTransfer: true, isRemote: true, remoteConnected: connected)
+    }
+
+    @Test func connectedServerTab() {
+        let live = context(connected: true)
+        #expect(FunctionKeyBar.isEnabled(.view, in: live))
+        #expect(!FunctionKeyBar.isEnabled(.view, in: context(connected: true, onFile: false)))
+        #expect(!FunctionKeyBar.isEnabled(.openTerminal, in: live))
+        // US2: F5 / F6 work on a server; 031 builds F4, F7, ⇧F4, ⇧F6, F8 and ⇧F8 there.
+        #expect(FunctionKeyBar.isEnabled(.copy, in: live))
+        #expect(FunctionKeyBar.isEnabled(.move, in: live))
+        var busy = live
+        busy.canStartTransfer = false
+        #expect(!FunctionKeyBar.isEnabled(.copy, in: busy))
+        for action in [FunctionKeyAction.edit, .delete, .deletePermanently, .rename, .newFolder, .newFile] {
+            #expect(FunctionKeyBar.isEnabled(action, in: live), "\(action)")
+        }
+        for action in [FunctionKeyAction.delete, .deletePermanently, .rename, .newFolder, .newFile] {
+            #expect(!FunctionKeyBar.isEnabled(action, in: busy), "\(action)")
+        }
+        #expect(!FunctionKeyBar.isEnabled(.edit, in: context(connected: true, onFile: false)))
+        #expect(FunctionKeyAction.remoteWritesBuilt)
+    }
+
+    /// 031: ⇧F5 Duplicate appears on a server tab only with a shell; F5 needs one between two tabs of one server
+    /// and then reads Copy; F7 / ⇧F4 are real cells there and placeholders on local tabs.
+    @Test func serverShellKeys() {
+        var live = context(connected: true)
+        #expect(FunctionKeyBar.cells(shift: true, context: live).first { $0.number == 5 }?.action == nil)
+        #expect(!FunctionKeyBar.isEnabled(.duplicateOnServer, in: live))
+        live.remoteShell = true
+        let shift = FunctionKeyBar.cells(shift: true, context: live)
+        #expect(shift.first { $0.number == 5 }?.action == .duplicateOnServer)
+        #expect(shift.first { $0.number == 5 }?.enabled == true)
+        #expect(shift.first { $0.number == 5 }?.label == L10n.tr("keys.duplicate"))
+        #expect(shift.first { $0.number == 4 }.map { $0.enabled && !$0.isPlaceholder } == true)
+        #expect(FunctionKeyBar.cells(shift: false, context: live).first { $0.number == 7 }.map { $0.enabled && !$0.isPlaceholder } == true)
+        var same = context(connected: true)
+        same.otherSameServer = true
+        #expect(!FunctionKeyBar.isEnabled(.copy, in: same))
+        same.remoteShell = true
+        #expect(FunctionKeyBar.isEnabled(.copy, in: same))
+        #expect(FunctionKeyBar.cells(shift: false, context: same).first { $0.number == 5 }?.label == L10n.tr("keys.copy"))
+        #expect(FunctionKeyBar.isEnabled(.move, in: same))
+        let local = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
+                                       canStartTransfer: true)
+        let f7 = FunctionKeyBar.cells(shift: false, context: local).first { $0.number == 7 }
+        #expect(f7?.isPlaceholder == true && f7?.enabled == false)
+        #expect(FunctionKeyBar.cells(shift: true, context: local).first { $0.number == 5 }?.action == nil)
+    }
+
+    /// FR-074: F5 reads Download on a server tab, Upload on a local tab facing a connected server tab.
+    @Test func transferLabels() {
+        let server = FunctionKeyBar.cells(shift: false, context: context(connected: true))
+        #expect(server.first { $0.number == 5 }?.label == L10n.tr("keys.download"))
+        var local = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
+                                       canStartTransfer: true)
+        #expect(FunctionKeyBar.cells(shift: false, context: local).first { $0.number == 5 }?.label == L10n.tr("keys.copy"))
+        local.otherRemoteConnected = true
+        let upload = FunctionKeyBar.cells(shift: false, context: local).first { $0.number == 5 }
+        #expect(upload?.label == L10n.tr("keys.upload"))
+        #expect(upload?.accessibilityLabel.contains(L10n.tr("keys.upload")) == true)
+        #expect(FunctionKeyBar.cells(shift: false, context: local).first { $0.number == 6 }?.label == L10n.tr("keys.move"))
+    }
+
+    @Test func notConnectedOrStaleTurnsEverythingOff() {
+        let off = context(connected: false)
+        for action in [FunctionKeyAction.view, .edit, .copy, .move, .delete, .deletePermanently, .rename, .openTerminal] {
+            #expect(!FunctionKeyBar.isEnabled(action, in: off), "\(action)")
+        }
+        #expect(!FunctionKeyContext(hasFolder: false, cursorOnItem: true, hasCommandItems: true, canStartTransfer: true,
+                                    isRemote: false, remoteConnected: true).remoteConnected)
+        // Local folders are unchanged.
+        let local = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
+                                       canStartTransfer: true)
+        #expect(FunctionKeyBar.isEnabled(.openTerminal, in: local))
+        #expect(FunctionKeyBar.isEnabled(.copy, in: local))
+    }
+}
+
+// MARK: - 030 US3: the Connections tab's row (T066)
+
+@Suite struct ConnectionFunctionKeyTests {
+    @Test func plainRowHasNetBoxSlots() {
+        let all = Set(ConnectionsKey.allCases)
+        let cells = FunctionKeyBar.connectionCells(shift: false, available: all, canAct: true)
+        #expect(cells.map(\.number) == Array(3...9))
+        #expect(cells.map(\.action) == [nil, .connectionEdit, .connectionDuplicate, .connectionRename,
+                                        .connectionNewGroup, .connectionDelete, nil])
+        #expect(cells.map(\.label) == ["", "Edit", "Duplicate", "Rename", "New group", "Delete", ""])
+        #expect(cells.map(\.enabled) == [false, true, true, true, true, true, false])
+        #expect(cells.allSatisfy { !$0.shift })
+    }
+
+    @Test func shiftRowHasNewRenameDelete() {
+        let cells = FunctionKeyBar.connectionCells(shift: true, available: Set(ConnectionsKey.allCases), canAct: true)
+        #expect(cells.map(\.action) == [nil, .connectionNew, nil, .connectionRename, nil, .connectionDelete, nil])
+        #expect(cells[1].label == "New")
+        #expect(cells[1].keyText == "⇧F4")
+        #expect(cells[1].accessibilityLabel == "Shift-F4, New")
+    }
+
+    @Test func cellsFollowTheCursorRowAndSheets() {
+        // `..` inside a group: only New and New group.
+        let cells = FunctionKeyBar.connectionCells(shift: false, available: [.new, .newGroup, .reload, .close], canAct: true)
+        #expect(cells.filter(\.enabled).map(\.action) == [.connectionNewGroup])
+        let none = FunctionKeyBar.connectionCells(shift: false, available: Set(ConnectionsKey.allCases), canAct: false)
+        #expect(none.allSatisfy { !$0.enabled })
+    }
+
+    @Test func connectionActionsAreOffInFilePanes() {
+        let context = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
+                                         canStartTransfer: true)
+        let remote = FunctionKeyContext(hasFolder: false, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
+                                        canStartTransfer: true, isRemote: true, remoteConnected: true)
+        for action in FunctionKeyAction.allCases where action.connectionsKey != nil {
+            #expect(action.isBuilt)
+            #expect(!FunctionKeyBar.isEnabled(action, in: context))
+            #expect(!FunctionKeyBar.isEnabled(action, in: remote))
+        }
+        #expect(FunctionKeyAction.connectionEdit.connectionsKey == .edit)
+        #expect(FunctionKeyAction.connectionNew.connectionsKey == .new)
+        #expect(FunctionKeyAction.copy.connectionsKey == nil)
+    }
+}

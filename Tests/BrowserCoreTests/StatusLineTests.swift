@@ -218,3 +218,31 @@ extension StatusLineTests {
         #expect(plain.details.first?.text != "backend/deploy/")
     }
 }
+
+// MARK: - 030 connection item (T036)
+
+@Suite struct ConnectionStatusTests {
+    @Test func everyState() {
+        #expect(StatusLine.connection(.connected(home: "/", capabilities: ServerCapabilities()), isRemote: true, isStale: false)
+            == ConnectionStatus(text: "Connected", isAction: false))
+        #expect(StatusLine.connection(.connecting(.signingIn), isRemote: true, isStale: false)
+            == ConnectionStatus(text: "Connecting…", isAction: false))
+        #expect(StatusLine.connection(.notConnected, isRemote: true, isStale: false)
+            == ConnectionStatus(text: "Not connected · Connect", isAction: true))
+        #expect(StatusLine.connection(nil, isRemote: true, isStale: false)?.text == "Not connected · Connect")
+        #expect(StatusLine.connection(.failed(.timeout), isRemote: true, isStale: false)?.isAction == true)
+        #expect(StatusLine.connection(.disconnected(.connectionLost), isRemote: true, isStale: false)
+            == ConnectionStatus(text: "Disconnected · Reconnect", isAction: true))
+        #expect(StatusLine.connection(.connected(home: "/", capabilities: ServerCapabilities()), isRemote: true, isStale: true)?
+            .text == "Disconnected · Reconnect")
+        #expect(StatusLine.connection(.connected(home: "/", capabilities: ServerCapabilities()), isRemote: false,
+                                      isStale: false) == nil)
+    }
+
+    @Test func remoteEntriesShowTheirRights() {
+        var item = Entry(url: RemoteURL.make(RemoteRef(connection: ConnectionID(), path: "/a")), name: "a", kind: .file,
+                         size: 10, modified: nil, isHidden: false, permissions: 0o644)
+        item.remoteRights = "rw-r--r--"
+        #expect(StatusLine.item(for: item).details.map(\.text).contains("rw-r--r--"))
+    }
+}

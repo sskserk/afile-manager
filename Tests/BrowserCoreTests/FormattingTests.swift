@@ -52,4 +52,13 @@ import Testing
         #expect(AccessibilityText.row(.entry(entry("gone", .brokenLink)), timeZone: utc) == "gone, broken link")
         #expect(AccessibilityText.row(.parent(URL(filePath: "/Users/me/Documents/"))) == "Back to Documents")
     }
+
+    /// 030 T025: a server date known only to the day shows without a time.
+    @Test func dayPrecisionDates() {
+        let utc = TimeZone(identifier: "UTC")!
+        let date = Date(timeIntervalSince1970: 1_709_251_200) // 2024-03-01 00:00 UTC
+        #expect(DateText.string(date, precision: .day, timeZone: utc) == "2024-03-01")
+        #expect(DateText.string(date, precision: .minute, timeZone: utc) == "2024-03-01 00:00")
+        #expect(DateText.string(date, precision: .exact, timeZone: utc) == "2024-03-01 00:00")
+    }
 }

@@ -19,23 +19,31 @@ public struct TabState: Sendable, Equatable {
     /// 029: a Found tab's results (nil for every normal tab). `folder` then holds the search root, the
     /// cursor is kept by `Entry.identity`, and the tab is never pinned, moved or saved (FR-029).
     public var found: FoundList?
+    /// 030: the pane's Connections list (one per pane, never pinned). `folder` then holds home, unused.
+    public var isConnections: Bool
 
     public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
-                pinned: Bool = false, found: FoundList? = nil) {
+                pinned: Bool = false, found: FoundList? = nil, isConnections: Bool = false) {
         self.id = id
         self.folder = folder
         self.sort = sort
         self.cursorName = cursorName
-        self.pinned = found == nil ? pinned : false
+        self.pinned = found == nil && !isConnections ? pinned : false
         self.found = found
+        self.isConnections = isConnections
     }
 
     public var isFound: Bool { found != nil }
 
+    /// 030: a server folder tab: `folder` is the internal `RemoteURL`.
+    public var remote: RemoteRef? { isConnections ? nil : RemoteURL.ref(of: folder) }
+
     /// The same place as a new, unpinned tab (New tab, FR-014). A Found tab gives a normal tab of its
-    /// search root.
-    public func copy() -> TabState {
-        TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
+    /// search root; 030: a remote tab a remote tab of the same place (not connected until shown); the
+    /// Connections list (one per pane) a tab of home.
+    public func copy(home: URL? = nil) -> TabState {
+        if isConnections { return TabState(folder: home ?? folder, sort: sort) }
+        return TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
     }
 }
 
@@ -53,6 +61,8 @@ public enum TabRefusal: Sendable, Equatable {
     case notFound
     /// 029: a Found tab can't be pinned or moved to the other pane.
     case foundTab
+    /// 030: the other pane already has its Connections tab.
+    case connectionsTab
 }
 
 public enum CloseResult: Sendable, Equatable {
@@ -141,6 +151,27 @@ public struct TabList: Sendable, Equatable {
         return insertAfterActive(TabState(folder: list.roots.searchRoot, sort: sort, found: list))
     }
 
+    /// 030: the pane's Connections tab becomes active: the existing one, else a new one right after the
+    /// active tab. `false` at the limit.
+    @discardableResult
+    public mutating func showConnections(home: URL, sort: SortOrder) -> Bool {
+        if let index = tabs.firstIndex(where: \.isConnections) {
+            activeID = tabs[index].id
+            return true
+        }
+        return insertAfterActive(TabState(folder: home, sort: sort, isConnections: true))
+    }
+
+    /// 030: `..` at a server's `/` turns tab `id` into the pane's Connections list (Far NetBox). Another
+    /// Connections tab of the pane is removed (one per pane; it holds nothing).
+    public mutating func makeConnections(_ id: TabID, home: URL) {
+        guard index(of: id) != nil else { return }
+        tabs.removeAll { $0.isConnections && $0.id != id }
+        update(id) { tab in
+            tab = TabState(id: tab.id, folder: home, sort: tab.sort, isConnections: true)
+        }
+    }
+
     /// Makes `id` the active tab.
     @discardableResult
     public mutating func select(_ id: TabID) -> Bool {
@@ -190,7 +221,7 @@ public struct TabList: Sendable, Equatable {
     }
 
     public mutating func setPinned(_ id: TabID, _ pinned: Bool) {
-        update(id) { $0.pinned = pinned && !$0.isFound }
+        update(id) { $0.pinned = pinned && !$0.isFound && !$0.isConnections }
     }
 
     /// Moves `id` within this pane so it ends at `toIndex` (clamped). A pinned tab stays; the
@@ -213,6 +244,7 @@ public struct TabList: Sendable, Equatable {
         guard let from = source.index(of: id) else { return .refused(.notFound) }
         if source.tabs[from].pinned { return .refused(.pinned) }
         if source.tabs[from].isFound { return .refused(.foundTab) }
+        if source.tabs[from].isConnections, target.tabs.contains(where: \.isConnections) { return .refused(.connectionsTab) }
         if source.tabs.count <= 1 { return .refused(.onlyTab) }
         if target.isFull { return .refused(.full) }
         let wasActive = source.activeID == id

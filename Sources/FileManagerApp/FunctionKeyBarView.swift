@@ -133,7 +133,12 @@ final class FunctionKeyCellButton: NSButton {
         self.keyColumn = keyColumn
         action = cell.action.flatMap(Self.selector(for:))
         // Search asks the text view's find bar, which reads the sender's tag.
-        tag = cell.action == .search ? NSTextFinder.Action.showFindInterface.rawValue : 0
+        // 030: a Connections tab cell names its key.
+        if let key = cell.action?.connectionsKey {
+            tag = ConnectionsKey.allCases.firstIndex(of: key) ?? 0
+        } else {
+            tag = cell.action == .search ? NSTextFinder.Action.showFindInterface.rawValue : 0
+        }
         isEnabled = cell.enabled
         setAccessibilityLabel(cell.accessibilityLabel)
         toolTip = cell.isPlaceholder || cell.action == nil ? nil : "\(cell.keyText) \(cell.label)"
@@ -158,7 +163,12 @@ final class FunctionKeyCellButton: NSButton {
         case .search: #selector(NSResponder.performTextFinderAction(_:))
         case .save: #selector(ViewerCommands.saveFileCommand(_:))
         case .switchToEditor, .switchToViewer: #selector(ViewerCommands.switchViewEditCommand(_:))
-        case .newFolder, .newFile: nil
+        // 031: server tabs (the pane dims them elsewhere).
+        case .newFolder: #selector(ServerItemCommands.newFolderCommand(_:))
+        case .newFile: #selector(ServerItemCommands.newFileCommand(_:))
+        case .duplicateOnServer: #selector(ServerItemCommands.duplicateOnServerCommand(_:))
+        case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
+             .connectionNew: #selector(ConnectionCommands.connectionsKeyCommand(_:))
         }
     }
 

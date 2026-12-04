@@ -29,6 +29,7 @@ public final class PaneTabs {
         list = TabList(first: TabState(folder: model.folder ?? model.homeFolder, sort: model.sort))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
         model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
+        model.onLeaveServer = { [weak self] in self?.leaveServer() }
     }
 
     /// Tabs restored from the session (015). Nothing is read until `showRestored()`.
@@ -38,6 +39,7 @@ public final class PaneTabs {
                        first: TabState(folder: model.homeFolder, sort: model.sort))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
         model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
+        model.onLeaveServer = { [weak self] in self?.leaveServer() }
     }
 
     /// Shows the active tab as 004 shows a tab again: its sort, its folder (falling back when gone,
@@ -52,8 +54,9 @@ public final class PaneTabs {
     public func currentTabs() -> (tabs: [TabState], activeIndex: Int) {
         var tabs = list.tabs
         let index = list.activeIndex
-        if !restoring, tabs.indices.contains(index), !tabs[index].isFound {
-            if let folder = model.folder { tabs[index].folder = folder }
+        // 030: remote and Connections tabs are kept (their saving is the session's business).
+        if !restoring, tabs.indices.contains(index), !tabs[index].isFound, !tabs[index].isConnections {
+            if let folder = model.location { tabs[index].folder = folder }
             tabs[index].sort = model.sort
             tabs[index].cursorName = model.cursorName
         }
@@ -73,12 +76,13 @@ public final class PaneTabs {
     @discardableResult
     public func newTab() -> Bool {
         saveActive()
-        let fromFound = list.active.isFound
-        guard list.insertAfterActive(list.active.copy()) else {
+        let fromFound = list.active.isFound || list.active.isConnections
+        guard list.insertAfterActive(list.active.copy(home: model.homeFolder)) else {
             model.showNotice(TabText.limitReached)
             return false
         }
-        // 029: a copy of a Found tab is a normal tab of its search root, so it is read.
+        // 029: a copy of a Found tab is a normal tab of its search root, so it is read (030: a copy of the
+        // Connections tab is a tab of home).
         if fromFound { showActive() } else { changed() }
         return true
     }
@@ -168,9 +172,70 @@ public final class PaneTabs {
         return true
     }
 
+    // MARK: 030 Connections and servers
+
+    /// The pane's Connections tab: the existing one, else a new one after the active tab (All Connections…).
+    @discardableResult
+    public func showConnections() -> Bool {
+        saveActive()
+        guard list.showConnections(home: model.homeFolder, sort: model.sort) else {
+            model.showNotice(TabText.limitReached)
+            return false
+        }
+        showActive()
+        return true
+    }
+
+    /// `..` at a server's `/`: this tab becomes the Connections list (Far NetBox); the connection is released
+    /// by the app when no tab uses it any more.
+    public func leaveServer() {
+        guard list.active.remote != nil else { return }
+        list.makeConnections(list.activeID, home: model.homeFolder)
+        showActive()
+    }
+
+    /// Shows `ref` in the active tab as a user navigation (a pinned tab forks a new tab, 004), or in a new
+    /// tab after it. At the limit the pane says so.
+    @discardableResult
+    public func openRemote(_ ref: RemoteRef, newTab: Bool) -> Task<Void, Never>? {
+        if newTab {
+            saveActive()
+            guard list.insertAfterActive(TabState(folder: RemoteURL.make(ref), sort: model.sort)) else {
+                model.showNotice(TabText.limitReached)
+                return nil
+            }
+            restoring = true
+            changed()
+            return model.restore(folder: RemoteURL.make(ref), sort: model.sort, cursorName: nil)
+        }
+        return model.open(folder: RemoteURL.make(ref))
+    }
+
+    /// 030 US3-8: a deleted connection's tabs ("Disconnect and Delete") show the home folder instead, in place;
+    /// the shown one is read at once. Returns whether a tab changed.
+    @discardableResult
+    public func dropConnection(_ id: ConnectionID) -> Bool {
+        let affected = list.tabs.filter { $0.remote?.connection == id }
+        guard !affected.isEmpty else { return false }
+        let activeAffected = list.active.remote?.connection == id
+        if !activeAffected { saveActive() }
+        for tab in affected {
+            list.update(tab.id) { $0 = TabState(id: $0.id, folder: model.homeFolder, sort: $0.sort, pinned: $0.pinned) }
+        }
+        if activeAffected { showActive() } else { changed() }
+        return true
+    }
+
+    /// The connections the tabs of this pane show (the app keeps those connections open).
+    public var connectionsInUse: Set<ConnectionID> {
+        var used = Set(list.tabs.compactMap(\.remote?.connection))
+        if let ref = model.remote { used.insert(ref.connection) }
+        return used
+    }
+
     /// Pin tab / Unpin tab (FR-020).
     public func togglePin(_ id: TabID) {
-        guard let tab = list.tab(id), !tab.isFound else { return }
+        guard let tab = list.tab(id), !tab.isFound, !tab.isConnections else { return }
         list.setPinned(id, !tab.pinned)
         changed()
     }
@@ -237,8 +302,10 @@ public final class PaneTabs {
             }
             return
         }
+        // 030: the Connections list keeps nothing of the model.
+        if list.active.isConnections { return }
         list.update(list.activeID) { tab in
-            if let folder = model.folder { tab.folder = folder }
+            if let folder = model.location { tab.folder = folder }
             tab.sort = model.sort
             tab.cursorName = model.cursorName
         }
@@ -246,6 +313,12 @@ public final class PaneTabs {
 
     private func showActive() {
         let tab = list.active
+        if tab.isConnections {
+            restoring = false
+            model.showConnectionsList()
+            changed()
+            return
+        }
         if let found = tab.found {
             restoring = false
             model.show(found: found, sort: tab.sort, cursorKey: tab.cursorName)
@@ -264,6 +337,12 @@ public final class PaneTabs {
         let tab = list.active
         // 029: a Found tab is never navigated in place (its navigations open new tabs).
         guard !tab.isFound else { return }
+        // 030: a navigation from the Connections list (a connect, a typed path) makes it a normal tab.
+        if tab.isConnections {
+            list.update(tab.id) { $0 = TabState(id: $0.id, folder: landing.folder, sort: $0.sort, cursorName: nil) }
+            changed()
+            return
+        }
         let moved = landing.folder.standardizedFileURL != tab.folder.standardizedFileURL
         if landing.cause == .user, tab.pinned, moved {
             if list.isFull {

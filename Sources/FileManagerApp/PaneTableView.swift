@@ -23,6 +23,8 @@ final class PaneTableView: NSTableView {
     var onCycleTab: ((_ forward: Bool) -> Void)?
     /// 024: ⌘L: type a path into this pane's path field.
     var onGoToFolder: (() -> Void)?
+    /// 031: ⌘↩ on a server folder: that folder in a new tab.
+    var onOpenInNewTab: (() -> Void)?
     /// A file drag left this list or ended (005: clears the once-per-hover explanation).
     var onFileDragLeft: (() -> Void)?
 
@@ -45,6 +47,9 @@ final class PaneTableView: NSTableView {
     var isRowMarked: ((Int) -> Bool)?
     /// Every selected item with its row, in list order, for a drag of the selection.
     var markedItems: (() -> [(row: Int, url: URL)])?
+    /// 030 follow-up: what a dragged item puts on the pasteboard (a server item: a file promise); nil means its
+    /// file URL (005).
+    var pasteboardWriter: ((URL) -> (any NSPasteboardWriting)?)?
 
     /// 012: the command line under the panes sees each key first (typing, Return with text,
     /// insertion keys, ⌃O …); `true` means it took the key.
@@ -79,6 +84,9 @@ final class PaneTableView: NSTableView {
             return
         case (37, [.command]): // ⌘L (024)
             onGoToFolder?()
+            return
+        case (36, [.command]), (76, [.command]): // ⌘↩ (031)
+            onOpenInNewTab?()
             return
         // 022: F8 and ⌦ (forward delete) move to the Trash, with ⇧ delete permanently. A non-empty
         // command line took ⌦ above (it edits the line).
@@ -199,7 +207,9 @@ final class PaneTableView: NSTableView {
         }
         if item.action == #selector(selectAll(_:)) { return numberOfRows > 0 }
         if item.action == #selector(paste(_:)) {
-            return onPaste != nil && NSPasteboard.general.string(forType: .string) != nil
+            // 031: files copied in Finder upload on a server tab (⌘V).
+            let files = NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            return onPaste != nil && (NSPasteboard.general.string(forType: .string) != nil || files)
         }
         return super.validateUserInterfaceItem(item)
     }
@@ -249,7 +259,8 @@ final class PaneTableView: NSTableView {
         let fallback = snapshot(ofRow: pressedRow)
         let visible = rows(in: visibleRect)
         let dragging: [NSDraggingItem] = items.map { item in
-            let dragItem = NSDraggingItem(pasteboardWriter: DragSupport.pasteboardItem(for: item.url))
+            let writer = pasteboardWriter?(item.url) ?? DragSupport.pasteboardItem(for: item.url)
+            let dragItem = NSDraggingItem(pasteboardWriter: writer)
             let onScreen = visible.contains(item.row)
             let frame = rect(ofRow: onScreen ? item.row : pressedRow)
             dragItem.setDraggingFrame(frame, contents: onScreen ? snapshot(ofRow: item.row) : fallback)

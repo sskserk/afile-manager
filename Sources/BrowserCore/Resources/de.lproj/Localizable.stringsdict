@@ -146,6 +146,22 @@
 			<string>%3$@ von %2$@ Dateien</string>
 		</dict>
 	</dict>
+	<key>count.connection</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Verbindung</string>
+			<key>other</key>
+			<string>%2$@ Verbindungen</string>
+		</dict>
+	</dict>
 	<key>count.dir</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -194,6 +210,22 @@
 			<string>%2$@ Ordner</string>
 		</dict>
 	</dict>
+	<key>count.group</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Gruppe</string>
+			<key>other</key>
+			<string>%2$@ Gruppen</string>
+		</dict>
+	</dict>
 	<key>count.item</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -208,6 +240,22 @@
 			<string>%2$@ Objekt</string>
 			<key>other</key>
 			<string>%2$@ Objekte</string>
+		</dict>
+	</dict>
+	<key>count.sshSession</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ SSH-Sitzung</string>
+			<key>other</key>
+			<string>%2$@ SSH-Sitzungen</string>
 		</dict>
 	</dict>
 	<key>delete.more</key>
@@ -720,6 +768,70 @@
 			<string>%2$@ Zeile</string>
 			<key>other</key>
 			<string>%2$@ Zeilen</string>
+		</dict>
+	</dict>
+	<key>sftp.lost.minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Verbindung vor %2$@ Min. verloren. Die Liste zeigt, was dort war.</string>
+			<key>other</key>
+			<string>Verbindung vor %2$@ Min. verloren. Die Liste zeigt, was dort war.</string>
+		</dict>
+	</dict>
+	<key>sftp.clash.forOthers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Für den anderen Konflikt ebenso</string>
+			<key>other</key>
+			<string>Für die anderen %2$@ Konflikte ebenso</string>
+		</dict>
+	</dict>
+	<key>sftp.summary.keptOriginals</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Original wurde behalten: Es hat sich geändert, oder seine Kopie konnte nicht geprüft werden.</string>
+			<key>other</key>
+			<string>%2$@ Originale wurden behalten: Sie haben sich geändert, oder ihre Kopien konnten nicht geprüft werden.</string>
+		</dict>
+	</dict>
+	<key>count.menuItem</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ Objekt</string>
+			<key>other</key>
+			<string>%2$@ Objekte</string>
 		</dict>
 	</dict>
 </dict>

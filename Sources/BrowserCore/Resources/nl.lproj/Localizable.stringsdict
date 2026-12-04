@@ -146,6 +146,22 @@
 			<string>%3$@ van %2$@ bestanden</string>
 		</dict>
 	</dict>
+	<key>count.connection</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ verbinding</string>
+			<key>other</key>
+			<string>%2$@ verbindingen</string>
+		</dict>
+	</dict>
 	<key>count.dir</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -194,6 +210,22 @@
 			<string>%2$@ mappen</string>
 		</dict>
 	</dict>
+	<key>count.group</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ groep</string>
+			<key>other</key>
+			<string>%2$@ groepen</string>
+		</dict>
+	</dict>
 	<key>count.item</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -208,6 +240,22 @@
 			<string>%2$@ onderdeel</string>
 			<key>other</key>
 			<string>%2$@ onderdelen</string>
+		</dict>
+	</dict>
+	<key>count.sshSession</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ SSH-sessie</string>
+			<key>other</key>
+			<string>%2$@ SSH-sessies</string>
 		</dict>
 	</dict>
 	<key>delete.more</key>
@@ -720,6 +768,70 @@
 			<string>%2$@ regel</string>
 			<key>other</key>
 			<string>%2$@ regels</string>
+		</dict>
+	</dict>
+	<key>sftp.lost.minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Verbinding %2$@ min geleden verbroken. De lijst toont wat er stond.</string>
+			<key>other</key>
+			<string>Verbinding %2$@ min geleden verbroken. De lijst toont wat er stond.</string>
+		</dict>
+	</dict>
+	<key>sftp.clash.forOthers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Doe dit ook voor het andere conflict</string>
+			<key>other</key>
+			<string>Doe dit ook voor de andere %2$@ conflicten</string>
+		</dict>
+	</dict>
+	<key>sftp.summary.keptOriginals</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ origineel is bewaard: het is gewijzigd of de kopie kon niet worden gecontroleerd.</string>
+			<key>other</key>
+			<string>%2$@ originelen zijn bewaard: ze zijn gewijzigd of de kopieën konden niet worden gecontroleerd.</string>
+		</dict>
+	</dict>
+	<key>count.menuItem</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ onderdeel</string>
+			<key>other</key>
+			<string>%2$@ onderdelen</string>
 		</dict>
 	</dict>
 </dict>

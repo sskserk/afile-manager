@@ -1,7 +1,8 @@
 # AFile Manager
 
 A native two-pane file manager for macOS in the spirit of Norton Commander and Far Manager, written in
-pure Swift and AppKit. No web views, no JavaScript, no network access, no background polling.
+pure Swift and AppKit. No web views, no JavaScript, no network access beyond the SFTP connections you open
+yourself, no background polling.
 
 ![AFile Manager](docs/afile-manager.png)
 
@@ -14,6 +15,7 @@ pure Swift and AppKit. No web views, no JavaScript, no network access, no backgr
 | Panes | Hidden files, optional file extensions in names (the Ext column hides itself) | **View** menu |
 | Navigation | Editable path field with shell-like completion | Click the path, **⇧⌘G** or **⌘L**; **Tab** completes |
 | Navigation | Quick search (Far's Fast Find) with `*` and `?` wildcards | Hold **⌥** and type; **⌃↩** / **⌘G** next match |
+| Navigation | Find File (Far's Alt+F7): files and folders by name masks and text, results you can open, view or turn into a panel tab | **⌘F** or **⌥F7** (fn ⌥F7 on a Mac keyboard), Edit › Find File… |
 | Navigation | Location menu: home and standard folders, volumes, cloud drives, favourites | **⌥F1** / **⌥F2**, button at the start of the tab strip |
 | Navigation | Shared favourites bar | Click: focused pane, **⌥**-click: other pane; **☆** adds the current folder |
 | Navigation | Git awareness: a tab inside a repository shows its branch (or commit) next to the name | Automatic |
@@ -26,6 +28,9 @@ pure Swift and AppKit. No web views, no JavaScript, no network access, no backgr
 | Files | Drag and drop between panes and with other apps (move on the same volume, copy otherwise) | Mouse |
 | Files | Multi-selection: mark, select by pattern, invert, select same kind | **Space**, **Select** menu |
 | Files | Context menus: Open With, Show in Finder, Copy path, Share… | Right-click |
+| Servers | SFTP server tabs over the system `ssh`/`sftp` (one shared sign-in per server) | **⇧⌘K** Connections |
+| Servers | Right-click menu on server tabs, each item mirroring its key: view, edit (each save uploads), download to the other pane or a chosen folder, move, duplicate on the server, rename, new folder / file / link, permissions, size, copy path or `user@host:/path`, delete permanently | Right-click; **F3** **F4** **F5** **F6** **⇧F5** **⇧F6** **F7** **⇧F4** **⌥F6** **⌘I** **⌥F3** **⌥⌘C** **F8** |
+| Servers | Upload files copied in Finder; SSH terminal window in the server folder; insert `user@host:/path` into the command line | **⌘V**, **⌥⌘T**, **⌃F** |
 | View & edit | Built-in viewer and editor that replace the panes (Norton Commander style), native syntax colouring, hex view, wrap, find | **F3**, **F4**; **F6** switches between them |
 | View & edit | Info and Quick View panels (Far style) for the item under the cursor in the other pane | **View** menu |
 | Command line | Real embedded terminal (zsh/bash), expandable; the shell follows the active pane (Far's path model) | **⌃↑** / **⌃↓**, **⌃O** hides the panes |
@@ -33,7 +38,7 @@ pure Swift and AppKit. No web views, no JavaScript, no network access, no backgr
 | Interface | Per-pane status bar: the item under the cursor (name, size, date, permissions) and the totals or selection | Bottom of each pane |
 | Interface | Function key bar with a **⇧** layer, in native macOS colours | Bottom of the window |
 | Interface | Session restore: tabs, paths, sizes and other UI state survive restarts | **Settings › General** |
-| Interface | 14 languages: English (US, UK, Australia), Čeština, Deutsch, Español (Spain, Latin America), Français, 한국어, Nederlands, Português (Brasil), Русский, 简体中文, 繁體中文 | **Settings › General › Language** |
+| Interface | 13 languages: English (US, UK, Australia), Deutsch, Español (Spain, Latin America), Français, 한국어, Nederlands, Português (Brasil), Русский, 简体中文, 繁體中文 | **Settings › General › Language** |
 
 ## Inspiration
 

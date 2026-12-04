@@ -6,7 +6,7 @@ import Quartz
 /// to it; all rules live in `BrowserCore`.
 @MainActor
 final class PaneViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, PaneCommands,
-    ItemCommands, SelectionCommands, ContextMenuHandler, NSMenuItemValidation
+    ItemCommands, SelectionCommands, ContextMenuHandler, NSMenuItemValidation, ServerItemCommands
 {
     let model: PaneModel
     /// This pane's tabs; `model` shows the active one (004).
@@ -49,6 +49,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var fileDrop: ((DropTarget, NSDraggingInfo) -> Bool)?
     /// A file drag left this pane's list or ended.
     var fileDragLeft: (() -> Void)?
+    /// 030 follow-up (FR-109): the pasteboard writer of a server tab's dragged item (a file promise).
+    var remoteDragWriter: ((Entry) -> (any NSPasteboardWriting)?)?
     /// 012: the list took the keyboard (this pane is now the active one).
     var onBecameActive: (() -> Void)?
     /// 012: whether something was typed into the command line (the bare selection keys then type).
@@ -61,16 +63,28 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var onPanel: ((PanelKind) -> Void)?
     /// 017: open a favourite in a new tab of this pane (the window opens the tab).
     var onOpenInNewTab: ((URL) -> Void)?
+    /// 029 FR-F1: Edit › Find… (⌘F) in this list opens Find File.
+    var onFindFile: (() -> Void)?
     /// 018: the path row was redrawn (folder, focus or favourites changed): the window redraws its bar.
     var onHeaderChange: (() -> Void)?
     /// 029: Search again on a Found tab (its info line's button, or View › Refresh).
     var onSearchAgain: ((FoundList) -> Void)?
     /// 029: whether Search again can start now (no sheet, no other search).
     var canSearchAgain: (() -> Bool)?
+    /// 031: a server command on these items of this server tab (the window runs it).
+    var onServerCommand: ((ServerCommand, [Entry]) -> Void)?
 
     /// 017: the favourites both panes share.
     let favorites: FavoritesBook
     let pathBar = PathBarView()
+    /// 030: the window's connections (connect, the sheet, F3 on a server file).
+    weak var remoteHost: RemoteHost?
+    /// 030: the Connections list, shown in place of the file list on the Connections tab.
+    let connectionsList = ConnectionsListView()
+    /// 030: "Not connected to ‹name›" with Connect, over the list of a server tab that isn't connected.
+    private let placeholder = RemotePlaceholderView()
+    /// 030 FR-076: "Connection lost ‹n› min ago…" with Reconnect ⌘R, over the dimmed rows.
+    private let lostBar = LostConnectionBar()
     /// 028: the working copies of this pane's tab folders (the strip's branch badges).
     private let gitBranches = GitBranches()
     private let home = FileManager.default.homeDirectoryForCurrentUser
@@ -145,6 +159,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
         statusBar.translatesAutoresizingMaskIntoConstraints = false
+        statusBar.onConnectionAction = { [weak self] in
+            guard let self else { return }
+            self.remoteHost?.reconnect(self)
+        }
 
         tabBar.translatesAutoresizingMaskIntoConstraints = false
         root.addSubview(tabBar)
@@ -156,6 +174,31 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         foundBar.onSearchAgain = { [weak self] in self?.searchAgain() }
         root.addSubview(foundBar)
         root.addSubview(scrollView)
+        for overlay in [connectionsList as NSView, placeholder] {
+            overlay.translatesAutoresizingMaskIntoConstraints = false
+            overlay.isHidden = true
+            root.addSubview(overlay)
+            NSLayoutConstraint.activate([
+                overlay.topAnchor.constraint(equalTo: scrollView.topAnchor),
+                overlay.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+                overlay.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+                overlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+            ])
+        }
+        // 030 FR-076: the amber "Connection lost" bar over the top of the dimmed rows.
+        lostBar.translatesAutoresizingMaskIntoConstraints = false
+        lostBar.isHidden = true
+        lostBar.onReconnect = { [weak self] in
+            guard let self else { return }
+            self.remoteHost?.reconnect(self)
+        }
+        lostBar.since = { [weak self] in self?.model.disconnectedAt }
+        root.addSubview(lostBar)
+        NSLayoutConstraint.activate([
+            lostBar.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            lostBar.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            lostBar.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+        ])
         let foundBarHeight = foundBar.heightAnchor.constraint(equalToConstant: 0)
         self.foundBarHeight = foundBarHeight
         quickSearchBar.translatesAutoresizingMaskIntoConstraints = false
@@ -238,6 +281,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         folder.isHidden = true
         table.addTableColumn(folder)
         table.moveColumn(table.numberOfColumns - 1, toColumn: 1)
+        // 030: the Rights column at the end, only on remote tabs, not sortable.
+        let rights = NSTableColumn(identifier: ColumnID.rights.identifier)
+        rights.title = ColumnID.rights.title
+        rights.width = 90
+        rights.minWidth = 40
+        rights.resizingMask = [.autoresizingMask, .userResizingMask]
+        rights.isHidden = true
+        table.addTableColumn(rights)
         syncingSort = true
         table.autosaveName = model.side == .left ? "LeftPaneColumns" : "RightPaneColumns"
         table.autosaveTableColumns = true
@@ -246,7 +297,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         applyFoundMode()
         table.headerView?.menu = sortHeaderMenu()
 
-        table.onOpen = { [weak self] in self?.model.openCursorRow() }
+        table.onOpen = { [weak self] in
+            guard let self else { return }
+            // 030: Return on a server tab that isn't connected connects again (a user command).
+            if self.model.showsRemote, self.model.listing == nil || self.model.isStale {
+                self.remoteHost?.reconnect(self)
+                return
+            }
+            self.model.openCursorRow()
+        }
         table.onParent = { [weak self] in self?.model.goToParent() }
         table.onDelete = { [weak self] permanently in self?.startDelete(permanently ? .permanent : .trash) }
         table.onMoveCursor = { [weak self] index in self?.model.moveCursor(to: index) }
@@ -257,9 +316,23 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         }
         table.menuForRow = { [weak self] row in self?.contextMenu(forRow: row) }
         table.onMenuKey = { [weak self] in self?.popUpMenuAtCursor() }
-        table.onEscape = { [weak self] in self?.quickLook.close() }
+        table.onEscape = { [weak self] in
+            // 030 US1-8: Esc stops a server listing; the pane stays where it was. FR-068: it cancels a connect.
+            guard let self else { return }
+            if self.model.loadingRemotePath != nil {
+                self.model.cancelLoading()
+            } else {
+                self.remoteHost?.cancelConnect(self)
+            }
+            self.remoteHost?.stopServerSize()
+            self.quickLook.close()
+        }
         table.onCycleTab = { [weak self] forward in self?.onCycleTab?(forward) }
         table.onGoToFolder = { [weak self] in self?.beginPathEditing() }
+        table.onOpenInNewTab = { [weak self] in
+            guard let self, self.model.showsRemote else { return }
+            self.openInNewTabCommand(nil)
+        }
         // 027: quick search.
         table.onQuickSearchKey = { [weak self] event in self?.quickSearchKey(event) ?? false }
         table.isQuickSearchOpen = { [weak self] in self?.quickSearch != nil }
@@ -297,7 +370,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // highlight (005 research R6).
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
-        table.registerForDraggedTypes([.fileURL])
+        table.registerForDraggedTypes(DragSupport.droppedTypes)
+        table.pasteboardWriter = { [weak self] url in
+            guard let self, RemoteURL.isRemote(url) else { return nil }
+            return self.model.rows.lazy.compactMap(\.entry).first { $0.url == url }.flatMap { self.remoteDragWriter?($0) }
+        }
         table.draggingDestinationFeedbackStyle = .regular
         table.onFileDragLeft = { [weak self] in self?.fileDragLeft?() }
     }
@@ -307,11 +384,42 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         model.onChange = { [weak self] change in self?.render(change) }
         model.onOpenFile = { [weak self] url in
             guard let self else { return }
+            // 030: a server file opens in the viewer through a private copy (US1-7), never in another app.
+            if RemoteURL.isRemote(url) {
+                self.remoteHost?.viewRemoteFile(url, from: self)
+                return
+            }
             ItemActions.open(url, report: self.report)
+        }
+        connectionsList.onAction = { [weak self] action in
+            guard let self else { return }
+            self.remoteHost?.connectionsAction(action, in: self)
+        }
+        connectionsList.onClearLastUsed = { [weak self] in self?.remoteHost?.clearLastUsed() }
+        connectionsList.onCursorChange = { [weak self] in self?.onStateChange?() }
+        connectionsList.onQuickSearchKey = { [weak self] event in self?.quickSearchKey(event) ?? false }
+        connectionsList.onSwitchPane = { [weak self] backwards in self?.onSwitchPane?(backwards) }
+        connectionsList.onCycleTab = { [weak self] forward in self?.onCycleTab?(forward) }
+        connectionsList.onFocusChange = { [weak self] focused in
+            self?.setActive(focused)
+            if !focused { self?.closeQuickSearch() }
+        }
+        placeholder.onCancel = { [weak self] in
+            guard let self else { return }
+            self.remoteHost?.cancelConnect(self)
+        }
+        placeholder.onEdit = { [weak self] in
+            guard let self, let id = self.model.remote?.connection else { return }
+            self.remoteHost?.editConnection(id, in: self)
+        }
+        placeholder.onConnect = { [weak self] in
+            guard let self else { return }
+            self.remoteHost?.reconnect(self)
         }
         quickLook.currentItem = { [weak self] in self?.quickLookItem }
         tabBar.onLocation = { [weak self] in self?.showLocationMenu() }
         tabBar.gitLocation = { [weak self] folder in self?.gitBranches.location(for: folder) }
+        tabBar.connectionInfo = { [weak self] id in self?.remoteHost?.connection(id) }
         gitBranches.onChange = { [weak self] in
             guard let self else { return }
             self.tabBar.update(self.tabs.list, paneActive: self.isActive)
@@ -328,7 +436,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// Redraws the tab bar (004).
     func renderTabs() {
         // 028: check tab folders not seen yet (a new tab, a new folder, the restored session).
-        let folders = tabs.list.tabs.map(\.folder)
+        // 030: never a server folder or the Connections list (their `folder` is no local folder).
+        let folders = tabs.list.tabs.filter(TabBarView.hasGit).map(\.folder)
         gitBranches.retain(folders)
         gitBranches.check(folders, force: false)
         tabBar.update(tabs.list, paneActive: isActive)
@@ -337,7 +446,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// 028: reads every tab's HEAD again (the window became key, a terminal command ended).
     func refreshGitBranches() {
-        gitBranches.check(tabs.list.tabs.map(\.folder), force: true)
+        gitBranches.check(tabs.list.tabs.filter(TabBarView.hasGit).map(\.folder), force: true)
     }
 
 
@@ -351,6 +460,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             // 028: a landing (new folder, tab shown again) or a watcher re-read: the shown folder's HEAD again.
             if let folder = model.folder { gitBranches.check([folder], force: true) }
             applyFoundMode()
+            applyRemoteMode()
             renderHeader()
             table.setAccessibilityLabel(model.found.map { FindText.tabLabel(FileMask(parsing: $0.query.masks).displayText) }
                 ?? AccessibilityText.pane(model.side, folder: model.folder))
@@ -366,6 +476,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             quickLook.cursorMoved()
         case .notice:
             renderNotice()
+            applyRemoteMode()
+            renderStatusItem()
         case .selection(let announce):
             renderSelection(announce: announce)
         }
@@ -415,6 +527,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // 029: on a Found tab the item's folder comes first among its details (FR-030).
         let folder = model.showsFound ? row?.entry.map { String($0.identity.dropLast($0.name.count)) } : nil
         statusBar.setItem(StatusLine.item(for: row, folder: folder), icon: icon)
+        // 030 FR-028: a server tab's connection item first ("Connected", "Disconnected · Reconnect").
+        statusBar.setConnection(StatusLine.connection(model.remoteState, isRemote: model.showsRemote, isStale: model.isStale))
     }
 
     // MARK: - Found tab (029)
@@ -434,6 +548,61 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         }
     }
 
+    // MARK: - Remote and Connections tabs (030)
+
+    /// The Rights column, the stale dimming, the not-connected placeholder and the Connections list follow
+    /// what the model shows.
+    private func applyRemoteMode() {
+        guard isViewLoaded else { return }
+        let remote = model.showsRemote
+        if let column = table.tableColumn(withIdentifier: ColumnID.rights.identifier), column.isHidden == remote {
+            column.isHidden = !remote
+        }
+        // FR-032: a lost connection keeps the rows, dimmed and read-only.
+        scrollView.alphaValue = model.isStale ? 0.5 : 1
+        let showPlaceholder = remote && model.listing == nil
+        placeholder.isHidden = !showPlaceholder
+        if showPlaceholder, let ref = model.remote {
+            let connection = remoteHost?.connection(ref.connection)
+            let place = connection.map { RemoteText.headerText($0, path: ref.path) } ?? ref.path
+            switch model.remoteState {
+            case .connecting?:
+                // FR-068: the host, who signs in with what, Cancel (and Esc).
+                placeholder.show(.connecting(title: RemoteText.connectingHost(connection?.host ?? ""),
+                                             detail: connection.map {
+                                                 RemoteText.signingIn($0, resolvedUser: remoteHost?.resolvedUser(ref.connection))
+                                             } ?? ""))
+            case .failed(let error)? where error != .cancelled:
+                // FR-073: the reason, Edit Connection… and Try Again.
+                let text = connection.map { RemoteText.message(error, RemoteErrorContext($0, path: ref.path)) } ?? ""
+                placeholder.show(.failed(message: text, place: place))
+            default:
+                placeholder.show(.notConnected(place: place))
+            }
+        }
+        // FR-076: the lost bar while the rows are stale.
+        let showLost = remote && model.isStale && model.listing != nil
+        if lostBar.isHidden == showLost { lostBar.isHidden = !showLost }
+        if showLost { lostBar.needsDisplay = true }
+        let connections = model.showsConnections
+        let focused = view.window.map { ownsList($0.firstResponder) } ?? false
+        if connectionsList.isHidden == connections {
+            connectionsList.isHidden = !connections
+            scrollView.isHidden = connections
+            if focused { activate() }
+        }
+        if connections, let list = remoteHost?.connectionList { connectionsList.show(list) }
+    }
+
+    /// The saved connections changed (the Connections list, the header names).
+    func connectionsChanged() {
+        guard isViewLoaded else { return }
+        applyRemoteMode()
+        renderHeader()
+        renderTabs()
+        renderStatusTotals()
+    }
+
     /// The folder this pane stands for: its folder, or a Found tab's search root.
     var shownFolder: URL? { model.folder ?? model.found?.roots.searchRoot }
 
@@ -445,12 +614,19 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// 023: the right part: totals, or the marked items. Also called when a size calculation finishes.
     func renderStatusTotals() {
         guard isViewLoaded else { return }
+        if model.showsConnections, let list = remoteHost?.connectionList {
+            statusBar.setTotals(StatusTotals(text: RemoteText.statusCount(connections: list.connections.count,
+                                                                          groups: list.groups.count), isSelection: false))
+            return
+        }
         let known = knownFolderBytes
         statusBar.setTotals(StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) })
     }
 
     private func renderNotice() {
-        let text = model.notice ?? (model.isEmptyFolder ? PanelText.emptyFolder : nil)
+        // 030: a server listing in progress says so (shown at its start, cleared at its end; no timer).
+        let loading = model.loadingRemotePath.map(RemoteText.loading)
+        let text = model.notice ?? loading ?? (model.isEmptyFolder ? PanelText.emptyFolder : nil)
         noticeLabel.stringValue = text ?? ""
         noticeLabel.isHidden = text == nil
         noticeLabel.textColor = model.notice != nil ? .systemOrange : .tertiaryLabelColor
@@ -536,8 +712,16 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     // MARK: - Quick search (027)
 
-    /// Each row's file name for the search; nil for `..`.
-    private var searchNames: [String?] { model.rows.map { $0.entry?.name } }
+    /// Each row's file name for the search; nil for `..`. 030: the Connections list's names there.
+    private var searchNames: [String?] {
+        model.showsConnections ? connectionsList.searchNames : model.rows.map { $0.entry?.name }
+    }
+
+    private var searchCursor: Int { model.showsConnections ? connectionsList.cursorIndex : model.cursor }
+
+    private func moveSearchCursor(to row: Int) {
+        if model.showsConnections { connectionsList.moveCursor(to: row) } else { model.moveCursor(to: row) }
+    }
 
     /// A key from the list: opens the box (⌥ + key), or acts on the open box. `true`: the key was taken.
     private func quickSearchKey(_ event: NSEvent) -> Bool {
@@ -593,18 +777,18 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     private func typeIntoQuickSearch(_ text: String) {
         guard var search = quickSearch else { return }
-        let row = search.type(text, names: searchNames, cursor: model.cursor)
+        let row = search.type(text, names: searchNames, cursor: searchCursor)
         quickSearch = search
-        if let row { model.moveCursor(to: row) }
+        if let row { moveSearchCursor(to: row) }
         renderQuickSearch()
         if let rejected = search.rejected { announce(QuickSearchText.noMatch(search.pattern + rejected)) }
     }
 
     private func stepQuickSearch(forward: Bool) {
         guard var search = quickSearch else { return }
-        let row = search.step(forward: forward, names: searchNames, cursor: model.cursor)
+        let row = search.step(forward: forward, names: searchNames, cursor: searchCursor)
         quickSearch = search
-        if let row { model.moveCursor(to: row) }
+        if let row { moveSearchCursor(to: row) }
         renderQuickSearch()
     }
 
@@ -622,7 +806,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private func find(_ action: NSTextFinder.Action) {
         switch action {
         case .showFindInterface:
-            openQuickSearch()
+            // 029 FR-F1: ⌘F is Find File here (027 FR-002 replaced); quick search opens with ⌥ + a letter.
+            closeQuickSearch()
+            onFindFile?()
         case .nextMatch:
             stepQuickSearch(forward: true)
         case .previousMatch:
@@ -633,7 +819,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     private func canFind(_ action: NSTextFinder.Action) -> Bool {
-        guard let window = view.window, window.attachedSheet == nil, window.firstResponder === table else { return false }
+        guard let window = view.window, window.attachedSheet == nil, ownsList(window.firstResponder) else { return false }
         switch action {
         case .showFindInterface: return true
         case .nextMatch, .previousMatch: return quickSearch?.pattern.isEmpty == false
@@ -644,7 +830,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     // MARK: - Active pane
 
     func activate() {
-        view.window?.makeFirstResponder(table)
+        view.window?.makeFirstResponder(model.showsConnections ? connectionsList.table : table)
+    }
+
+    /// 030: whether `responder` is this pane's list (the file list or the Connections list).
+    func ownsList(_ responder: NSResponder?) -> Bool {
+        responder === table || responder === connectionsList.table
     }
 
     private func setActive(_ active: Bool) {
@@ -660,7 +851,13 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// What the function key bar and the File menu's validation read (008 FR-011).
     var functionKeyContext: FunctionKeyContext {
-        FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
+        var context = FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
+        // 031: ⇧F5 and same-server F5 need a shell on the server.
+        if model.showsRemote, let facts = remoteHost?.serverFacts(for: self) {
+            context.remoteShell = facts.shell
+            context.otherSameServer = facts.otherSameServer
+        }
+        return context
     }
 
     // MARK: - NSTableViewDataSource / Delegate
@@ -704,21 +901,31 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     // MARK: - Drag and drop (005)
 
-    /// A row drags its own item as a file URL; `..` never drags (FR-001–FR-003).
+    /// A row drags its own item as a file URL; `..` never drags (FR-001–FR-003). 030 follow-up (FR-113): a server
+    /// tab's item drags as a file promise with the app's own item type.
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard model.rows.indices.contains(row), let entry = model.rows[row].entry else { return nil }
+        if RemoteURL.isRemote(entry.url) { return remoteDragWriter?(entry) }
         return DragSupport.pasteboardItem(for: entry.url)
     }
 
     // Nothing happens when a drag session ends, whatever the receiver reports (FR-004): no
     // `draggingSession(_:endedAt:operation:)` handler on purpose.
 
+    /// The folder drops on the list go to: the local folder shown, or (030 follow-up) the server folder shown.
+    private var dropFolder: URL? {
+        if let ref = model.remote { return RemoteURL.make(ref) }
+        return model.folder
+    }
+
     /// Hover: the row under the pointer decides the target (FR-005); the window decides the
     /// verdict. Accepted folder rows are highlighted alone, anything else as the whole list.
     func tableView(_ tableView: NSTableView, validateDrop info: any NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
         let pointRow = table.row(at: table.convert(info.draggingLocation, from: nil))
-        guard let target = DropRules.listTarget(rows: model.rows, row: pointRow, paneFolder: model.folder),
+        // 030: nothing is dropped onto the Connections list (FR-025).
+        if model.showsConnections { return [] }
+        guard let target = DropRules.listTarget(rows: model.rows, row: pointRow, paneFolder: dropFolder),
               let operation = fileDragOver?(target, info), !operation.isEmpty else { return [] }
         if case .row(let index) = target.place {
             table.setDropRow(index, dropOperation: .on)
@@ -731,7 +938,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// Release: the row AppKit hands back is the one `validateDrop` set, resolved the same way.
     func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
                    dropOperation: NSTableView.DropOperation) -> Bool {
-        guard let target = DropRules.listTarget(rows: model.rows, row: row, paneFolder: model.folder) else {
+        if model.showsConnections { return false }
+        guard let target = DropRules.listTarget(rows: model.rows, row: row, paneFolder: dropFolder) else {
             return false
         }
         return fileDrop?(target, info) ?? false
@@ -750,7 +958,13 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// cursor. `..` and the empty area get the folder menu (FR-001, FR-002, FR-008).
     private func contextMenu(forRow row: Int) -> NSMenu? {
         activate()
+        if model.showsConnections { return nil }
         if model.rows.indices.contains(row) { model.moveCursor(to: row) }
+        // 031: a server tab's menus (boards 7.1, 7.2); Finder, Quick Look and Get Info never apply.
+        if model.showsRemote {
+            lastMenu = serverContextMenu(forRow: row)
+            return lastMenu
+        }
         if row >= 0, model.rows.indices.contains(row), let entry = model.rows[row].entry {
             // Inside the selection: the menu acts on all of it; outside: on this row only (006 FR-016).
             let targets = model.selection.isSelected(name: entry.identity) ? model.selectedEntries : [entry]
@@ -763,6 +977,21 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             lastMenu = folderMenu()
         }
         return lastMenu
+    }
+
+    /// 031: the item, folder, several-items, empty-space or lost menu of a server tab. Inside the selection it acts
+    /// on all of it; outside, on that row only (006 FR-016).
+    private func serverContextMenu(forRow row: Int) -> NSMenu? {
+        var targets: [Entry] = []
+        var primary: Entry?
+        var place = ServerMenuContext.Place.emptySpace
+        if row >= 0, model.rows.indices.contains(row), let entry = model.rows[row].entry {
+            targets = model.selection.isSelected(name: entry.identity) ? model.selectedEntries : [entry]
+            primary = entry
+            place = .items(targets.map(\.kind))
+        }
+        guard let context = remoteHost?.serverMenuContext(for: self, place: place, primary: primary) else { return nil }
+        return ServerMenuBuilder.menu(ServerMenus.rows(context), targets: targets)
     }
 
     private func folderMenu() -> NSMenu? {
@@ -787,7 +1016,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// The cursor entry Quick Look previews (not `..`, not a broken link).
     private var quickLookItem: URL? {
-        guard let entry = model.cursorRow?.entry, MenuTargets.applies(.quickLook, to: entry.kind) else { return nil }
+        guard let entry = model.cursorRow?.entry, MenuTargets.applies(.quickLook, to: entry.kind),
+              entry.url.isFileURL else { return nil }
         return entry.url
     }
 
@@ -900,8 +1130,19 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         if pathBar.isEditing, shownFolder.map(PathText.fullPath) != editingFolder.map(PathText.fullPath) {
             pathBar.endEditing(refocus: pathBar.editorHasKeyboard)
         }
-        pathBar.update(folder: shownFolder, home: home, active: isActive,
-                       isFavorite: shownFolder.map(favorites.contains))
+        if let ref = model.remote {
+            // 030 FR-028: the SFTP badge and `user@host:/path`; no favourite star (local folders only).
+            let connection = remoteHost?.connection(ref.connection)
+            pathBar.updateRemote(text: remoteHost?.headerText(ref) ?? ref.path,
+                                 tooltip: connection.map { RemoteText.headerTooltip($0, path: ref.path) } ?? ref.path,
+                                 active: isActive)
+        } else if model.showsConnections {
+            pathBar.updateRemote(text: RemoteText.connectionsTab, tooltip: RemoteText.connectionsTabLabel, active: isActive,
+                                 badge: false)
+        } else {
+            pathBar.update(folder: shownFolder, home: home, active: isActive,
+                           isFavorite: shownFolder.map(favorites.contains))
+        }
         renderLocation()
         onHeaderChange?()
     }
@@ -975,6 +1216,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// The tab strip's location button follows the folder; from the path alone (nothing is read).
     private func renderLocation() {
         guard isViewLoaded else { return }
+        if let ref = model.remote {
+            tabBar.updateLocation(kind: .connection(ref.connection), name: remoteHost?.connection(ref.connection)?.name ?? "")
+            return
+        }
+        if model.showsConnections {
+            tabBar.updateLocation(kind: .allConnections, name: RemoteText.connectionsTab)
+            return
+        }
         let folder = model.folder
         tabBar.updateLocation(kind: LocationMenu.buttonKind(for: folder, home: home),
                               name: LocationMenu.buttonName(for: folder, home: home, startupName: Self.startupName))
@@ -985,8 +1234,13 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     func locationMenu(tab: TabID? = nil, hotkeys: Bool = true) -> NSMenu {
         let menu = NSMenu(title: LocationText.switchLocation)
         menu.autoenablesItems = false
-        let folder = tab.flatMap { tabs.list.tab($0)?.folder } ?? model.folder
-        LocationMenus.fill(menu, groups: LocationMenus.groups(current: folder, favorites: favorites.items),
+        let shown = tab.flatMap { tabs.list.tab($0) }
+        let folder = shown.map(\.folder) ?? model.folder
+        let current = shown.map(\.remote?.connection) ?? model.remote?.connection
+        LocationMenus.fill(menu, groups: LocationMenus.groups(current: folder.flatMap { $0.isFileURL ? $0 : nil },
+                                                              favorites: favorites.items,
+                                                              connections: remoteHost?.connectionList,
+                                                              currentConnection: current),
                            hotkeys: hotkeys, action: #selector(locationPicked(_:)), target: self, tab: tab)
         return menu
     }
@@ -1005,6 +1259,24 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         let newTab = NSApp.currentEvent?.modifierFlags.contains(.command) == true
         if let tab = pick.tab { tabs.select(tab) }
         let row = pick.row
+        // 030: the SFTP section.
+        switch row.kind {
+        case .connection(let id):
+            activate()
+            remoteHost?.connect(id, in: self, newTab: newTab)
+            return
+        case .allConnections:
+            activate()
+            tabs.showConnections()
+            activate()
+            return
+        case .newConnection:
+            activate()
+            remoteHost?.newConnection(in: self)
+            return
+        default:
+            break
+        }
         if row.kind.isFavorite {
             openFavorite(path: row.path, newTab ? .newTab : .here)
             return
@@ -1303,24 +1575,41 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// F5 / File > Copy… (003 FR-001, 006 FR-013): the selection, else the cursor item, to the
     /// other pane; nothing on `..` with nothing selected.
     @objc func copyCommand(_ sender: Any?) {
+        // 031: a server menu's Download to “x” / Copy to “x” acts on its targets.
+        if let targets = ServerMenuTargets.of(sender) {
+            guard FunctionKeyBar.isEnabled(.copy, in: functionKeyContext), !targets.isEmpty else { return }
+            return onCopyItems?(targets.map(\.url)) ?? ()
+        }
         guard !model.commandEntries.isEmpty else { return }
         onCopy?()
     }
 
     /// F6 / File > Move… (007 FR-001): the selection, else the cursor item, to the other pane.
     @objc func moveCommand(_ sender: Any?) {
+        if let targets = ServerMenuTargets.of(sender) {
+            guard FunctionKeyBar.isEnabled(.move, in: functionKeyContext), !targets.isEmpty else { return }
+            return onMoveItems?(targets.map(\.url)) ?? ()
+        }
         guard !model.commandEntries.isEmpty else { return }
         onMove?()
     }
 
     /// 022: F8 / ⌦ / File › Move to Trash, ⇧F8 / ⇧⌦ / File › Delete Permanently…: the selection, else
-    /// the cursor item; nothing on `..`. Only while this list has the keyboard (spec FR-003).
+    /// the cursor item; nothing on `..`. Only while this list has the keyboard (spec FR-003). 031: on a server
+    /// both delete permanently (no Trash), and a server menu's Delete Permanently… acts on its targets.
     @objc func moveToTrashCommand(_ sender: Any?) { startDelete(.trash) }
-    @objc func deletePermanentlyCommand(_ sender: Any?) { startDelete(.permanent) }
+    @objc func deletePermanentlyCommand(_ sender: Any?) {
+        if let targets = ServerMenuTargets.of(sender) {
+            guard canDelete(.permanent), !targets.isEmpty else { return }
+            return onServerCommand?(.delete, targets) ?? ()
+        }
+        startDelete(.permanent)
+    }
 
     private func startDelete(_ mode: DeleteMode) {
         guard canDelete(mode), let window = view.window, window.attachedSheet == nil,
               window.firstResponder === table else { return }
+        if model.showsRemote { return onServerCommand?(.delete, model.commandEntries) ?? () }
         onDelete?(model.commandEntries.map(DeleteItem.init(entry:)), mode)
     }
 
@@ -1346,15 +1635,74 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// F4 / File > Edit (010): the cursor file in the app's own editor.
     @objc func editCommand(_ sender: Any?) {
-        guard FunctionKeyBar.isEnabled(.edit, in: functionKeyContext), let url = model.cursorRow?.entry?.url else { return }
+        guard FunctionKeyBar.isEnabled(.edit, in: functionKeyContext),
+              let url = ServerMenuTargets.of(sender)?.first?.url ?? model.cursorRow?.entry?.url else { return }
         onEdit?(url)
     }
 
     /// ⇧F6 / File > Rename… (008 FR-013): the cursor item only, as in cmdr, even with a
     /// selection; nothing on `..`.
     @objc func renameCommand(_ sender: Any?) {
+        // 031: on a server, the rename sheet of the cursor item (or the menu's item).
+        if model.showsRemote {
+            guard FunctionKeyBar.isEnabled(.rename, in: functionKeyContext),
+                  let entry = ServerMenuTargets.of(sender)?.first ?? model.cursorRow?.entry else { return }
+            return onServerCommand?(.rename, [entry]) ?? ()
+        }
         guard FunctionKeyBar.isEnabled(.rename, in: functionKeyContext), let url = model.cursorRow?.entry?.url else { return }
         onRename?(url)
+    }
+
+    // MARK: - Server commands (031)
+
+    /// The menu's targets, else the selection, else the cursor item.
+    private func serverTargets(_ sender: Any?) -> [Entry] {
+        ServerMenuTargets.of(sender) ?? model.commandEntries
+    }
+
+    /// Whether a file-changing server command may start (connected, nothing running, no sheet).
+    private var canChangeOnServer: Bool {
+        model.showsRemote && model.remoteConnected && (canStartCopy?() ?? false)
+    }
+
+    @objc func duplicateOnServerCommand(_ sender: Any?) {
+        let targets = serverTargets(sender)
+        guard canChangeOnServer, !targets.isEmpty else { return }
+        onServerCommand?(.duplicate, targets)
+    }
+
+    @objc func newFolderCommand(_ sender: Any?) {
+        guard canChangeOnServer else { return }
+        onServerCommand?(.newFolder, [])
+    }
+
+    @objc func newFileCommand(_ sender: Any?) {
+        guard canChangeOnServer else { return }
+        onServerCommand?(.newFile, [])
+    }
+
+    /// ⌥F6: a link to the cursor item (or the menu's item).
+    @objc func newLinkCommand(_ sender: Any?) {
+        guard canChangeOnServer, let entry = ServerMenuTargets.of(sender)?.first ?? model.cursorRow?.entry else { return }
+        onServerCommand?(.newLink, [entry])
+    }
+
+    @objc func downloadToCommand(_ sender: Any?) {
+        let targets = serverTargets(sender)
+        guard canChangeOnServer, !targets.isEmpty else { return }
+        onServerCommand?(.downloadTo, targets)
+    }
+
+    @objc func copyAddressCommand(_ sender: Any?) {
+        guard model.showsRemote else { return }
+        onServerCommand?(.copyAddress, ServerMenuTargets.of(sender) ?? model.commandEntries)
+    }
+
+    /// ⌘↩ on a server folder (and the folder menu's Open in New Tab): that folder in a new tab of this pane.
+    @objc func openInNewTabCommand(_ sender: Any?) {
+        guard let entry = ServerMenuTargets.of(sender)?.first ?? model.cursorRow?.entry, entry.kind == .folder,
+              let ref = RemoteURL.ref(of: entry.url) else { return }
+        tabs.openRemote(ref, newTab: true)
     }
 
     @objc func showInFinderCommand(_ sender: Any?) {
@@ -1367,6 +1715,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     @objc func getInfoCommand(_ sender: Any?) {
+        // 031: ⌘I on a server tab is Permissions and Info.
+        if model.showsRemote {
+            let targets = serverTargets(sender)
+            guard canChangeOnServer, !targets.isEmpty else { return }
+            return onServerCommand?(.permissions, targets) ?? ()
+        }
         if let target = commandTarget { ItemActions.getInfo(target, report: report) }
     }
 
@@ -1374,6 +1728,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// Edit › Copy Path (006 FR-015): every selected item, one per line; else the cursor item.
     @objc func copyPathCommand(_ sender: Any?) {
+        if let ref = model.remote {
+            // 030 FR-030: `sftp://user@host[:port]/path`, never a secret.
+            guard let connection = remoteHost?.connection(ref.connection) else { return }
+            // 031: a server menu's targets (none: Copy Folder Path).
+            let entries = ServerMenuTargets.of(sender)
+                ?? (model.selectedEntries.isEmpty ? (model.cursorRow?.entry).map { [$0] } ?? [] : model.selectedEntries)
+            let paths = entries.isEmpty ? [ref.path] : entries.compactMap { RemoteURL.ref(of: $0.url)?.path }
+            return ItemActions.copy(paths.map { connection.sftpAddress(path: $0).url }.joined(separator: "\n"))
+        }
         let selected = model.selectedEntries
         if !selected.isEmpty { return ItemActions.copy(MenuTargets.lines(selected.map(\.url), names: false)) }
         if let target = commandTarget { ItemActions.copy(target.path) }
@@ -1381,6 +1744,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     @objc func copyFilenameCommand(_ sender: Any?) {
         let selected = model.selectedEntries
+        if model.showsRemote {
+            let names = ServerMenuTargets.of(sender)?.map(\.name)
+                ?? (selected.isEmpty ? (model.cursorRow?.entry).map { [$0.name] } ?? [] : selected.map(\.name))
+            if !names.isEmpty { ItemActions.copy(names.joined(separator: "\n")) }
+            return
+        }
         if !selected.isEmpty { return ItemActions.copy(MenuTargets.lines(selected.map(\.url), names: true)) }
         guard let folder = shownFolder else { return }
         ItemActions.copy(MenuTargets.nameTarget(cursor: model.cursorRow, folder: folder))
@@ -1401,6 +1770,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// ⌘R; on a Found tab it means Search again (029 FR-023, research R10).
     @objc func refresh(_ sender: Any?) {
         if model.showsFound { return searchAgain() }
+        if model.showsConnections {
+            if let list = remoteHost?.connectionList { connectionsList.show(list) }
+            return
+        }
+        // 030: ⌘R on a server tab re-lists it; not connected, it connects again (a user command).
+        if model.showsRemote {
+            if model.remoteConnected, model.listing != nil { model.refresh() } else { remoteHost?.reconnect(self) }
+            return
+        }
         model.refresh()
     }
     @objc func goToEnclosingFolder(_ sender: Any?) { model.goToParent() }
@@ -1425,6 +1803,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             return model.listing?.parent != nil || model.showsFound
         case #selector(refresh(_:)):
             return !model.showsFound || (canSearchAgain?() ?? true)
+        case #selector(goToEnclosingFolder(_:)) where model.showsConnections:
+            return false
         case #selector(openItem(_:)):
             guard let row = model.cursorRow else { return false }
             return row.entry.map { $0.kind != .brokenLink } ?? true
@@ -1458,6 +1838,32 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             // ⇧Space types a space once something is in the command line (012).
             if commandLineHasText?() == true, !QuickLookSource.isVisible { return false }
             return QuickLookSource.isVisible || quickLookItem != nil
+        case #selector(copyPathCommand(_:)) where model.showsRemote:
+            return model.remote != nil
+        // 031: servers have no Trash; F8 there deletes permanently after its own confirmation.
+        case #selector(moveToTrashCommand(_:)) where model.showsRemote:
+            return false
+        // 031: the server commands (File, Edit) and ⌘I on a server tab.
+        case #selector(getInfoCommand(_:)) where model.showsRemote:
+            menuItem.title = L10n.tr("srv.menu.permissions")
+            return canChangeOnServer && !model.commandEntries.isEmpty
+        case #selector(getInfoCommand(_:)):
+            menuItem.title = L10n.tr("menu.getInfo")
+            return shownFolder != nil
+        case #selector(duplicateOnServerCommand(_:)):
+            return FunctionKeyBar.isEnabled(.duplicateOnServer, in: functionKeyContext) && functionKeyContext.isRemote
+        case #selector(newFolderCommand(_:)), #selector(newFileCommand(_:)):
+            return canChangeOnServer
+        case #selector(newLinkCommand(_:)):
+            return canChangeOnServer && model.cursorRow?.entry != nil
+        case #selector(downloadToCommand(_:)):
+            return canChangeOnServer && !model.commandEntries.isEmpty
+        case #selector(copyAddressCommand(_:)):
+            return model.showsRemote && model.remote != nil
+        case #selector(openInNewTabCommand(_:)):
+            return model.showsRemote && model.cursorRow?.entry?.kind == .folder
+        case #selector(copyFilenameCommand(_:)) where model.showsRemote:
+            return model.cursorRow?.entry != nil || !model.selectedEntries.isEmpty
         case #selector(showInFinderCommand(_:)), #selector(getInfoCommand(_:)),
              #selector(copyPathCommand(_:)), #selector(copyFilenameCommand(_:)):
             return shownFolder != nil
@@ -1490,4 +1896,182 @@ final class HeaderSortMenuDelegate: NSObject, NSMenuDelegate {
         let column = current()
         for item in menu.items { item.state = (item.representedObject as? SortColumn) == column ? .on : .off }
     }
+}
+
+/// 030: what a pane asks of the window about connections.
+@MainActor
+protocol RemoteHost: AnyObject {
+    var connectionList: ConnectionList { get }
+    func connection(_ id: ConnectionID) -> Connection?
+    /// `user@host:/path` with the resolved user when known.
+    func headerText(_ ref: RemoteRef) -> String?
+    /// Connect (a user command) and show the start folder in `pane`'s active tab, or a new tab.
+    func connect(_ id: ConnectionID, in pane: PaneViewController, newTab: Bool)
+    /// The New Connection sheet for `pane`.
+    func newConnection(in pane: PaneViewController)
+    /// 030 US3: a Connections tab's key or menu action (edit, duplicate, rename, delete…).
+    func connectionsAction(_ action: ConnectionsAction, in pane: PaneViewController)
+    /// Clear Last Used Dates (every connection).
+    func clearLastUsed()
+    /// Reconnect / Connect on a server tab that isn't connected, then list it again.
+    func reconnect(_ pane: PaneViewController)
+    /// F3 / Return on a server file: a private copy in the viewer.
+    func viewRemoteFile(_ url: URL, from pane: PaneViewController)
+    /// FR-068: Cancel / Esc while the pane's connect runs.
+    func cancelConnect(_ pane: PaneViewController)
+    /// FR-073: Edit Connection… from a failed tab.
+    func editConnection(_ id: ConnectionID, in pane: PaneViewController)
+    /// The user `ssh` signs in as, once resolved.
+    func resolvedUser(_ id: ConnectionID) -> String?
+    /// 031: the facts a server right-click menu is built from (the window knows the other pane, the shell, the
+    /// clipboard and whether an operation runs).
+    func serverMenuContext(for pane: PaneViewController, place: ServerMenuContext.Place, primary: Entry?) -> ServerMenuContext?
+    /// 031: the server's shell and whether the other pane is a tab of the same server (the F-key rules).
+    func serverFacts(for pane: PaneViewController) -> (shell: Bool, otherSameServer: Bool)
+    /// 031: Esc stops a server's Calculate Size.
+    func stopServerSize()
+}
+
+/// 031: the server commands a pane asks the window to run.
+enum ServerCommand {
+    case delete, rename, duplicate, newFolder, newFile, newLink, downloadTo, copyAddress, permissions
+}
+
+/// 030: a server tab without rows: "Not connected" with Connect ↩ (FR-077), "Connecting to ‹host›…" with Cancel
+/// (FR-068), or the failure with Edit Connection… and Try Again (FR-073).
+@MainActor
+final class RemotePlaceholderView: NSView {
+    enum Mode: Equatable {
+        case notConnected(place: String)
+        case connecting(title: String, detail: String)
+        case failed(message: String, place: String)
+    }
+
+    var onConnect: (() -> Void)?
+    var onCancel: (() -> Void)?
+    var onEdit: (() -> Void)?
+    private let title = NSTextField(wrappingLabelWithString: "")
+    private let detail = NSTextField(labelWithString: "")
+    private let primary = NSButton(title: "", target: nil, action: nil)
+    private let secondary = NSButton(title: "", target: nil, action: nil)
+    private let hint = NSTextField(labelWithString: "")
+    private var mode: Mode?
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        title.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        title.alignment = .center
+        title.preferredMaxLayoutWidth = 360
+        detail.textColor = .secondaryLabelColor
+        detail.lineBreakMode = .byTruncatingMiddle
+        detail.alignment = .center
+        hint.textColor = .tertiaryLabelColor
+        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        primary.target = self
+        primary.action = #selector(primaryPressed(_:))
+        secondary.target = self
+        secondary.action = #selector(secondaryPressed(_:))
+        let buttons = NSStackView(views: [secondary, primary, hint])
+        buttons.spacing = 8
+        let stack = NSStackView(views: [title, detail, buttons])
+        stack.orientation = .vertical
+        stack.spacing = 8
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: centerYAnchor),
+            stack.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 16),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    func show(_ mode: Mode) {
+        guard mode != self.mode else { return }
+        self.mode = mode
+        switch mode {
+        case .notConnected(let place):
+            title.stringValue = L10n.tr("sftp.state.notConnected")
+            detail.stringValue = place
+            primary.title = RemoteText.connectButton
+            hint.stringValue = "↩"
+            secondary.isHidden = true
+        case .connecting(let text, let line):
+            title.stringValue = text
+            detail.stringValue = line
+            primary.title = L10n.tr("common.cancel")
+            hint.stringValue = "esc"
+            secondary.isHidden = true
+        case .failed(let message, let place):
+            title.stringValue = message
+            detail.stringValue = place
+            primary.title = L10n.tr("sftp.edit.tryAgain")
+            hint.stringValue = "↩"
+            secondary.title = RemoteText.menuEdit
+            secondary.isHidden = false
+        }
+        detail.toolTip = detail.stringValue
+        primary.setAccessibilityLabel(primary.title)
+        setAccessibilityLabel(title.stringValue + ", " + detail.stringValue)
+    }
+
+    @objc private func primaryPressed(_ sender: Any?) {
+        if case .connecting? = mode { onCancel?() } else { onConnect?() }
+    }
+
+    @objc private func secondaryPressed(_ sender: Any?) { onEdit?() }
+}
+
+/// 030 FR-076: the amber bar of a lost connection. Its minutes are counted each time it is drawn (no timer).
+@MainActor
+final class LostConnectionBar: NSView {
+    var onReconnect: (() -> Void)?
+    var since: (() -> Date?)?
+    private let label = NSTextField(labelWithString: "")
+    private let button = NSButton(title: RemoteText.reconnectButton, target: nil, action: nil)
+    private let shortcut = NSTextField(labelWithString: "⌘R")
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.22).cgColor
+        label.lineBreakMode = .byTruncatingTail
+        label.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        shortcut.textColor = .secondaryLabelColor
+        shortcut.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        button.controlSize = .small
+        button.bezelStyle = .rounded
+        button.target = self
+        button.action = #selector(reconnect(_:))
+        let stack = NSStackView(views: [label, NSView(), button, shortcut])
+        stack.spacing = 6
+        stack.edgeInsets = NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10)
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+        setAccessibilityElement(true)
+        setAccessibilityRole(.group)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func viewWillDraw() {
+        label.stringValue = RemoteText.lostBar(since: since?() ?? Date(), now: Date())
+        setAccessibilityLabel(label.stringValue)
+        super.viewWillDraw()
+    }
+
+    @objc private func reconnect(_ sender: Any?) { onReconnect?() }
 }

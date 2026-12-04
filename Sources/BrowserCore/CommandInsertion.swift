@@ -34,10 +34,33 @@ public enum CommandInsertion: Sendable, Equatable, CaseIterable {
 public struct PaneSnapshot: Sendable, Equatable {
     public var folder: URL?
     public var cursor: Row?
+    /// 031 (030 contract "Insertion keys"): a server pane's `user@host:` and folder; paths are inserted in that
+    /// scp/rsync form.
+    public var remote: RemotePlace?
 
-    public init(folder: URL?, cursor: Row?) {
+    public init(folder: URL?, cursor: Row?, remote: RemotePlace? = nil) {
         self.folder = folder
         self.cursor = cursor
+        self.remote = remote
+    }
+}
+
+/// A server pane as the insertion keys see it.
+public struct RemotePlace: Sendable, Equatable {
+    /// `user@host:` (`user@` only when known).
+    public var prefix: String
+    /// The folder shown.
+    public var folder: String
+
+    public init(prefix: String, folder: String) {
+        self.prefix = prefix
+        self.folder = folder
+    }
+
+    /// The prefix of a connection: its User (else the resolved one) and its Host as written.
+    public static func prefix(_ connection: Connection, resolvedUser: String?) -> String {
+        let user = connection.user ?? resolvedUser
+        return (user.map { "\($0)@" } ?? "") + SFTPAddress.hostText(connection.host) + ":"
     }
 }
 
@@ -70,15 +93,28 @@ extension CommandInsertion {
 
     /// The cursor item's path; the folder's own path on `..` (Far).
     static func fullPath(_ pane: PaneSnapshot) -> String? {
+        if let remote = pane.remote {
+            switch pane.cursor {
+            case .entry(let entry): return RemoteURL.ref(of: entry.url).map { remote.prefix + $0.path }
+            case .parent: return remote.prefix + remoteFolder(remote.folder)
+            case nil: return nil
+            }
+        }
         switch pane.cursor {
-        case .entry(let entry): entry.url.path(percentEncoded: false).trimmingTrailingSlash
-        case .parent: pane.folder.flatMap(Self.folderPath)
-        case nil: nil
+        case .entry(let entry): return entry.url.path(percentEncoded: false).trimmingTrailingSlash
+        case .parent: return pane.folder.flatMap(Self.folderPath)
+        case nil: return nil
         }
     }
 
     static func folder(_ pane: PaneSnapshot) -> String? {
-        pane.folder.flatMap(Self.folderPath)
+        if let remote = pane.remote { return remote.prefix + remoteFolder(remote.folder) }
+        return pane.folder.flatMap(Self.folderPath)
+    }
+
+    static func remoteFolder(_ path: String) -> String {
+        let clean = RemotePath.normalize(path)
+        return clean == "/" ? "/" : clean + "/"
     }
 
     /// A folder path ending with `/`.

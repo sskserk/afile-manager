@@ -274,4 +274,27 @@ import Testing
         #expect(MenuItem.removeFromFavorites.label() == "Remove from Favorites")
         #expect(Shortcut.showFavorites == Shortcut(.character("d"), control: true))
     }
+
+    /// 030 T005: the new shortcuts, and no two named shortcuts share a key; none takes a key the menu bar
+    /// already uses (⇧⌘T Reopen Closed Tab, ⌃⌘T Toggle Favorite, ⌘K Clear Terminal, ⇧⌘G Go to Folder).
+    @Test func sftpShortcutsAreFreeAndDistinct() {
+        #expect(Shortcut.newConnection == Shortcut(.f4, shift: true))
+        #expect(Shortcut.newFolder == Shortcut(.f7))
+        #expect(Shortcut.goConnections == Shortcut(.character("k"), command: true, shift: true))
+        #expect(Shortcut.openSSHTerminal == Shortcut(.character("t"), command: true, option: true))
+        #expect(Shortcut.nextTerminalSession == Shortcut(.character("`"), shift: true, control: true))
+        var seen: [Shortcut: String] = [:]
+        for (name, shortcut) in Shortcut.all {
+            if let other = seen[shortcut] { Issue.record("\(name) collides with \(other)") }
+            seen[shortcut] = name
+        }
+        let menuBar = [
+            Shortcut(.character("t"), command: true, shift: true), Shortcut(.character("t"), command: true, control: true),
+            Shortcut(.character("k"), command: true), Shortcut(.character("g"), command: true, shift: true),
+            Shortcut(.character("t"), command: true), Shortcut(.character("w"), command: true),
+        ]
+        for shortcut in [Shortcut.newConnection, .newFolder, .goConnections, .openSSHTerminal, .nextTerminalSession] {
+            #expect(!menuBar.contains(shortcut))
+        }
+    }
 }

@@ -136,6 +136,9 @@ class ViewerViewController: NSViewController, NSMenuItemValidation, ViewerComman
     var onSwitch: ((ViewerViewController) -> Void)?
     /// A switch is being prepared (the re-read, or the unsaved-changes prompt): F6 waits.
     var switching = false
+    /// 030 stage 1: a server file's private copy is viewed only; F6 to the editor comes with US5 (its saves
+    /// must reach the server).
+    var allowsSwitch = true
     /// "Can't edit: …" after a refused F6, until the next switch, mode change or reload.
     private var switchNotice: String?
     private var start: FileViewStart
@@ -661,7 +664,7 @@ class ViewerViewController: NSViewController, NSMenuItemValidation, ViewerComman
     /// F6 (011): the viewer opens the editor on the same file and place; the editor overrides
     /// this to ask about unsaved changes and open the viewer.
     @objc func switchViewEditCommand(_ sender: Any?) {
-        guard !switching, view.window?.attachedSheet == nil else { return }
+        guard allowsSwitch, !switching, view.window?.attachedSheet == nil else { return }
         switching = true
         let place = mode == .text ? currentPlace() : nil
         let url = url
@@ -777,7 +780,7 @@ class ViewerViewController: NSViewController, NSMenuItemValidation, ViewerComman
             return false
         case #selector(switchViewEditCommand(_:)):
             menuItem.title = fileViewMode.switchTitle
-            return !switching
+            return !switching && allowsSwitch
         default:
             return true
         }

@@ -50,6 +50,18 @@ public struct StatusTotals: Sendable, Equatable {
     }
 }
 
+/// 030: the connection item at the start of a server tab's status bar (FR-028).
+public struct ConnectionStatus: Sendable, Equatable {
+    public let text: String
+    /// "Not connected · Connect" and "Disconnected · Reconnect" are buttons.
+    public let isAction: Bool
+
+    public init(text: String, isAction: Bool) {
+        self.text = text
+        self.isAction = isAction
+    }
+}
+
 /// How the left part is laid out at a given width (023 FR-006).
 public struct StatusFit: Sendable, Equatable {
     /// Index into `StatusItem.detailTiers`.
@@ -154,6 +166,20 @@ public enum StatusLine {
     }
 
     private static func two(_ value: Int) -> String { value < 10 ? "0\(value)" : "\(value)" }
+
+    // MARK: - Connection (030)
+
+    /// The connection item for a server tab; nil for local folders.
+    public static func connection(_ state: ConnectionState?, isRemote: Bool, isStale: Bool) -> ConnectionStatus? {
+        guard isRemote else { return nil }
+        if isStale { return ConnectionStatus(text: RemoteText.disconnected, isAction: true) }
+        switch state {
+        case .connected: return ConnectionStatus(text: RemoteText.connected, isAction: false)
+        case .connecting: return ConnectionStatus(text: RemoteText.connecting, isAction: false)
+        case .disconnected: return ConnectionStatus(text: RemoteText.disconnected, isAction: true)
+        case .notConnected, .failed, nil: return ConnectionStatus(text: RemoteText.notConnected, isAction: true)
+        }
+    }
 
     // MARK: - Right part
 

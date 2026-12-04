@@ -187,4 +187,165 @@ import Testing
             assertNoRawKey(status?.detail(maxRank: 2), language, "status")
         }
     }
+
+    // MARK: 030 SFTP connections
+
+    /// Every 030 sentence built from parts or counts, in every language: no raw key, the numbers shown. Hosts
+    /// have no dots here, so the raw-key pattern can't mistake one for a key.
+    @Test(arguments: LanguageSettings.ids)
+    func sftpSentencesHaveNoRawKeys(language: String) {
+        L10n.$languageOverride.withValue(language) {
+            let context = RemoteErrorContext(name: "prod", host: "server", user: "deploy", port: 2222, timeout: 15,
+                                             path: "/srv/site")
+            let change = HostKeyChange(host: "[server]:2222", keyType: "ED25519", fingerprint: "SHA256:abc",
+                                       file: "/Users/u/.ssh/known_hosts", line: 12)
+            let errors: [RemoteError] = [
+                .unknownHost, .refused, .timeout, .noRoute, .signInRefused, .hostKeyChanged(change), .hostKeyNotTrusted,
+                .noSFTP, .keyUnreadable("/k"), .keychainUnreadable, .noAgent, .connectionLost, .notFound("/a"),
+                .permissionDenied("/a"), .noSpace("/a"), .notADirectory("/a"), .exists("/a"), .startFolderNotFound("/a"),
+                .unusableName("a"), .noShell, .cancelled, .failed("/a"), .connection("odd"), .connection(""),
+            ]
+            for error in errors { assertNoRawKey(RemoteText.message(error, context), language, "error \(error)") }
+            for count in [0, 1, 2, 5, 21] {
+                let status = RemoteText.statusCount(connections: count, groups: count)
+                assertNoRawKey(status, language, "status \(count)")
+                #expect(status.contains(L10n.number(count)), "\(language): \(status)")
+                assertNoRawKey(RemoteText.groupRowLabel("Work", count: count), language, "group row")
+                assertNoRawKey(RemoteText.deleteGroupQuestion("Work", count: count), language, "delete group")
+                assertNoRawKey(RemoteText.unreadableLines(count), language, "unreadable")
+                let quit = L10n.tr("sftp.term.quitQuestion", CopyText.count(count, .sshSession))
+                assertNoRawKey(quit, language, "quit")
+                #expect(quit.contains(L10n.number(count)), "\(language): \(quit)")
+            }
+            let connection = Connection(name: "prod", host: "server", port: 2222, user: "deploy",
+                                        auth: .keyFile(path: "/Users/u/.ssh/id_ed25519", savePassphrase: false),
+                                        startFolder: "/var/www", lastUsed: Date(timeIntervalSince1970: 1_764_597_780))
+            for auth in [ConnectionAuth.password(storage: .keychain), .password(storage: .ask), .agent] {
+                assertNoRawKey(RemoteText.signInSummary(auth), language, "sign-in")
+            }
+            assertNoRawKey(RemoteText.infoLine(connection, home: "/Users/u"), language, "info line")
+            assertNoRawKey(RemoteText.rowLabel(connection), language, "row label")
+            assertNoRawKey(RemoteText.lastUsed(nil), language, "never")
+            assertNoRawKey(RemoteText.headerTooltip(connection, path: "/srv"), language, "header tooltip")
+            assertNoRawKey(RemoteText.tabTitle(path: "/srv/site", connection: "prod"), language, "tab title")
+            assertNoRawKey(RemoteText.tabAccessibilityLabel(path: "/srv/site", connection: "prod"), language, "tab label")
+            for issue in ConnectionIssue.allCases { assertNoRawKey(RemoteText.issue(issue), language, "issue \(issue)") }
+            let question = HostKeyQuestion(host: "server", port: 2222, keyType: "ED25519", fingerprint: "SHA256:abc")
+            assertNoRawKey(RemoteText.hostKeyTitle(question), language, "host key title")
+            assertNoRawKey(RemoteText.hostKeyLine(question), language, "host key line")
+            assertNoRawKey(RemoteText.hostKeyChangedBody(change, home: "/Users/u"), language, "changed body")
+            #expect(RemoteText.hostKeyChangedBody(change, home: "/Users/u").contains(L10n.number(12)))
+            assertNoRawKey(RemoteText.passwordTitle(user: "deploy", host: "server"), language, "password title")
+            assertNoRawKey(RemoteText.passphraseTitle("/Users/u/.ssh/id", home: "/Users/u"), language, "passphrase title")
+            for key in ["sftp.state.connected", "sftp.state.connecting", "sftp.state.notConnected", "sftp.state.disconnected",
+                        "sftp.state.reconnect", "sftp.state.connect", "sftp.tab.connections", "sftp.menu.all", "sftp.menu.new",
+                        "sftp.empty", "sftp.drop.copyOnServer", "sftp.quickView.unavailable", "sftp.column.rights"] {
+                assertNoRawKey(L10n.tr(key), language, key)
+            }
+            for key in ["sftp.placeholder", "sftp.loading", "sftp.notice.connecting", "sftp.ax.connecting",
+                        "sftp.ax.connected", "sftp.ax.disconnected", "sftp.progress.downloading"] {
+                assertNoRawKey(L10n.tr(key, "prod"), language, key)
+            }
+            assertNoRawKey(L10n.tr("sftp.term.portNote", "2222"), language, "port note")
+            // 030 approved mockups (Phases 4 and 6): composed and counted sentences.
+            for minutes in [0, 1, 2, 5, 21, 61] {
+                let since = Date(timeIntervalSince1970: 0)
+                let text = RemoteText.lostBar(since: since, now: since.addingTimeInterval(Double(minutes) * 60 + 5))
+                assertNoRawKey(text, language, "lost bar \(minutes)")
+                if minutes > 0 { #expect(text.contains(L10n.number(minutes)), "\(language): \(text)") }
+            }
+            for count in [1, 2, 4, 5, 21] {
+                for text in [RemoteText.forOthers(count), RemoteText.keptOriginals(count)] {
+                    assertNoRawKey(text, language, "counted \(count)")
+                    #expect(text.contains(L10n.number(count)) || count == 1, "\(language): \(text)")
+                }
+            }
+            for direction in [TransferDirection.upload, .download] {
+                for move in [false, true] {
+                    let what = RemoteText.transferWhat(files: 3, folders: 0, bytes: 24_600_000)
+                    let title = RemoteText.transferTitle(direction, move: move, what: what, connection: "Build server")
+                    assertNoRawKey(title, language, "transfer title")
+                    #expect(title.contains("Build server") && title.contains(L10n.number(3)), "\(language): \(title)")
+                    assertNoRawKey(RemoteText.progressTitle(direction, move: move, connection: "Build server"), language, "progress")
+                    assertNoRawKey(RemoteText.transferButton(direction, move: move), language, "button")
+                }
+                var progress = TransferProgress()
+                progress.filesDone = 2
+                progress.filesTotal = 3
+                progress.bytesDone = 14_100_000
+                progress.bytesTotal = 24_600_000
+                assertNoRawKey(RemoteText.progressCounts(progress), language, "counts")
+                assertNoRawKey(RemoteText.backgroundNotice(direction, progress), language, "background")
+                assertNoRawKey(RemoteText.clashTitle("config", direction: direction, connection: "Build server",
+                                                     localFolder: "/Users/u/x", home: "/Users/u"), language, "clash title")
+                let labels = RemoteText.clashLabels(direction)
+                assertNoRawKey(labels.existing + labels.incoming, language, "clash labels")
+            }
+            assertNoRawKey(RemoteText.transferWhat(files: 2, folders: 1, bytes: nil), language, "what")
+            assertNoRawKey(RemoteText.rateLine(perSecond: 3_200_000, secondsLeft: 4), language, "rate")
+            for policy in ExistsPolicy.allCases { assertNoRawKey(RemoteText.existsLabel(policy), language, "exists") }
+            assertNoRawKey(RemoteText.keepBothNote("config (1)"), language, "keep both")
+            assertNoRawKey(RemoteText.appeared("a"), language, "appeared")
+            assertNoRawKey(RemoteText.sizeMismatch("a"), language, "size")
+            assertNoRawKey(RemoteText.opening("access", connection: "Build server"), language, "opening")
+            assertNoRawKey(RemoteText.connectingHost("server"), language, "connecting")
+            let keyed = Connection(name: "b", host: "h", user: "deploy", auth: .keyFile(path: "/Users/u/.ssh/id", savePassphrase: false))
+            assertNoRawKey(RemoteText.signingIn(keyed, home: "/Users/u"), language, "signing in key")
+            #expect(RemoteText.signingIn(keyed, home: "/Users/u").contains("~/.ssh/id"))
+            assertNoRawKey(RemoteText.signingIn(Connection(name: "b", host: "h", user: "pi"), home: "/Users/u"), language, "signing in")
+            assertNoRawKey(RemoteText.hostKeyChangedTitle("Web prod"), language, "changed title")
+            assertNoRawKey(RemoteText.hostKeyChangedFix("ssh-keygen -R server"), language, "fix")
+            for box in [PromptBox.saveInKeychain, .replaceSaved, .savePassphrase] { assertNoRawKey(box.title, language, "box") }
+            for key in ["sftp.signInFailed.title", "sftp.signInFailed.saved", "sftp.signInFailed.typed",
+                        "sftp.password.askEachTime"] {
+                assertNoRawKey(L10n.tr(key, "pi@server"), language, key)
+            }
+            for key in ["sftp.hostKey.keyType", "sftp.hostKey.fingerprint", "sftp.passphrase.rejected", "sftp.hostKeyChanged.saved",
+                        "sftp.hostKeyChanged.now", "sftp.hostKeyChanged.unknown", "sftp.lost.justNow", "sftp.tabMenu.disconnect",
+                        "sftp.tabMenu.duplicate", "keys.download", "keys.upload", "sftp.transfer.from", "sftp.transfer.to",
+                        "sftp.transfer.ifExists", "sftp.transfer.keepDates", "sftp.transfer.keepPermissions",
+                        "sftp.transfer.busy", "sftp.progress.preparing", "sftp.progress.background", "sftp.clash.keepBoth",
+                        "sftp.signInFailed.replace"] {
+                assertNoRawKey(L10n.tr(key), language, key)
+            }
+            // 030 US3 (Phase 5): the Connections tab's composed and counted sentences.
+            for count in [0, 1, 2, 5, 21] {
+                let text = RemoteText.groupCount(count)
+                assertNoRawKey(text, language, "group count \(count)")
+                #expect(text.contains(L10n.number(count)), "\(language): \(text)")
+            }
+            let password = SecretKey.password(host: "server", user: "deploy", port: 22)
+            let passphrase = SecretKey.passphrase(keyPath: "/k")
+            for keys in [[password], [passphrase], [password, passphrase]] {
+                assertNoRawKey(RemoteText.deleteKeychainBox(keys), language, "keychain box")
+            }
+            #expect(Set([RemoteText.deleteKeychainBox([password]), RemoteText.deleteKeychainBox([passphrase]),
+                         RemoteText.deleteKeychainBox([password, passphrase])]).count == 3)
+            assertNoRawKey(RemoteText.deleteTitle("prod"), language, "delete title")
+            assertNoRawKey(RemoteText.inUseQuestion("prod"), language, "in use")
+            assertNoRawKey(RemoteText.importFailed("prod"), language, "import failed")
+            #expect(RemoteText.importFailed("prod").contains("prod"))
+            assertNoRawKey(RemoteText.testOK(home: "/home/deploy"), language, "test ok")
+            var browser = ConnectionsBrowser()
+            browser.show(ConnectionList(groups: [ConnectionGroup(name: "Work")], connections: [connection]))
+            assertNoRawKey(browser.infoLine(home: "/Users/u"), language, "group info line")
+            for key in ["sftp.menu.edit", "sftp.delete.disconnectAndDelete", "sftp.group.rename", "sftp.group.new",
+                        "sftp.group.defaultName", "sftp.rename.title", "sftp.rename.group", "sftp.rename.noGroup",
+                        "sftp.issue.duplicateGroup", "sftp.ctx.newGroup", "sftp.ctx.connect", "sftp.ctx.connectNewTab",
+                        "sftp.ctx.edit", "sftp.ctx.duplicate", "sftp.ctx.rename", "sftp.ctx.delete", "sftp.ctx.copyAddress",
+                        "sftp.ctx.clearLastUsed", "sftp.sheet.import", "sftp.sheet.importNone", "sftp.sheet.test",
+                        "sftp.sheet.testing", "sftp.menu.goConnections", "keys.duplicate", "keys.newGroup",
+                        "keys.newConnection"] {
+                assertNoRawKey(L10n.tr(key), language, key)
+            }
+            for action in FunctionKeyAction.allCases where action.connectionsKey != nil {
+                assertNoRawKey(action.label, language, "key \(action)")
+            }
+            let entry = Entry(url: RemoteURL.make(RemoteRef(connection: connection.id, path: "/srv/a.txt")), name: "a.txt",
+                              kind: .file, size: 1_234, modified: nil, isHidden: false)
+            for row in RemoteText.infoSection(entry, connection: connection).rows {
+                assertNoRawKey(row.label, language, "info row")
+            }
+        }
+    }
 }

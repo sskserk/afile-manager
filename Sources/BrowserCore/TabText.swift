@@ -21,6 +21,33 @@ public enum TabText {
         return title(for: tab.folder, home: home)
     }
 
+    /// 030: a tab's title with the names the app knows: "‹folder› · ‹connection›" for a server folder,
+    /// "Connections" for the Connections list, else as above. `connectionName` is nil for a deleted one.
+    public static func title(for tab: TabState, connectionName: (ConnectionID) -> String?,
+                             home: URL = CloudDrives.userHome) -> String {
+        if tab.isConnections { return RemoteText.connectionsTab }
+        if let ref = tab.remote {
+            return RemoteText.tabTitle(path: ref.path, connection: connectionName(ref.connection) ?? "?")
+        }
+        return title(for: tab, home: home)
+    }
+
+    /// 030: the screen reader's label with the connection's name.
+    public static func accessibilityLabel(for tab: TabState, connectionName: (ConnectionID) -> String?) -> String {
+        if tab.isConnections { return RemoteText.connectionsTabLabel }
+        if let ref = tab.remote {
+            let label = RemoteText.tabAccessibilityLabel(path: ref.path, connection: connectionName(ref.connection) ?? "?")
+            return tab.pinned ? L10n.tr("tab.pinnedLabel", label) : label
+        }
+        return accessibilityLabel(for: tab)
+    }
+
+    /// 030: a server tab's tooltip: `user@host:/path`.
+    public static func remoteTooltip(for ref: RemoteRef, connection: Connection?) -> String {
+        guard let connection else { return ref.path }
+        return RemoteText.headerText(connection, path: ref.path)
+    }
+
     /// What a screen reader says for a tab (FR-035).
     public static func accessibilityLabel(for tab: TabState) -> String {
         if let found = tab.found { return FindText.tabLabel(FileMask(parsing: found.query.masks).displayText) }
@@ -75,7 +102,7 @@ public enum TabText {
         case .pinned: movePinnedRefused
         case .onlyTab: moveOnlyTabRefused
         case .full: limitReached
-        case .notFound, .foundTab: nil
+        case .notFound, .foundTab, .connectionsTab: nil
         }
     }
 }

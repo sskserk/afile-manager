@@ -107,6 +107,15 @@ final class PathBarView: NSView, NSTextFieldDelegate {
     func update(folder: URL?, home: URL, active: Bool, isFavorite: Bool?) {
         field.update(folder: folder, home: home, active: active)
         star.state = isFavorite
+        star.isHidden = false
+    }
+
+    /// 030 FR-028: a server folder: the SFTP badge and `user@host:/path` (the tooltip adds the port and the
+    /// connection's name); no favourite star. `badge: false` for the Connections list.
+    func updateRemote(text: String, tooltip: String, active: Bool, badge: Bool = true) {
+        field.updateRemote(text: text, tooltip: tooltip, active: active, badge: badge)
+        star.state = nil
+        star.isHidden = true
     }
 
     override func layout() {
@@ -401,6 +410,13 @@ private final class FolderFieldView: NSView {
     private var active = false
     /// 019: inside a cloud drive the field shows a cloud instead of a folder.
     private var inCloud = false
+    /// 030: a server folder: a server icon and the SFTP badge before the text.
+    private var remote = false
+    private var badge = false
+    private static let badgeAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 9, weight: .bold),
+        .foregroundColor: NSColor.white,
+    ]
     /// 024: where the path text (and the editor) starts.
     static let textX: CGFloat = 26
     /// 024: the editor covers the text; only the box and the icon are drawn.
@@ -436,12 +452,34 @@ private final class FolderFieldView: NSView {
 
     override var isFlipped: Bool { true }
 
+    func updateRemote(text: String, tooltip: String, active: Bool, badge: Bool) {
+        // `user@host:/srv/` dimmed, `site` bold, as a local path.
+        var head = text, tail = ""
+        if let slash = text.lastIndex(of: "/"), text.index(after: slash) != text.endIndex {
+            head = String(text[...slash])
+            tail = String(text[text.index(after: slash)...])
+        }
+        guard !remote || head != parent || tail != name || active != self.active || toolTip != tooltip || badge != self.badge
+        else { return }
+        remote = true
+        self.badge = badge
+        inCloud = false
+        parent = head
+        name = tail
+        self.active = active
+        toolTip = tooltip
+        setAccessibilityValue(badge ? RemoteText.badgeLabel + ", " + text : text)
+        needsDisplay = true
+    }
+
     func update(folder: URL?, home: URL, active: Bool) {
         let parts = folder.map { PathText.split($0, home: home) } ?? ("", "")
         let full = folder.map(PathText.fullPath) ?? ""
         let cloud = folder.map { CloudDrives.locate($0, home: home) != nil } ?? false
-        guard parts.0 != parent || parts.1 != name || active != self.active || toolTip != full || cloud != inCloud
+        guard remote || parts.0 != parent || parts.1 != name || active != self.active || toolTip != full || cloud != inCloud
         else { return }
+        remote = false
+        badge = false
         inCloud = cloud
         parent = parts.0
         name = parts.1
@@ -467,7 +505,8 @@ private final class FolderFieldView: NSView {
         }
         // 018: no accent ring; the tab strip's top edge marks the focused pane. The icon stays tinted.
         let iconColor = active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
-        if let icon = NSImage(systemSymbolName: inCloud ? "icloud.fill" : "folder.fill", accessibilityDescription: nil)?
+        if let icon = NSImage(systemSymbolName: remote ? "server.rack" : inCloud ? "icloud.fill" : "folder.fill",
+                              accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular).applying(.init(paletteColors: [iconColor]))) {
             let size = icon.size
             icon.draw(in: NSRect(x: 8, y: (bounds.height - size.height) / 2, width: size.width, height: size.height))
@@ -494,7 +533,18 @@ private final class FolderFieldView: NSView {
             .paragraphStyle: style,
         ]))
         let height = text.size().height
-        let x = Self.textX
+        var x = Self.textX
+        if badge {
+            // 030: the small SFTP capsule before the address.
+            let label = RemoteText.badge as NSString
+            let size = label.size(withAttributes: Self.badgeAttributes)
+            let capsule = NSRect(x: x, y: ((bounds.height - size.height - 2) / 2).rounded(), width: ceil(size.width) + 8,
+                                 height: ceil(size.height) + 2)
+            NSColor.systemOrange.setFill()
+            NSBezierPath(roundedRect: capsule, xRadius: capsule.height / 2, yRadius: capsule.height / 2).fill()
+            label.draw(at: NSPoint(x: capsule.minX + 4, y: capsule.minY + 1), withAttributes: Self.badgeAttributes)
+            x = capsule.maxX + 6
+        }
         text.draw(in: NSRect(x: x, y: ((bounds.height - height) / 2).rounded(), width: max(bounds.width - x - 8, 0),
                              height: height))
     }

@@ -164,6 +164,24 @@
 			<string>%3$@ de %2$@ archivos</string>
 		</dict>
 	</dict>
+	<key>count.connection</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ conexión</string>
+			<key>many</key>
+			<string>%2$@ conexiones</string>
+			<key>other</key>
+			<string>%2$@ conexiones</string>
+		</dict>
+	</dict>
 	<key>count.dir</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -218,6 +236,24 @@
 			<string>%2$@ carpetas</string>
 		</dict>
 	</dict>
+	<key>count.group</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ grupo</string>
+			<key>many</key>
+			<string>%2$@ grupos</string>
+			<key>other</key>
+			<string>%2$@ grupos</string>
+		</dict>
+	</dict>
 	<key>count.item</key>
 	<dict>
 		<key>NSStringLocalizedFormatKey</key>
@@ -234,6 +270,24 @@
 			<string>%2$@ elementos</string>
 			<key>other</key>
 			<string>%2$@ elementos</string>
+		</dict>
+	</dict>
+	<key>count.sshSession</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ sesión SSH</string>
+			<key>many</key>
+			<string>%2$@ sesiones SSH</string>
+			<key>other</key>
+			<string>%2$@ sesiones SSH</string>
 		</dict>
 	</dict>
 	<key>delete.more</key>
@@ -810,6 +864,78 @@
 			<string>%2$@ líneas</string>
 			<key>other</key>
 			<string>%2$@ líneas</string>
+		</dict>
+	</dict>
+	<key>sftp.lost.minutes</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Conexión perdida hace %2$@ min. La lista muestra lo que había.</string>
+			<key>many</key>
+			<string>Conexión perdida hace %2$@ min. La lista muestra lo que había.</string>
+			<key>other</key>
+			<string>Conexión perdida hace %2$@ min. La lista muestra lo que había.</string>
+		</dict>
+	</dict>
+	<key>sftp.clash.forOthers</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Hacer lo mismo con el otro conflicto</string>
+			<key>many</key>
+			<string>Hacer lo mismo con los otros %2$@ conflictos</string>
+			<key>other</key>
+			<string>Hacer lo mismo con los otros %2$@ conflictos</string>
+		</dict>
+	</dict>
+	<key>sftp.summary.keptOriginals</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Se conservó %2$@ original: cambió o no se pudo comprobar su copia.</string>
+			<key>many</key>
+			<string>Se conservaron %2$@ originales: cambiaron o no se pudieron comprobar sus copias.</string>
+			<key>other</key>
+			<string>Se conservaron %2$@ originales: cambiaron o no se pudieron comprobar sus copias.</string>
+		</dict>
+	</dict>
+	<key>count.menuItem</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ elemento</string>
+			<key>many</key>
+			<string>%2$@ elementos</string>
+			<key>other</key>
+			<string>%2$@ elementos</string>
 		</dict>
 	</dict>
 </dict>

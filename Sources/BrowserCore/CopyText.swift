@@ -12,6 +12,10 @@ public enum CopyText {
     /// (`count.bestand` in Dutch) and showed the raw key in the status bar (fixed 2026-12-02).
     public enum CountNoun: String, CaseIterable, Sendable {
         case file, folder, dir, item
+        /// 030: saved SFTP connections, connection groups, and SSH terminal sessions.
+        case connection, group, sshSession
+        /// 031: the count inside a menu title ("Download 3 Items to …"): English title-cases it.
+        case menuItem
         /// The stringsdict key.
         public var key: String { "count.\(rawValue)" }
     }
