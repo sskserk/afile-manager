@@ -126,10 +126,17 @@ enum ItemActions {
     // MARK: Clipboard
 
     static func copy(_ text: String) {
-        let board = NSPasteboard.general
+        let board = Clipboard.board
         board.clearContents()
         board.setString(text, forType: .string)
     }
+}
+
+/// The pasteboard the app's Copy commands write and its Paste commands read: the general one. Tests put a private
+/// pasteboard here so they never touch the user's clipboard (030 follow-up, full SFTP coverage).
+@MainActor
+enum Clipboard {
+    static var board: NSPasteboard = .general
 }
 
 /// Keys AppKit's standard panels write into the app's own defaults domain on their own

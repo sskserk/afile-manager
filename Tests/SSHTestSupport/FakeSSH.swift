@@ -1,12 +1,15 @@
 import Foundation
-@testable import BrowserCore
+import BrowserCore
 
 // 030 T126 (FR-103): a fake `ssh`/`sftp` for fast session tests with real processes but no server.
 //
 // One shell script plays both programs (`SSHTools(ssh: script, sftp: script)`). It reads its canned answers from
 // `$HOME/fake/` (HOME is one of the few variables the app passes to ssh), so each test writes its own:
 //   master       "ok" (default): create the control socket file and wait; "refuse": print the text in
-//                `master-stderr` and exit 255
+//                `master-stderr` and exit 255; "hang": never sign in (a server that doesn't answer)
+//   password     (030 follow-up) when present, the master signs in with this password first: it asks
+//                `$SSH_ASKPASS "fake@fake.example.com's password: "` (the app's real askpass helper, over its
+//                socket) up to three times, as ssh does, then refuses like a server ("Permission denied (…)")
 //   home         the folder `pwd` prints (default /home/fake)
 //   ls/<path>    what `ls -lnaf` prints after `cd <path>` (path with `/` as `_`); missing: `cd` fails
 //   log          every command line run, appended
@@ -52,6 +55,11 @@ struct FakeSSH {
 
     func remove() { try? FileManager.default.removeItem(atPath: folder) }
 
+    /// How many times the fake master asked for its password.
+    var passwordAsks: Int {
+        ((try? String(contentsOfFile: home + "/fake/asked", encoding: .utf8)) ?? "").split(separator: "\n").count
+    }
+
     static let body = #"""
     #!/bin/sh
     F="$HOME/fake"
@@ -63,8 +71,23 @@ struct FakeSSH {
     *" -O check "*|*" -O exit "*)
         exit 0 ;;
     *" -M "*)
+        if [ -f "$F/password" ]; then
+            want=$(cat "$F/password"); n=0
+            while :; do
+                got=$("$SSH_ASKPASS" "fake@fake.example.com's password: ") || {
+                    echo "fake: askpass ended" >&2; exit 255; }
+                echo "asked" >> "$F/asked"
+                [ "$got" = "$want" ] && break
+                n=$((n+1))
+                if [ $n -ge 3 ]; then
+                    echo "fake@fake.example.com: Permission denied (publickey,password)." >&2; exit 255
+                fi
+                echo "Permission denied, please try again." >&2
+            done
+        fi
         mode=$(cat "$F/master" 2>/dev/null || echo ok)
         if [ "$mode" = refuse ]; then cat "$F/master-stderr" >&2; exit 255; fi
+        if [ "$mode" = hang ]; then trap 'exit 255' TERM INT; while :; do sleep 1 & wait $!; done; fi
         sock=""; prev=""
         for a in "$@"; do [ "$prev" = "-S" ] && sock="$a"; prev="$a"; done
         : > "$sock"

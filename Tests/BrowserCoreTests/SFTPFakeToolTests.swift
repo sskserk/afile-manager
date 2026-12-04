@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T126 (FR-103): SFTPSession with real processes and the fake `ssh`/`sftp` script: fast, no server.
 

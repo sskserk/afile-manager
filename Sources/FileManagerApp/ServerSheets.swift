@@ -303,7 +303,7 @@ final class OperationProgressSheet: NSObject {
     }
 
     func present(on window: NSWindow) {
-        window.beginSheet(panel)
+        window.beginSheet(panel, keeping: self)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: panel.title, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])

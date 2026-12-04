@@ -37,6 +37,8 @@ enum ServerMenuBuilder {
             case .item(let entry):
                 let item = NSMenuItem(title: entry.title, action: selector(entry.item), keyEquivalent: "")
                 item.target = nil
+                // Which item this is (Copy Path and Copy Folder Path, Reload and Reconnect share a selector).
+                item.identifier = identifier(entry.item)
                 item.representedObject = box
                 item.isEnabled = entry.enabled
                 item.state = entry.checked ? .on : .off
@@ -45,6 +47,10 @@ enum ServerMenuBuilder {
             }
         }
         return menu
+    }
+
+    static func identifier(_ item: ServerMenuItem) -> NSUserInterfaceItemIdentifier {
+        NSUserInterfaceItemIdentifier("server.\(item)")
     }
 
     /// The selector of each item: the one its key's menu bar item (or list key) sends.

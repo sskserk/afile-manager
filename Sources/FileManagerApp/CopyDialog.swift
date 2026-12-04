@@ -295,7 +295,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
     // MARK: - Showing
 
     func present(on window: NSWindow) {
-        window.beginSheet(panel)
+        window.beginSheet(panel, keeping: self)
         panel.makeFirstResponder(field)
         if renaming, let editor = field.currentEditor() {
             // The name before its extension, so typing replaces it (008 FR-013).

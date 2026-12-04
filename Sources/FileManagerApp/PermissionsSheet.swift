@@ -86,6 +86,7 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
         factGrid.column(at: 0).xPlacement = .trailing
         factGrid.rowSpacing = 4
         factGrid.columnSpacing = 8
+        factGrid.setContentHuggingPriority(.required, for: .vertical)
 
         // The rwx grid.
         var gridRows: [[NSView]] = [[NSGridCell.emptyContentView] + ["srv.perm.read", "srv.perm.write", "srv.perm.execute"].map {
@@ -112,6 +113,7 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
         let rwx = NSGridView(views: gridRows)
         rwx.columnSpacing = 18
         rwx.rowSpacing = 6
+        rwx.setContentHuggingPriority(.required, for: .vertical)
         for column in 1..<4 { rwx.column(at: column).xPlacement = .center }
 
         octal.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
@@ -178,7 +180,10 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
 
     func present(on window: NSWindow, done: @escaping (Answer?) -> Void) {
         self.done = done
-        window.beginSheet(panel)
+        // 031 T028: as tall as its content, so no gap opens between the fact rows.
+        panel.fitToContent()
+        // 031 T027: nothing else holds this sheet, and its controls' targets are weak; it is kept until it ends.
+        window.beginSheet(panel, keeping: self)
     }
 
     // MARK: Editing

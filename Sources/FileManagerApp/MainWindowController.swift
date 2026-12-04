@@ -11,8 +11,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     NSMenuItemValidation,
     NSSplitViewDelegate
 {
-    private let left: PaneViewController
-    private let right: PaneViewController
+    // Internal (not private) for the app-level tests.
+    let left: PaneViewController
+    let right: PaneViewController
     private let splitView = NSSplitView()
     private var showHidden = false
     /// Runs F5 copies, one at a time (003).
@@ -50,7 +51,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// status.
     private static let minPaneHeight: CGFloat = 280
     /// The viewer or editor shown instead of the panes, and the pane that had the keyboard.
-    private var fileView: ViewerViewController?
+    private(set) var fileView: ViewerViewController?
     private var paneBeforeFileView: PaneViewController?
     /// 013: which side shows Far's Info or Quick View panel, and that panel.
     private var modes = PanelModes()
@@ -125,6 +126,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     }()
     /// 031: an F4 upload is running (a save while it runs uploads again after it).
     private var editUploads: Set<URL> = []
+    /// Copies saved again while their upload ran: uploaded once more when it ends (else that save never reached
+    /// the server; 030 follow-up).
+    private var editUploadsAgain: Set<URL> = []
     /// 030 follow-up (FR-109): the file promises of server tabs' drags to other apps.
     private lazy var promises: RemoteFilePromises = {
         let promises = RemoteFilePromises()
@@ -137,13 +141,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// 030 follow-up (FR-112): the refusal notice already shown during this hover.
     private var lastDropNotice: String?
     /// 030: the open connection sheet.
-    private var connectionSheet: ConnectionSheet?
+    private(set) var connectionSheet: ConnectionSheet?
     /// 030 FR-068: the connect each pane started and still waits for (Esc cancels it).
     fileprivate var pendingConnects: [ObjectIdentifier: ConnectionID] = [:]
     private var connectionsToken: Int?
 
     /// `session`: what to restore (nil: the first-launch state of 001 FR-005 / 004 FR-006).
-    init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook, connections: ConnectionManager) {
+    /// `window`: the window to use (the app-level tests pass one that is never shown); nil makes the usual one.
+    init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook, connections: ConnectionManager,
+         window givenWindow: NSWindow? = nil) {
         self.saver = saver
         self.favorites = favorites
         self.connections = connections
@@ -162,7 +168,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         right = pane(.right)
         if let session { split = PaneSplit(fraction: session.splitFraction) }
 
-        let window = NSWindow(
+        let window = givenWindow ?? NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 680),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered, defer: false)
@@ -1327,8 +1333,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
         disconnect.isEnabled = state.isConnected || state.isConnecting
         let copy = TabMenuItem(L10n.tr("sftp.ctx.copyAddress")) {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(connection.sftpAddress(path: ref.path).url, forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(connection.sftpAddress(path: ref.path).url, forType: .string)
         }
         let duplicate = TabMenuItem(RemoteText.duplicateTabItem) { [unowned pane] in
             if pane.tabs.active.id != id { pane.tabs.select(id) }
@@ -1746,7 +1752,7 @@ extension MainWindowController {
     private func pasteIntoCommandLine() {
         // 031: ⌘V on a server tab with files on the clipboard (copied in Finder) uploads them (F5's upload).
         if activePane.model.showsRemote, uploadFromClipboard(into: activePane) { return }
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        guard let text = Clipboard.board.string(forType: .string) else { return }
         let line = CommandLineKeys.pasteText(text)
         guard !line.isEmpty else { return }
         shell.type(line)
@@ -3316,7 +3322,7 @@ extension MainWindowController: ServerWindowCommands {
 
     /// 031 FR-024: the clipboard's local files (Finder's Copy).
     fileprivate func clipboardFiles() -> [URL] {
-        let urls = NSPasteboard.general.readObjects(forClasses: [NSURL.self],
+        let urls = Clipboard.board.readObjects(forClasses: [NSURL.self],
                                                     options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         return ClipboardFiles.uploadable(urls) { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }
     }
@@ -3413,7 +3419,11 @@ extension MainWindowController: ServerWindowCommands {
 
     private func uploadEdit(copy: URL, ref: RemoteRef, connection: Connection, editor: EditorViewController, force: Bool,
                             expected: @escaping () -> RemoteFileStamp?, landed: @escaping (RemoteFileStamp?) -> Void) {
-        guard let window, !editUploads.contains(copy) else { return }
+        guard let window else { return }
+        guard !editUploads.contains(copy) else {
+            editUploadsAgain.insert(copy)
+            return
+        }
         guard let session = connections.connectedSession(ref.connection) else {
             return editAlert(L10n.tr("srv.edit.uploadFailed", copy.lastPathComponent,
                                      RemoteText.message(.connectionLost, connections.context(ref.connection))), on: window)
@@ -3423,9 +3433,15 @@ extension MainWindowController: ServerWindowCommands {
             let result = await ServerOps.uploadEdited(session, copy: copy, to: ref.path, expected: expected(), force: force,
                                                       tag: ConnectionManager.randomTag(6))
             self.editUploads.remove(copy)
+            let again = self.editUploadsAgain.remove(copy) != nil
             switch result {
             case .uploaded(let stamp):
                 landed(stamp)
+                if again {
+                    // The copy changed while it went up: its newest text goes up too.
+                    return self.uploadEdit(copy: copy, ref: ref, connection: connection, editor: editor, force: false,
+                                           expected: expected, landed: landed)
+                }
                 let time = Date().formatted(date: .omitted, time: .shortened)
                 if self.fileView === editor {
                     window.subtitle = L10n.tr("srv.edit.uploaded", copy.lastPathComponent, connection.name, time)

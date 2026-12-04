@@ -78,20 +78,36 @@ import Testing
     }
 
     @MainActor @Test func burstSettlesOnce() async throws {
-        // A long delay against short steps, so a busy test machine can't fire early.
+        // A held arrow key: a move every few ms; nothing fires until it stops, then the last key fires once.
+        // Checked against the clock rather than assumed: on a busy machine (a full parallel `swift test`) the main
+        // thread can stall for longer than the delay between two moves, and then the gate is right to fire the
+        // key that was pending that long. What must never happen: a key firing before it was pending `delay`, a
+        // key firing although the next move came within `delay`, or the last key not firing exactly once.
+        let delay = Duration.milliseconds(600)
         let gate = SettleGate<Int>(delay: .milliseconds(600))
-        var fired: [Int] = []
-        gate.submit(0, urgency: .now) { fired.append($0) }
-        // A held arrow key: a move every few ms; nothing fires until it stops.
+        let clock = ContinuousClock()
+        var fired: [(key: Int, at: ContinuousClock.Instant)] = []
+        var submitted: [Int: ContinuousClock.Instant] = [:]
+        gate.submit(0, urgency: .now) { fired.append(($0, clock.now)) }
         for key in 1...8 {
-            gate.submit(key, urgency: .settle) { fired.append($0) }
+            submitted[key] = clock.now
+            gate.submit(key, urgency: .settle) { fired.append(($0, clock.now)) }
             try await Task.sleep(for: .milliseconds(5))
         }
-        #expect(fired == [0])
-        #expect(gate.isPending)
-        try await Task.sleep(for: .milliseconds(1500))
-        #expect(fired == [0, 8])
-        #expect(gate.fireCount == 2)
+        // Bounded wait for the last key (a hang fails here, not a slow machine).
+        let end = clock.now + .seconds(20)
+        while fired.last?.key != 8, clock.now < end { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(fired.first?.key == 0)
+        #expect(fired.last?.key == 8, "the last key fired: \(fired.map(\.key))")
+        #expect(fired.filter { $0.key == 8 }.count == 1)
+        for (key, at) in fired.dropFirst() {
+            let pending = at - submitted[key]!
+            #expect(pending >= delay, "key \(key) fired after \(pending), before the delay")
+            if key < 8, let next = submitted[key + 1] {
+                #expect(next - submitted[key]! >= delay, "key \(key) fired although the next move came sooner")
+            }
+        }
+        #expect(gate.fireCount == fired.count)
         #expect(!gate.isPending)
     }
 

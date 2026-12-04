@@ -156,6 +156,16 @@ public struct TransferPlan: Sendable, Equatable {
     public var completeTops: Set<String> = []
 
     public var totalBytes: Int64 { files.reduce(0) { $0 + max($1.item.size ?? 0, 0) } }
+
+    /// The name the first selected item (of `items`, in walk order) has at the destination: the destination
+    /// pane's cursor goes there (FR-041). A file inside a selected folder never counts: it isn't in that list.
+    public func landedName(_ items: [WalkedItem]) -> String? {
+        for top in items where top.relative.count == 1 {
+            if let file = files.first(where: { $0.item.source == top.source }) { return TransferPath.name(file.target) }
+            if let folder = folders.first(where: { $0.item.source == top.source }) { return TransferPath.name(folder.target) }
+        }
+        return nil
+    }
 }
 
 /// Builds the plan: targets, merges, clashes and their answers, Keep both names (FR-083, FR-084).

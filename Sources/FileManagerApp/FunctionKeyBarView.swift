@@ -27,7 +27,7 @@ enum FunctionKeyPalette {
 final class FunctionKeyBarView: NSView {
     static let height: CGFloat = 26
 
-    private var cells: [FunctionKeyCell] = []
+    private(set) var cells: [FunctionKeyCell] = []
     private var buttons: [FunctionKeyCellButton] = []
 
     override init(frame frameRect: NSRect) {

@@ -150,7 +150,8 @@ final class DownloadSheet: NSObject {
     }
 
     func present(on window: NSWindow) {
-        window.beginSheet(panel)
+        panel.fitToContent()
+        window.beginSheet(panel, keeping: self)
         watchFolder()
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: panel.title, .priority: NSAccessibilityPriorityLevel.medium.rawValue,

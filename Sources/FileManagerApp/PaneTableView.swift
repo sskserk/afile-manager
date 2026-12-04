@@ -208,8 +208,8 @@ final class PaneTableView: NSTableView {
         if item.action == #selector(selectAll(_:)) { return numberOfRows > 0 }
         if item.action == #selector(paste(_:)) {
             // 031: files copied in Finder upload on a server tab (⌘V).
-            let files = NSPasteboard.general.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
-            return onPaste != nil && (NSPasteboard.general.string(forType: .string) != nil || files)
+            let files = Clipboard.board.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            return onPaste != nil && (Clipboard.board.string(forType: .string) != nil || files)
         }
         return super.validateUserInterfaceItem(item)
     }

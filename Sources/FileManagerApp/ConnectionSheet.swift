@@ -99,7 +99,9 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
 
     func present(on window: NSWindow, completion: @escaping (Outcome?) -> Void) {
         self.completion = completion
-        window.beginSheet(panel)
+        // No gap between the rows (031 follow-up, T035); `validate` keeps it so as rows come and go.
+        panel.fitToContent()
+        window.beginSheet(panel, keeping: self)
         panel.makeFirstResponder(nameField)
     }
 
@@ -167,6 +169,9 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
 
         let portLabel = NSTextField(labelWithString: L10n.tr("sftp.sheet.port"))
         hostField.setAccessibilityLabel(L10n.tr("sftp.sheet.host"))
+        // In a row of their own with a button or a unit, so `row` can't label them (VoiceOver read them unnamed).
+        keyField.setAccessibilityLabel(L10n.tr("sftp.sheet.keyFile"))
+        timeoutField.setAccessibilityLabel(L10n.tr("sftp.sheet.timeout"))
         portField.setAccessibilityLabel(L10n.tr("sftp.sheet.port"))
         let hostRow = NSStackView(views: [hostField, portLabel, portField])
         hostRow.spacing = 6
@@ -340,6 +345,7 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         connectButton.isEnabled = issues.isEmpty
         testButton.isHidden = test == nil
         testButton.isEnabled = testing || issues.isEmpty
+        panel.fitToContent()
         return issues
     }
 
@@ -446,6 +452,7 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         resultLabel.stringValue = text ?? ""
         resultLabel.isHidden = text == nil
         resultLabel.textColor = failed ? .systemRed : .secondaryLabelColor
+        panel.fitToContent()
         if let text {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
                 .announcement: text, .priority: NSAccessibilityPriorityLevel.high.rawValue,

@@ -213,7 +213,7 @@ final class ClashPrompt: NSObject {
 
     func present(on window: NSWindow) {
         panel.armedAt = ProcessInfo.processInfo.systemUptime + 0.4
-        window.beginSheet(panel)
+        window.beginSheet(panel, keeping: self)
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: CopyText.promptTitle, .priority: NSAccessibilityPriorityLevel.high.rawValue,
         ])

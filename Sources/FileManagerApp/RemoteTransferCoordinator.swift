@@ -193,8 +193,8 @@ final class RemoteTransferCoordinator {
             draw()
             let result = try await execute(plan, request: request, session: session, summary: &summary)
             kept = result
-            outcome.landedName = plan.files.first.map { TransferPath.name($0.target) }
-                ?? plan.folders.first.map { TransferPath.name($0.target) }
+            // A selected item's name there (was the first planned file's: inside a folder, not in the list).
+            outcome.landedName = plan.landedName(walk.items)
             outcome.finishedNames = walk.items.filter { $0.relative.count == 1 && plan.completeTops.contains($0.source) }
                 .map(\.name)
             ending = .done

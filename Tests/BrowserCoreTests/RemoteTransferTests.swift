@@ -23,6 +23,22 @@ import Testing
                         calendar: Calendar(identifier: .gregorian), existing: { existing[$0] })
     }
 
+    // MARK: Where the cursor lands (FR-041; 030 follow-up, full SFTP test coverage)
+
+    /// The first selected item's name at the destination, never a file inside a selected folder (it was the first
+    /// planned file: `deep.txt` of `dir/inner/`, not in the destination's list, so the cursor stayed on `..`).
+    @Test func landedNameIsTheFirstSelectedItem() {
+        let items = [folder(["dir"]), folder(["dir", "inner"]), file(["dir", "inner", "deep.txt"]), file(["one.txt"])]
+        #expect(planner(items).plan(answers: [:]).landedName(items) == "dir")
+        // A skipped first item: the next one; a Keep both name: the new name.
+        let clash = [file(["a.txt"]), file(["b.txt"])]
+        let existing = ["/srv/a.txt": ExistingFacts(isFolder: false, size: 1, modified: day),
+                        "/srv/b.txt": ExistingFacts(isFolder: false, size: 1, modified: day)]
+        let p = planner(clash, existing: existing)
+        #expect(p.plan(answers: [0: .skip, 1: .keepBoth]).landedName(clash) == "b (1).txt")
+        #expect(p.plan(answers: [0: .skip, 1: .skip]).landedName(clash) == nil)
+    }
+
     // MARK: Keep both always (030 follow-up FR-109: file promises)
 
     @Test func keepBothAlwaysNeverAsksReplacesOrMerges() {

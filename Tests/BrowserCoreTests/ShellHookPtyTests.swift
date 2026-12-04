@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 /// 016: the zsh session hook on a real `/bin/zsh` in a pty. The shell gets a throwaway HOME (with a
 /// tiny `.zshrc`) in a temp folder and `HISTFILE=/dev/null`, so the user's dotfiles, history and

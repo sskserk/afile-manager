@@ -28,6 +28,15 @@ final class ConnectionPrompts: PromptPresenter {
         return nextID
     }
 
+    /// `cancelAll` also closes `alert` (else its sheet stayed up, answering nothing: 030 follow-up).
+    private func closeOnCancel(_ id: Int, _ alert: NSAlert) {
+        guard let cancel = pending[id] else { return }
+        pending[id] = { [weak alert] in
+            cancel()
+            if let sheet = alert?.window, let parent = sheet.sheetParent { parent.endSheet(sheet, returnCode: .cancel) }
+        }
+    }
+
     /// Runs `done` once: either from the sheet or from `cancelAll`.
     private func once<T>(_ done: @escaping (T) -> Void, cancelValue: T) -> (id: Int, call: (T) -> Void) {
         var called = false
@@ -47,7 +56,7 @@ final class ConnectionPrompts: PromptPresenter {
     // MARK: Host key (FR-069)
 
     func askHostKey(_ question: HostKeyQuestion, done: @escaping (Bool, Bool) -> Void) {
-        let finish = once({ (answer: (Bool, Bool)) in done(answer.0, answer.1) }, cancelValue: (false, false)).call
+        let (id, finish) = once({ (answer: (Bool, Bool)) in done(answer.0, answer.1) }, cancelValue: (false, false))
         guard let host else { return finish((false, false)) }
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -64,12 +73,13 @@ final class ConnectionPrompts: PromptPresenter {
         alert.beginSheetModal(for: host) { response in
             finish((response == .alertFirstButtonReturn, remember.state == .on))
         }
+        closeOnCancel(id, alert)
     }
 
     // MARK: Secrets (FR-070, FR-071)
 
     func askSecret(_ prompt: SecretPrompt, done: @escaping (String?, Bool) -> Void) {
-        let finish = once({ (answer: (String?, Bool)) in done(answer.0, answer.1) }, cancelValue: (nil, false)).call
+        let (id, finish) = once({ (answer: (String?, Bool)) in done(answer.0, answer.1) }, cancelValue: (nil, false))
         guard let host else { return finish((nil, false)) }
         let alert = NSAlert()
         alert.messageText = prompt.title
@@ -108,6 +118,7 @@ final class ConnectionPrompts: PromptPresenter {
             field.stringValue = ""
             finish((secret, accepted && box?.state == .on))
         }
+        closeOnCancel(id, alert)
     }
 
     // MARK: Changed host key (FR-072)
@@ -142,8 +153,8 @@ final class ConnectionPrompts: PromptPresenter {
         copy.keyEquivalent = ""
         alert.beginSheetModal(for: host) { response in
             guard response == .alertSecondButtonReturn else { return }
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(fixHost.fixCommand, forType: .string)
+            Clipboard.board.clearContents()
+            Clipboard.board.setString(fixHost.fixCommand, forType: .string)
         }
     }
 

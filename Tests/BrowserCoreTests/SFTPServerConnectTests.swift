@@ -1,13 +1,14 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T120 (FR-100): connecting to a real local sshd: the master, its control socket, host keys.
 
 @Suite("SFTP real server: connect") @MainActor
 struct SFTPServerConnectTests {
     @Test func connectsWithAKeyAndFindsHome() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         let started = ContinuousClock.now
@@ -22,13 +23,15 @@ struct SFTPServerConnectTests {
         var info = stat()
         #expect(lstat(rig.paths.controlSocket, &info) == 0)
         #expect(info.st_mode & S_IFMT == S_IFSOCK)
-        #expect(took < .seconds(10))
+        // Not stuck behind ConnectTimeout (10 s) and its fallbacks: well under the rig's 20 s bound even when a full
+        // parallel `swift test` loads the machine (a real hang fails in `rig.connected()` first).
+        #expect(took < .seconds(18), "connect took \(took)")
         // `ssh -G` ran: the resolved user is the server's user.
         #expect(rig.session.resolved?.user == server.user)
     }
 
     @Test func startFolderIsUsedOrReportedMissing() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("start")
         let rig = try SessionRig(server: server, connection: server.connection(startFolder: folder))
         defer { rig.close() }
@@ -45,7 +48,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func unknownHostKeyTrustedIsWrittenToThePrivateFileOnly() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, trustHost: false)
         defer { rig.close() }
@@ -71,7 +74,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func unknownHostKeyRejectedDoesNotConnect() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, trustHost: false)
         defer { rig.close() }
@@ -87,7 +90,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func changedHostKeyIsRefusedWithoutAQuestion() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server, trustHost: false)
         defer { rig.close() }
         // known_hosts holds another key for this host and port.
@@ -110,7 +113,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func wrongKeyIsSignInRefused() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         let stranger = rig.folder + "/stranger"
@@ -121,7 +124,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func refusedPortFailsFast() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         var connection = server.connection()
         connection.port = 1 // nothing listens there
         let rig = try SessionRig(server: server, connection: connection)
@@ -131,7 +134,7 @@ struct SFTPServerConnectTests {
     }
 
     @Test func connectingTwiceSharesOneMaster() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         async let first = rig.connect()

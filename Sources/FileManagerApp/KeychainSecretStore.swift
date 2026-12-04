@@ -8,7 +8,21 @@ import BrowserCore
 /// widened.
 @MainActor
 final class KeychainSecretStore: SecretStore {
+    /// Tests only: a throwaway keychain file instead of the user's default keychains (never the login keychain).
+    private let keychain: SecKeychain?
+
+    init(keychain: SecKeychain? = nil) {
+        self.keychain = keychain
+    }
+
+    /// The item's attributes, limited to the test keychain when there is one.
     private func query(_ key: SecretKey) -> [String: Any] {
+        var query = baseQuery(key)
+        if let keychain { query[kSecMatchSearchList as String] = [keychain] }
+        return query
+    }
+
+    private func baseQuery(_ key: SecretKey) -> [String: Any] {
         switch key {
         case .password(let host, let user, let port):
             return [
@@ -63,7 +77,8 @@ final class KeychainSecretStore: SecretStore {
         let status = SecItemUpdate(base as CFDictionary, update as CFDictionary)
         if status == errSecSuccess { return }
         guard status == errSecItemNotFound else { throw KeychainError(status: status) }
-        var add = base
+        var add = baseQuery(key)
+        if let keychain { add[kSecUseKeychain as String] = keychain }
         add[kSecValueData as String] = secret
         add[kSecAttrLabel as String] = key.label()
         let added = SecItemAdd(add as CFDictionary, nil)

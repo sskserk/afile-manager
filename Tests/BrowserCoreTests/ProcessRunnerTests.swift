@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T129: the live process runner delivers every exit, even with many processes at once (found against a real
 // server: the end of a pipe was lost under load and a connect or listing never finished).

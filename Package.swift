@@ -22,6 +22,11 @@ let package = Package(
         .executableTarget(
             name: "FileManagerApp",
             dependencies: ["BrowserCore", .product(name: "SwiftTerm", package: "SwiftTerm")]),
-        .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore"]),
+        // Test-only: the local sshd, the fake ssh and the session rig, shared by both test targets (030 follow-up:
+        // full SFTP test coverage). Never part of the app.
+        .target(name: "SSHTestSupport", dependencies: ["BrowserCore"], path: "Tests/SSHTestSupport"),
+        .testTarget(name: "BrowserCoreTests", dependencies: ["BrowserCore", "SSHTestSupport"]),
+        // The AppKit layer's sheets, dialogs and menus, in-process with offscreen windows (031 follow-up).
+        .testTarget(name: "FileManagerAppTests", dependencies: ["FileManagerApp", "BrowserCore", "SSHTestSupport"]),
     ]
 )

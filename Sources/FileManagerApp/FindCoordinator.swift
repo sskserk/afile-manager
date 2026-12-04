@@ -67,7 +67,7 @@ final class FindCoordinator {
         let sheet = makeSheet()
         phase = .form
         sheet.showForm(query: lastQuery, context: host.context())
-        window.beginSheet(sheet.panel)
+        window.beginSheet(sheet.panel, keeping: sheet)
         sheet.announce(FindText.title)
     }
 
@@ -76,7 +76,7 @@ final class FindCoordinator {
         guard let window, phase == .closed, window.attachedSheet == nil else { return }
         let sheet = makeSheet()
         lastQuery = list.query
-        window.beginSheet(sheet.panel)
+        window.beginSheet(sheet.panel, keeping: sheet)
         start(list.query, roots: list.roots)
     }
 
@@ -227,7 +227,7 @@ final class FindCoordinator {
     func fileViewClosed() {
         guard phase == .aside, let window, let sheet else { return }
         phase = asideFrom
-        window.beginSheet(sheet.panel)
+        window.beginSheet(sheet.panel, keeping: sheet)
         if phase == .finished {
             sheet.setEnded(line: FindText.endLine(summary))
         } else {

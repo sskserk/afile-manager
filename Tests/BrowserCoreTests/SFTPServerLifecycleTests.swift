@@ -1,13 +1,14 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T124 (FR-100): drops, reconnects, concurrency and cleanup against a real server.
 
 @Suite("SFTP real server: lifecycle") @MainActor
 struct SFTPServerLifecycleTests {
     @Test func serverStopMidSessionIsALostConnectionThenReconnectWorks() async throws {
-        let server = try LocalSSHServer.startOrSkip()
+        let server = try await LocalSSHServer.startOrSkip()
         defer { server.stop() }
         let folder = try server.makeFolder("drop")
         try server.seed(folder, ["a.txt": .file("a")])
@@ -28,17 +29,17 @@ struct SFTPServerLifecycleTests {
         // Work asked for now fails at once.
         #expect(try await rig.list(folder) == .failure(.connectionLost))
 
-        try server.restart()
+        try await server.restart()
         let again = try await rig.connected()
         #expect(again.home == LocalSSHServer.canonical(SSHCommandLine.userHome))
         #expect(try await rig.names(folder) == ["a.txt"])
     }
 
     @Test func serverStopDuringAListingEndsIt() async throws {
-        let server = try LocalSSHServer.startOrSkip()
+        let server = try await LocalSSHServer.startOrSkip()
         defer { server.stop() }
         let folder = try server.makeFolder("dropwhile")
-        for index in 0..<4000 { FileManager.default.createFile(atPath: folder + "/f\(index)", contents: nil) }
+        await server.makeFiles(folder, count: 4000) { "f\($0)" }
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         try await rig.connected()
@@ -55,18 +56,19 @@ struct SFTPServerLifecycleTests {
     }
 
     @Test func refusedWhileTheServerIsDown() async throws {
-        let server = try LocalSSHServer.startOrSkip()
+        let server = try await LocalSSHServer.startOrSkip()
         defer { server.stop() }
         server.stop()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         let started = ContinuousClock.now
         #expect(try await rig.connect() == .failure(.refused))
-        #expect(ContinuousClock.now - started < .seconds(5))
+        // 7 s, not 5: a refused connect is quick, but a full parallel `swift test` can add seconds (031 follow-up).
+        #expect(ContinuousClock.now - started < .seconds(7))
     }
 
     @Test func manyListingsAtOnceOverOneMaster() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("many")
         var expected: [String: [String]] = [:]
         for index in 0..<10 {
@@ -99,7 +101,7 @@ struct SFTPServerLifecycleTests {
     }
 
     @Test func stopOneListingLeavesTheOthers() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("stop")
         try server.seed(folder, ["a": .file("a")])
         let rig = try SessionRig(server: server)
@@ -114,7 +116,7 @@ struct SFTPServerLifecycleTests {
     }
 
     @Test func disconnectLeavesNoProcessAndNoSocket() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         try await rig.connected()
@@ -134,7 +136,7 @@ struct SFTPServerLifecycleTests {
 
     @Test func socketPathsFitTheRealLimit() async throws {
         // The longest run folder the app accepts still works with the real ssh (its bind adds 17 bytes).
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let base = "/private/tmp/afm-" + LocalSSHServer.randomTag(4)
         let padding = SessionPaths.maxControlSocketBytes - base.utf8.count - "/x/c-XXXXXX".utf8.count
         let folder = base + "/" + String(repeating: "p", count: padding) + "x"

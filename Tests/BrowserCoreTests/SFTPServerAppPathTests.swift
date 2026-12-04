@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T125 (FR-101): the app's own path when the user opens a saved connection, against a real server:
 // MainWindowController.connect's sequence over the real ConnectionManager (askpass socket, prompt rules, run
@@ -65,7 +66,7 @@ struct SFTPServerAppPathTests {
     }
 
     @Test func openASavedConnectionAndBrowse() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("app")
         try server.seed(folder, ["docs/readme.txt": .file("read me"), "photo.jpg": .bytes(2048), "link": .link("docs")])
         let connection = server.connection(name: "App path", startFolder: folder)
@@ -127,7 +128,7 @@ struct SFTPServerAppPathTests {
     }
 
     @Test func firstConnectAsksForTheHostKeyAndRemembersIt() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let folder = try server.makeFolder("trust")
         let connection = server.connection(name: "Trust", startFolder: folder)
@@ -157,7 +158,7 @@ struct SFTPServerAppPathTests {
     }
 
     @Test func notTrustedLeavesThePaneNotConnected() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let connection = server.connection(name: "Refuse")
         let app = try AppRig(server: server, connection: connection, trustHost: false)
@@ -170,7 +171,7 @@ struct SFTPServerAppPathTests {
     }
 
     @Test func passphraseKeyThroughTheSheetsAndKeychainRules() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let folder = try server.makeFolder("ppapp")
         let connection = server.connection(name: "Key with passphrase", key: server.passphraseKey, startFolder: folder)
@@ -198,7 +199,7 @@ struct SFTPServerAppPathTests {
     }
 
     @Test func testConnectionButtonReportsSuccessAndFailure() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let connection = server.connection(name: "Sheet test")
         let app = try AppRig(server: server, connection: connection, trustHost: true)
         defer { app.close() }

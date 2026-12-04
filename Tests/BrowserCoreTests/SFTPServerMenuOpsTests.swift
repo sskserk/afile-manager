@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 031 (T010, SC-002): every new server operation of the right-click menu against a real OpenSSH server
 // (`LocalSSHServer`), through the same `ServerOps` functions the app calls.
@@ -28,7 +29,7 @@ struct SFTPServerMenuOpsTests {
 
     /// A connected rig and a fresh server folder.
     private func connected(_ name: String, server: LocalSSHServer? = nil) async throws -> (SessionRig, String) {
-        let server = try server ?? LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip(server)
         let folder = try server.makeFolder(name)
         let rig = try SessionRig(server: server)
         try await rig.connected()
@@ -84,7 +85,7 @@ struct SFTPServerMenuOpsTests {
     }
 
     @Test func probeOnAnSFTPOnlyServerSaysNo() async throws {
-        let server = try LocalSSHServer.startOrSkip(sftpOnly: true)
+        let server = try await LocalSSHServer.startOrSkip(sftpOnly: true)
         defer { server.stop() }
         let (rig, folder) = try await connected("sftponly", server: server)
         defer { rig.close() }
@@ -104,7 +105,7 @@ struct SFTPServerMenuOpsTests {
     }
 
     @Test func connectionManagerProbesAfterConnect() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SFTPServerAppPathTests.AppRig(server: server, connection: server.connection(), trustHost: true)
         defer { rig.close() }
         let id = try #require(rig.book.list.connections.first?.id)

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 /// 006: FileManager's selection rules (spec Clarifications, research R2).
 @Suite struct SelectionTests {
@@ -410,7 +411,8 @@ import Testing
 
     @Test func selectAllOfTenThousandIsFast() async throws {
         let tree = try TempTree()
-        for i in 0..<10_000 { FileManager.default.createFile(atPath: tree.root.appending(path: "f\(i)").path, contents: nil) }
+        // Off the main actor: 10,000 files take seconds on a busy machine and would stall every other main-actor test.
+        await LocalSSHServer.makeFiles(tree.root.path, count: 10_000) { "f\($0)" }
         let model = await make(tree)
         let clock = ContinuousClock()
         let took = clock.measure {

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T121 (FR-100): a passphrase-protected key, answered through the built app executable in its askpass helper
 // mode (ssh → helper → private socket → the session's prompt rules), against a real server.
@@ -8,7 +9,7 @@ import Testing
 @Suite("SFTP real server: askpass") @MainActor
 struct SFTPServerAskPassTests {
     @Test func rightPassphraseConnects() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, connection: server.connection(key: server.passphraseKey))
         defer { rig.close() }
@@ -23,7 +24,7 @@ struct SFTPServerAskPassTests {
     }
 
     @Test func wrongPassphraseIsAskedAgainThenRefused() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, connection: server.connection(key: server.passphraseKey))
         defer { rig.close() }
@@ -37,7 +38,7 @@ struct SFTPServerAskPassTests {
     }
 
     @Test func wrongThenRightPassphrase() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, connection: server.connection(key: server.passphraseKey))
         defer { rig.close() }
@@ -47,7 +48,7 @@ struct SFTPServerAskPassTests {
     }
 
     @Test func cancelEndsTheConnectAsCancelled() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let rig = try SessionRig(server: server, connection: server.connection(key: server.passphraseKey))
         defer { rig.close() }
@@ -60,7 +61,7 @@ struct SFTPServerAskPassTests {
     }
 
     @Test func passphraseFromTheSavedSecretsThroughPromptPolicy() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         _ = try LocalSSHServer.appExecutableOrSkip()
         let connection = Connection(name: "pp", host: server.host, port: server.port, user: server.user,
                                     auth: .keyFile(path: server.passphraseKey, savePassphrase: true),

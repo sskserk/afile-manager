@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import BrowserCore
+import BrowserCore
 
 // 030 FR-100: one real `SFTPSession` against a `LocalSSHServer`, wired the way `ConnectionManager` wires it (a run
 // folder, the askpass socket routing to the session, the live process runner), with a throwaway HOME.

@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T123 (FR-100): file operations against a real server: the exact scripts the app sends.
 
@@ -17,7 +18,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func downloadKeepsBytesAndDate() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("get")
         try server.seed(folder, ["odd name *?.bin": .bytes(300_001)])
         let stamp = Date(timeIntervalSince1970: 1_650_000_000)
@@ -38,7 +39,7 @@ struct SFTPServerOperationTests {
 
     @Test func downloadThroughTheConnectionManagerPath() async throws {
         // F3: ConnectionManager.download runs the same `get` on a held session.
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("f3")
         try server.seed(folder, ["view me.txt": .file("contents")])
         let rig = try SessionRig(server: server)
@@ -51,7 +52,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func uploadToATemporaryNameThenLand() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("put")
         let rig = try SessionRig(server: server)
         defer { rig.close() }
@@ -76,7 +77,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func overwriteReplacesOnlyWhenAsked() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("overwrite")
         try server.seed(folder, ["a.txt": .file("old"), ".a.txt.afm-1": .file("new"), ".a.txt.afm-2": .file("newer")])
         let rig = try SessionRig(server: server)
@@ -107,7 +108,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func renameMkdirRemove() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("ops")
         try server.seed(folder, ["file.txt": .file("f"), "full/inner.txt": .file("i")])
         let rig = try SessionRig(server: server)
@@ -139,7 +140,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func recursiveDeleteFromAWalk() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("tree")
         try server.seed(folder, ["top/a.txt": .file("a"), "top/sub/b.txt": .file("b"), "top/sub/deep/c.txt": .file("c"),
                                  "top/empty": .folder, "top/link": .link("sub")])
@@ -159,7 +160,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func downloadAFolderTreeWithThePlanner() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("dl")
         try server.seed(folder, ["site/index.html": .file("<h1>"), "site/css/a b.css": .file("body{}"), "site/empty": .folder])
         let rig = try SessionRig(server: server)
@@ -190,7 +191,7 @@ struct SFTPServerOperationTests {
     /// 030 follow-up FR-109 (T135): a file promise downloads into the folder the receiving app names, which may
     /// already hold the same names: Keep both names for the file and the folder, nothing replaced or merged.
     @Test func promisedDownloadIntoAnArbitraryFolderKeepsBoth() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("promise")
         try server.seed(folder, ["notes.txt": .file("server notes"), "site/index.html": .file("<h1>"),
                                  "site/css/a.css": .file("body{}")])
@@ -237,7 +238,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func moveWithinTheServer() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("mv")
         try server.seed(folder, ["a.txt": .file("a"), "dest/a.txt": .file("there"), "b": .folder, "dest": .folder])
         let rig = try SessionRig(server: server)
@@ -256,7 +257,7 @@ struct SFTPServerOperationTests {
     }
 
     @Test func serverCapabilitiesAreKnown() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         try await rig.connected()

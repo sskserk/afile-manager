@@ -59,7 +59,7 @@ final class DeleteCoordinator {
             MainActor.assumeIsolated {
                 guard let self, self.operation === operation, !self.quitting else { return }
                 sheet.isShown = true
-                window.beginSheet(sheet.panel)
+                window.beginSheet(sheet.panel, keeping: sheet)
             }
         }
         let latest = LatestProgress()

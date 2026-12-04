@@ -175,7 +175,7 @@ final class DeleteDialog: NSObject {
 
     func present(on window: NSWindow) {
         arm()
-        window.beginSheet(panel)
+        window.beginSheet(panel, keeping: self)
         panel.makeFirstResponder(confirmButton)
         announce(titleLabel.stringValue + (warning.isHidden ? "" : ". " + warning.stringValue))
         startFolderCheck()

@@ -93,7 +93,7 @@ final class CopyCoordinator {
         sheet.onCancel = { [weak self] in self?.cancel() }
         self.operation = operation
         progressSheet = sheet
-        window.beginSheet(sheet.panel)
+        window.beginSheet(sheet.panel, keeping: sheet)
 
         let callbacks = CopyCallbacks(
             progress: { progress in

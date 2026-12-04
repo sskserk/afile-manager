@@ -101,7 +101,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private let statusBar = PaneStatusBar()
     /// 027: the quick search box over the status bar, and its state (nil: closed) with the folder it searches.
     private let quickSearchBar = QuickSearchBar()
-    private var quickSearch: QuickSearch?
+    private(set) var quickSearch: QuickSearch?
     private var quickSearchFolder: URL?
     /// 023: a folder's size, only when an explicit calculation already found it (013); never computes one.
     var knownFolderBytes: ((URL) -> Int64?)?
@@ -759,7 +759,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         return true
     }
 
-    private func openQuickSearch() {
+    func openQuickSearch() {
         guard quickSearch == nil else { return }
         quickSearch = QuickSearch()
         quickSearchFolder = model.folder
@@ -775,7 +775,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         quickSearchBar.isHidden = true
     }
 
-    private func typeIntoQuickSearch(_ text: String) {
+    func typeIntoQuickSearch(_ text: String) {
         guard var search = quickSearch else { return }
         let row = search.type(text, names: searchNames, cursor: searchCursor)
         quickSearch = search
@@ -799,7 +799,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// ⌘V while open: the clipboard's first line, control characters as spaces.
     private func pasteIntoQuickSearch() {
-        guard let text = NSPasteboard.general.string(forType: .string) else { return }
+        guard let text = Clipboard.board.string(forType: .string) else { return }
         typeIntoQuickSearch(CommandLineKeys.pasteText(text))
     }
 

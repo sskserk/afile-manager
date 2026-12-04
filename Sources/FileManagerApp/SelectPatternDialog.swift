@@ -83,7 +83,8 @@ final class SelectPatternDialog: NSObject, NSTextFieldDelegate {
     }
 
     func present(on window: NSWindow) {
-        window.beginSheet(panel)
+        panel.fitToContent()
+        window.beginSheet(panel, keeping: self)
         panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
     }

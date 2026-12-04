@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import BrowserCore
+import BrowserCore
 
 // 030 FR-098–FR-102 (research R20a): a real OpenSSH server for ordinary unit tests.
 //
@@ -81,19 +81,41 @@ final class LocalSSHServer: @unchecked Sendable {
     nonisolated(unsafe) private static var sharedForExit: LocalSSHServer?
 
     /// The process's server, started on first use; the calling test is skipped (with the reason) if it can't run.
-    static func sharedOrSkip() throws -> LocalSSHServer {
-        switch shared {
+    /// Started off the main actor: `ssh-keygen` and sshd's start take a while on a busy machine, and every
+    /// `@MainActor` test of the process would wait for them (030 follow-up: a ~6 s main-thread block).
+    static func sharedOrSkip() async throws -> LocalSSHServer {
+        // On a queue of its own, never on the cooperative pool: the first caller starts the server inside the lazy
+        // static's dispatch_once; other callers blocking in that once would fill the pool's few threads, and
+        // `runTool`'s readers would then never run (a deadlock seen in a full run).
+        let result = await withCheckedContinuation { continuation in
+            startQueue.async { continuation.resume(returning: shared) }
+        }
+        switch result {
         case .success(let server): return server
         case .failure(let error): try Test.cancel("Local sshd unavailable: \(error.description)")
         }
     }
 
+    /// `given`, else the shared server.
+    static func sharedOrSkip(_ given: LocalSSHServer?) async throws -> LocalSSHServer {
+        if let given { return given }
+        return try await sharedOrSkip()
+    }
+
     /// A private server for one test (stop / restart). Skips the test when sshd can't run.
-    static func startOrSkip(sftpOnly: Bool = false) throws -> LocalSSHServer {
-        do {
-            return try LocalSSHServer(sftpOnly: sftpOnly)
-        } catch let error as SSHServerUnavailable {
-            try Test.cancel("Local sshd unavailable: \(error.description)")
+    static func startOrSkip(sftpOnly: Bool = false) async throws -> LocalSSHServer {
+        let made: Result<LocalSSHServer, SSHServerUnavailable> = await offTheMainActor {
+            do {
+                return .success(try LocalSSHServer(sftpOnly: sftpOnly))
+            } catch let error as SSHServerUnavailable {
+                return .failure(error)
+            } catch {
+                return .failure(SSHServerUnavailable(description: "\(error)"))
+            }
+        }
+        switch made {
+        case .success(let server): return server
+        case .failure(let error): try Test.cancel("Local sshd unavailable: \(error.description)")
         }
     }
 
@@ -139,10 +161,33 @@ final class LocalSSHServer: @unchecked Sendable {
         wrapper.waitUntilExit()
     }
 
-    /// Starts it again on the same port with the same keys.
-    func restart() throws {
-        stop()
-        try launch(fixedPort: port)
+    /// Starts it again on the same port with the same keys (off the main actor: it waits for sshd's ready line).
+    func restart() async throws {
+        let failure: Error? = await Self.offTheMainActor { [self] in
+            stop()
+            do {
+                try launch(fixedPort: port)
+                return nil
+            } catch {
+                return error
+            }
+        }
+        if let failure { throw failure }
+    }
+
+    /// `stop()` off the main actor (it lists processes and waits for them).
+    func stopped() async {
+        await Self.offTheMainActor { [self] in stop() }
+    }
+
+    private static let startQueue = DispatchQueue(label: "afm.test-sshd.shared")
+
+    /// Runs blocking work (process starts and waits) on a global queue thread: neither the main actor nor the
+    /// cooperative pool waits for it.
+    static func offTheMainActor<T: Sendable>(_ body: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async { continuation.resume(returning: body()) }
+        }
     }
 
     var isRunning: Bool { wrapper?.isRunning == true }
@@ -248,6 +293,18 @@ final class LocalSSHServer: @unchecked Sendable {
         }
     }
 
+    /// Creates `count` empty files in `folder` off the main actor (thousands of files take seconds on a busy
+    /// machine; on the main actor they would stall every other `@MainActor` test of the process).
+    func makeFiles(_ folder: String, count: Int, name: @escaping @Sendable (Int) -> String) async {
+        await Self.makeFiles(folder, count: count, name: name)
+    }
+
+    static func makeFiles(_ folder: String, count: Int, name: @escaping @Sendable (Int) -> String) async {
+        await offTheMainActor {
+            for index in 0..<count { FileManager.default.createFile(atPath: folder + "/" + name(index), contents: nil) }
+        }
+    }
+
     // MARK: Clients
 
     /// A connection to this server signing in with `key` (default: the key without a passphrase).
@@ -285,7 +342,7 @@ final class LocalSSHServer: @unchecked Sendable {
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
         }
         let repo = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent()
         let candidate = repo.appending(path: ".build/debug/FileManager").path(percentEncoded: false)
         return FileManager.default.isExecutableFile(atPath: candidate) ? candidate : nil
     }()

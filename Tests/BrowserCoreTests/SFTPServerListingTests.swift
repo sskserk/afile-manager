@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 @testable import BrowserCore
+@testable import SSHTestSupport
 
 // 030 T122 (FR-100): real `ls -lnaf` output from a real server, parsed; navigation.
 
@@ -11,7 +12,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func kindsSizesRightsAndDates() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("kinds")
         try server.seed(folder, [
             "file.txt": .file("hello"),
@@ -53,7 +54,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func oddNames() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("names")
         let names = ["with space", "  leading spaces", "trailing space ", "-dash", "--rf", "Ünïcødé ✓", "日本語.txt",
                      "quote\"s", "back\\slash", "star*", "question?", "[brackets]", "it's", "tab\there", "%percent",
@@ -76,7 +77,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func nameWithALineBreakIsCountedNotMisread() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("newline")
         try Data().write(to: URL(filePath: folder + "/line\nbreak"))
         try Data().write(to: URL(filePath: folder + "/plain"))
@@ -92,7 +93,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func emptyFolder() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("empty")
         let rig = try SessionRig(server: server)
         defer { rig.close() }
@@ -103,7 +104,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func folderWithoutPermissionAndMissingFolder() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("denied")
         try server.seed(folder, ["closed/secret": .file("s"), "file": .file("f")])
         chmod(folder + "/closed", 0o000)
@@ -123,11 +124,9 @@ struct SFTPServerListingTests {
     }
 
     @Test func threeThousandItems() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("big")
-        for index in 0..<3000 {
-            FileManager.default.createFile(atPath: folder + "/item-\(index).txt", contents: nil)
-        }
+        await server.makeFiles(folder, count: 3000) { "item-\($0).txt" }
         let rig = try SessionRig(server: server)
         defer { rig.close() }
         try await rig.connected()
@@ -139,7 +138,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func homeAndNavigation() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("nav")
         try server.seed(folder, ["a/b/c.txt": .file("c"), "link": .link("a/b")])
         let rig = try SessionRig(server: server)
@@ -160,7 +159,7 @@ struct SFTPServerListingTests {
     }
 
     @Test func pathsWithGlobCharactersAreNotExpanded() async throws {
-        let server = try LocalSSHServer.sharedOrSkip()
+        let server = try await LocalSSHServer.sharedOrSkip()
         let folder = try server.makeFolder("glob")
         try server.seed(folder, ["d*/one": .file("1"), "dx/two": .file("2"), "[x]/three": .file("3"), "x/four": .file("4")])
         let rig = try SessionRig(server: server)

@@ -114,7 +114,11 @@ final class ShellSession: LocalProcessTerminalViewDelegate {
     // MARK: - Input from the panes
 
     /// Sends bytes to the shell, starting it first.
+    /// Tests only: takes what would go to the shell, so no test starts the developer's own shell.
+    var sendOverride: (([UInt8]) -> Void)?
+
     func send(_ bytes: [UInt8]) {
+        if let sendOverride { return sendOverride(bytes) }
         guard startIfNeeded() else { return }
         terminal.send(bytes)
     }

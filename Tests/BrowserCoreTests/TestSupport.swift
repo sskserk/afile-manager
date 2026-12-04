@@ -13,6 +13,17 @@ final class TempTree {
     }
 
     deinit {
+        let root = root
+        // A big tree (10,000 files) takes seconds to clear on a busy machine: never on the main thread, where it
+        // would stall every other main-actor test of the process (030 follow-up flakiness fix).
+        if Thread.isMainThread {
+            DispatchQueue.global(qos: .utility).async { Self.remove(root) }
+        } else {
+            Self.remove(root)
+        }
+    }
+
+    private static func remove(_ root: URL) {
         // Restore permissions and clear Locked flags so cleanup always works.
         chmod(root.path, 0o755)
         if let items = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) {
