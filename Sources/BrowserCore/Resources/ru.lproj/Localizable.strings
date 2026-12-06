@@ -1137,3 +1137,11 @@
 "srv.size.result" = "%1$@: %2$@";
 "srv.size.stopped" = "Вычисление размера остановлено.";
 "srv.size.value" = "%1$@ в %2$@";
+
+/* 033: Show Thumbnails */
+"thumb.menu" = "Показывать миниатюры";
+"thumb.notOnServer" = "Недоступно на вкладках серверов";
+"thumb.notOnConnections" = "Недоступно на вкладке «Подключения»";
+"thumb.tabMark" = "Миниатюры показаны";
+"thumb.pixels" = "%1$@ × %2$@";
+"tab.thumbnailsLabel" = "%@, с миниатюрами";

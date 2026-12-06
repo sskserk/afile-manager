@@ -127,11 +127,12 @@ import Testing
         #expect(header(rows) == "/var/www")
         #expect(layout(rows) == [
             nil, .newFolder, .newFile, .uploadFromClipboard, nil,
-            .reload, .showHiddenFiles, nil,
+            .reload, .showHiddenFiles, .showThumbnails, nil, // 033: dimmed on servers
             .copyFolderPath, nil,
             .openSSHTerminal, .editConnection, .disconnect,
         ])
         #expect(entry(rows, .showHiddenFiles)?.checked == true)
+        #expect(entry(rows, .showThumbnails)?.enabled == false)
         #expect(entry(rows, .uploadFromClipboard)?.enabled == false)
         #expect(entry(rows, .uploadFromClipboard)?.shortcut == Shortcut(.character("v"), command: true))
         #expect(entry(rows, .reload)?.shortcut == Shortcut(.character("r"), command: true))

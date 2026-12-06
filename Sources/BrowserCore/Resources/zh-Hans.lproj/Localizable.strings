@@ -1137,3 +1137,11 @@
 "srv.size.result" = "%1$@：%2$@";
 "srv.size.stopped" = "已停止计算大小。";
 "srv.size.value" = "%1$@，%2$@";
+
+/* 033: Show Thumbnails */
+"thumb.menu" = "显示缩略图";
+"thumb.notOnServer" = "不适用于服务器标签页";
+"thumb.notOnConnections" = "不适用于“连接”标签页";
+"thumb.tabMark" = "已显示缩略图";
+"thumb.pixels" = "%1$@ × %2$@";
+"tab.thumbnailsLabel" = "%@，已显示缩略图";

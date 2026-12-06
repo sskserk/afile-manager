@@ -1137,3 +1137,11 @@
 "srv.size.result" = "%1$@: %2$@";
 "srv.size.stopped" = "크기 계산을 중단했어요.";
 "srv.size.value" = "%1$@, %2$@";
+
+/* 033: Show Thumbnails */
+"thumb.menu" = "미리보기 이미지 보기";
+"thumb.notOnServer" = "서버 탭에서는 사용할 수 없음";
+"thumb.notOnConnections" = "연결 탭에서는 사용할 수 없음";
+"thumb.tabMark" = "미리보기 이미지 표시됨";
+"thumb.pixels" = "%1$@ × %2$@";
+"tab.thumbnailsLabel" = "%@, 미리보기 이미지 표시됨";

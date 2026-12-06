@@ -34,24 +34,29 @@ public struct TabSession: Sendable, Equatable {
     public var sort: SortOrder
     public var pinned: Bool
     public var cursorName: String?
+    /// 033: Show Thumbnails (spec "Persisted state"); off when missing.
+    public var thumbnails: Bool
 
-    public init(folder: String, sort: SortOrder = .default, pinned: Bool = false, cursorName: String? = nil) {
+    public init(folder: String, sort: SortOrder = .default, pinned: Bool = false, cursorName: String? = nil,
+                thumbnails: Bool = false) {
         self.folder = folder
         self.sort = sort
         self.pinned = pinned
         self.cursorName = cursorName
+        self.thumbnails = thumbnails
     }
 
     public init(_ tab: TabState) {
         var path = tab.folder.standardizedFileURL.path(percentEncoded: false)
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        self.init(folder: path, sort: tab.sort, pinned: tab.pinned, cursorName: tab.cursorName)
+        self.init(folder: path, sort: tab.sort, pinned: tab.pinned, cursorName: tab.cursorName,
+                  thumbnails: tab.showsThumbnails)
     }
 
     /// A new tab (new id) for this saved place.
     public var tabState: TabState {
         TabState(folder: URL(filePath: folder, directoryHint: .isDirectory), sort: sort,
-                 cursorName: cursorName, pinned: pinned)
+                 cursorName: cursorName, pinned: pinned, showsThumbnails: thumbnails)
     }
 }
 
@@ -174,6 +179,7 @@ public enum SessionCodec {
             "sortColumn": column(tab.sort.column),
             "sortAscending": tab.sort.ascending,
             "pinned": tab.pinned,
+            "thumbnails": tab.thumbnails,
         ]
         if let name = tab.cursorName { object["cursorName"] = name }
         return object
@@ -223,7 +229,8 @@ public enum SessionCodec {
         var name = object["cursorName"] as? String
         if let value = name, !isValidName(value) { name = nil }
         return TabSession(folder: folder, sort: SortOrder(column: column, ascending: ascending),
-                          pinned: boolean(object["pinned"]) ?? false, cursorName: name)
+                          pinned: boolean(object["pinned"]) ?? false, cursorName: name,
+                          thumbnails: boolean(object["thumbnails"]) ?? false)
     }
 
     private static func frame(_ raw: Any?) -> SessionRect? {

@@ -9,7 +9,28 @@ final class IconProvider {
     static let shared = IconProvider()
 
     private var cache: [String: NSImage] = [:]
-    private let iconSize = NSSize(width: 16, height: 16)
+    /// The size of the icon being made (16 pt in lists; 033: 40 pt in a thumbnail row's square).
+    private var iconSize = NSSize(width: 16, height: 16)
+
+    /// 033: the same icon drawn at `side` points (a thumbnail row's square), cached per size.
+    func icon(for entry: Entry, side: CGFloat) -> NSImage {
+        sized(side) { icon(for: entry) }
+    }
+
+    func parentIcon(side: CGFloat) -> NSImage {
+        sized(side) { parentIcon() }
+    }
+
+    private func sized(_ side: CGFloat, _ make: () -> NSImage) -> NSImage {
+        guard side != 16 else { return make() }
+        let saved = (iconSize, prefix)
+        iconSize = NSSize(width: side, height: side)
+        prefix = "\(Int(side)):"
+        defer { (iconSize, prefix) = saved }
+        return make()
+    }
+
+    private var prefix = ""
 
     func icon(for entry: Entry) -> NSImage {
         switch entry.kind {
@@ -50,6 +71,7 @@ final class IconProvider {
     }
 
     private func cached(_ key: String, _ make: () -> NSImage) -> NSImage {
+        let key = prefix + key
         if let image = cache[key] { return image }
         let image = make()
         image.size = iconSize
@@ -71,11 +93,12 @@ final class IconProvider {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = context
         base.draw(in: NSRect(origin: .zero, size: iconSize))
-        let config = NSImage.SymbolConfiguration(pointSize: 7, weight: .bold)
+        let unit = iconSize.width / 16 // 033: the badge grows with the icon
+        let config = NSImage.SymbolConfiguration(pointSize: 7 * unit, weight: .bold)
             .applying(.init(paletteColors: [.white, tint]))
         if let badge = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(config) {
-            badge.draw(in: NSRect(x: 0, y: 0, width: 8, height: 8))
+            badge.draw(in: NSRect(x: 0, y: 0, width: 8 * unit, height: 8 * unit))
         }
         NSGraphicsContext.restoreGraphicsState()
         let image = NSImage(size: iconSize)

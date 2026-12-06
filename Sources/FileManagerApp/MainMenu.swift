@@ -57,6 +57,8 @@ import BrowserCore
     /// View › Show Function Key Bar (008), and the bar's own Hide item.
     func toggleFunctionKeyBar(_ sender: Any?)
     func hideFunctionKeyBar(_ sender: Any?)
+    /// View › Show Thumbnails (033): the active pane's shown tab.
+    func toggleThumbnailsCommand(_ sender: Any?)
 }
 
 /// The viewer's and editor's commands (009, 010), handled by the viewer that has taken over the
@@ -335,6 +337,9 @@ enum MainMenu {
         menu.addItem(item(L10n.tr("menu.sortByModified"), #selector(PaneCommands.sortByModified(_:)), "4"))
         menu.addItem(.separator())
         menu.addItem(item(L10n.tr("menu.showHiddenFiles"), #selector(WindowCommands.toggleHiddenFiles(_:)), ".", [.command, .shift]))
+        // 033: per tab, right after Show Hidden Files (Board 2); ⌃⇧⌘T because ⌃⌘T is Add to Favorites (research R1).
+        menu.addItem(shortcutItem(ThumbnailText.menuTitle, #selector(WindowCommands.toggleThumbnailsCommand(_:)),
+                                  .showThumbnails))
         menu.addItem(item(L10n.tr("menu.showFileExtensions"), #selector(WindowCommands.toggleFileExtensions(_:)), ""))
         menu.addItem(item(L10n.tr("menu.showFunctionKeyBar"), #selector(WindowCommands.toggleFunctionKeyBar(_:)), ""))
         menu.addItem(item(L10n.tr("menu.wrapLines"), #selector(ViewerCommands.toggleWrapCommand(_:)), "w", [.command, .option]))

@@ -73,6 +73,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var canSearchAgain: (() -> Bool)?
     /// 031: a server command on these items of this server tab (the window runs it).
     var onServerCommand: ((ServerCommand, [Entry]) -> Void)?
+    /// 033: the empty-space menu's Show Hidden Files (the window's View › Show Hidden Files).
+    var onToggleHiddenFiles: (() -> Void)?
+    /// 033: whether the list shows thumbnail rows now (the shown tab's option, where it applies).
+    private(set) var showsThumbnails = false
 
     /// 017: the favourites both panes share.
     let favorites: FavoritesBook
@@ -433,8 +437,33 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         renderTabs()
     }
 
+    /// 033: the shown tab's Show Thumbnails decides the rows' height and the Name cells (FR-002). Leaving thumbnail
+    /// rows cancels the requests of the rows on screen. Returns whether the mode changed (the caller reloads).
+    @discardableResult
+    private func applyThumbnailMode(reload: Bool) -> Bool {
+        guard isViewLoaded else { return false }
+        let shown = ThumbnailRules.isShown(tabs.active) && !model.showsRemote && !model.showsConnections
+        guard shown != showsThumbnails else { return false }
+        if !shown { cancelVisibleThumbnails() }
+        showsThumbnails = shown
+        table.rowHeight = CGFloat(ThumbnailRules.rowHeight(shown))
+        if reload {
+            reloadTable { table.reloadData() }
+            if model.rows.indices.contains(model.cursor) { table.scrollRowToVisible(model.cursor) }
+        }
+        return true
+    }
+
+    private func cancelVisibleThumbnails() {
+        guard let column = table.tableColumns.firstIndex(where: { $0.identifier == ColumnID.name.identifier }) else { return }
+        table.enumerateAvailableRowViews { rowView, _ in
+            EntryCells.cancelThumbnail(in: rowView.view(atColumn: column) as? NSView)
+        }
+    }
+
     /// Redraws the tab bar (004).
     func renderTabs() {
+        applyThumbnailMode(reload: true)
         // 028: check tab folders not seen yet (a new tab, a new folder, the restored session).
         // 030: never a server folder or the Connections list (their `folder` is no local folder).
         let folders = tabs.list.tabs.filter(TabBarView.hasGit).map(\.folder)
@@ -461,6 +490,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             if let folder = model.folder { gitBranches.check([folder], force: true) }
             applyFoundMode()
             applyRemoteMode()
+            applyThumbnailMode(reload: false)
             renderHeader()
             table.setAccessibilityLabel(model.found.map { FindText.tabLabel(FileMask(parsing: $0.query.masks).displayText) }
                 ?? AccessibilityText.pane(model.side, folder: model.folder))
@@ -871,7 +901,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
               model.rows.indices.contains(row) else { return nil }
         let entryRow = model.rows[row]
         return EntryCells.view(for: id, row: entryRow, marked: model.selection.isSelected(entryRow),
-                               showingExtensions: showsExtensions, in: tableView)
+                               showingExtensions: showsExtensions, thumbnails: showsThumbnails, in: tableView)
+    }
+
+    /// 033: a row AppKit no longer shows stops waiting for its preview (FR-005).
+    func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+        guard let column = tableView.tableColumns.firstIndex(where: { $0.identifier == ColumnID.name.identifier }),
+              column < rowView.numberOfColumns else { return }
+        EntryCells.cancelThumbnail(in: rowView.view(atColumn: column) as? NSView)
     }
 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
@@ -996,9 +1033,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     private func folderMenu() -> NSMenu? {
         guard let folder = model.folder else { return nil }
-        return ContextMenuBuilder.menu(ContextMenus.folderMenu(favorite: favorites.contains(folder)), kind: .folder,
-                                       target: folder,
-                                       name: MenuTargets.folderName(of: folder), handler: self)
+        // 033 FR-012: the view group at the end (Show Hidden Files, Show Thumbnails), ticked when on.
+        let view = FolderMenuView(showsHidden: model.showHidden, thumbnails: ThumbnailRules.menuState(for: tabs.active))
+        return ContextMenuBuilder.menu(ContextMenus.folderMenu(favorite: favorites.contains(folder), view: view),
+                                       kind: .folder, target: folder,
+                                       name: MenuTargets.folderName(of: folder), view: view, handler: self)
     }
 
     /// Shift-F10 / menu key: the cursor row's menu at the cursor row (FR-003).
@@ -1082,6 +1121,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             addFavorite(target)
         case .removeFromFavorites:
             removeFavorite(target)
+        case .showHiddenFiles:
+            onToggleHiddenFiles?()
+        case .showThumbnails:
+            tabs.toggleThumbnails(tabs.active.id)
         }
     }
 

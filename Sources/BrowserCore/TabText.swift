@@ -49,9 +49,15 @@ public enum TabText {
     }
 
     /// What a screen reader says for a tab (FR-035).
+    /// 033: ", thumbnails shown" while Show Thumbnails applies (FR-014).
     public static func accessibilityLabel(for tab: TabState) -> String {
-        if let found = tab.found { return FindText.tabLabel(FileMask(parsing: found.query.masks).displayText) }
-        return tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
+        let label: String
+        if let found = tab.found {
+            label = FindText.tabLabel(FileMask(parsing: found.query.masks).displayText)
+        } else {
+            label = tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
+        }
+        return ThumbnailRules.isShown(tab) ? ThumbnailText.tabLabel(label) : label
     }
 
     /// 028: the tooltip with the working copy's branch and root; the plain path outside one.

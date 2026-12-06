@@ -21,9 +21,13 @@ public struct TabState: Sendable, Equatable {
     public var found: FoundList?
     /// 030: the pane's Connections list (one per pane, never pinned). `folder` then holds home, unused.
     public var isConnections: Bool
+    /// 033: Show Thumbnails (FR-001). Off for a new tab; applied only while the tab shows a local folder or a Found
+    /// list (`ThumbnailRules.isShown`).
+    public var showsThumbnails: Bool
 
     public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
-                pinned: Bool = false, found: FoundList? = nil, isConnections: Bool = false) {
+                pinned: Bool = false, found: FoundList? = nil, isConnections: Bool = false,
+                showsThumbnails: Bool = false) {
         self.id = id
         self.folder = folder
         self.sort = sort
@@ -31,6 +35,7 @@ public struct TabState: Sendable, Equatable {
         self.pinned = found == nil && !isConnections ? pinned : false
         self.found = found
         self.isConnections = isConnections
+        self.showsThumbnails = isConnections ? false : showsThumbnails
     }
 
     public var isFound: Bool { found != nil }
@@ -40,7 +45,7 @@ public struct TabState: Sendable, Equatable {
 
     /// The same place as a new, unpinned tab (New tab, FR-014). A Found tab gives a normal tab of its
     /// search root; 030: a remote tab a remote tab of the same place (not connected until shown); the
-    /// Connections list (one per pane) a tab of home.
+    /// Connections list (one per pane) a tab of home. 033: a new tab starts with Show Thumbnails off (FR-015).
     public func copy(home: URL? = nil) -> TabState {
         if isConnections { return TabState(folder: home ?? folder, sort: sort) }
         return TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
@@ -222,6 +227,15 @@ public struct TabList: Sendable, Equatable {
 
     public mutating func setPinned(_ id: TabID, _ pinned: Bool) {
         update(id) { $0.pinned = pinned && !$0.isFound && !$0.isConnections }
+    }
+
+    /// 033: Show Thumbnails on or off; refused (nothing changes) where the option doesn't apply. Returns whether
+    /// the tab changed.
+    @discardableResult
+    public mutating func setThumbnails(_ id: TabID, _ on: Bool) -> Bool {
+        guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on else { return false }
+        update(id) { $0.showsThumbnails = on }
+        return true
     }
 
     /// Moves `id` within this pane so it ends at `toIndex` (clamped). A pinned tab stays; the

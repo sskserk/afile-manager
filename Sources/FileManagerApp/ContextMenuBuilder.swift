@@ -20,11 +20,14 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
     private let kind: MenuKind
     private let name: String
     private let sameKind: SameKind?
+    /// 033: the folder menu's view group's states.
+    private let view: FolderMenuView?
     /// The share picker behind the system's Share… item, kept alive with the menu.
     private var sharePicker: NSSharingServicePicker?
 
     private init(handler: ContextMenuHandler, target: URL, targets: [URL], kind: MenuKind, name: String,
-                 sameKind: SameKind?) {
+                 sameKind: SameKind?, view: FolderMenuView?) {
+        self.view = view
         self.handler = handler
         self.target = target
         self.targets = targets.isEmpty ? [target] : targets
@@ -35,9 +38,9 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
 
     /// `name` is what Copy “‹name›” shows; `sameKind` labels the Selection submenu's item.
     static func menu(_ rows: [MenuRow], kind: MenuKind, target: URL, targets: [URL] = [], name: String,
-                     sameKind: SameKind? = nil, handler: ContextMenuHandler) -> NSMenu {
+                     sameKind: SameKind? = nil, view: FolderMenuView? = nil, handler: ContextMenuHandler) -> NSMenu {
         let builder = ContextMenuBuilder(handler: handler, target: target, targets: targets, kind: kind, name: name,
-                                         sameKind: sameKind)
+                                         sameKind: sameKind, view: view)
         let menu = BuiltMenu(builder: builder)
         menu.autoenablesItems = false
         builder.fill(menu, with: rows)
@@ -83,6 +86,11 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
             item.target = self
             item.representedObject = MenuItemBox(menuItem)
             if let hint = menuItem.shortcutHint(in: kind) { KeyEquivalents.apply(hint, to: item) }
+            if let state = ContextMenus.state(of: menuItem, view: view) {
+                item.state = state.checked ? .on : .off
+                item.isEnabled = state.enabled
+                item.toolTip = state.note
+            }
             return item
         }
     }

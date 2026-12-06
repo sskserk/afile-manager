@@ -50,11 +50,113 @@ enum EntryCells {
     /// `showingExtensions` (025): the Name column shows the full file name instead of the name
     /// without its extension; the Ext column is the same either way.
     static func view(for column: ColumnID, row: Row, marked: Bool, showingExtensions: Bool = false,
-                     in table: NSTableView) -> NSTableCellView {
+                     thumbnails: Bool = false, in table: NSTableView) -> NSTableCellView {
+        // 033: a thumbnail row's Name cell is its own kind (40 pt square, two lines).
+        if thumbnails, column == .name {
+            let cell = (table.makeView(withIdentifier: thumbnailNameID, owner: nil) as? EntryCellView) ?? makeThumbnailName()
+            fill(cell, column: column, row: row, marked: marked, showingExtensions: showingExtensions)
+            fillThumbnail(cell, row: row, scale: table.window?.backingScaleFactor ?? 2)
+            return cell
+        }
         let cell = (table.makeView(withIdentifier: column.identifier, owner: nil) as? EntryCellView)
             ?? make(column)
         fill(cell, column: column, row: row, marked: marked, showingExtensions: showingExtensions)
         return cell
+    }
+
+    // MARK: 033 thumbnail rows
+
+    static let thumbnailNameID = NSUserInterfaceItemIdentifier("name.thumbnails")
+
+    /// The Name cell of a thumbnail row: the 40 pt square, the name, and the second line under it. The two-line
+    /// layout is chosen when the cell is filled (from the file's type), so nothing moves when the details arrive.
+    private static func makeThumbnailName() -> EntryCellView {
+        let cell = EntryCellView()
+        cell.isNameColumn = true
+        cell.identifier = thumbnailNameID
+        let side = CGFloat(ThumbnailRules.previewSide)
+        let image = NSImageView()
+        image.translatesAutoresizingMaskIntoConstraints = false
+        image.imageScaling = .scaleProportionallyUpOrDown
+        image.imageAlignment = .alignCenter
+        let text = NSTextField(labelWithString: "")
+        let detail = NSTextField(labelWithString: "")
+        for field in [text, detail] {
+            field.translatesAutoresizingMaskIntoConstraints = false
+            field.lineBreakMode = .byTruncatingTail
+            field.cell?.truncatesLastVisibleLine = true
+            field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            cell.addSubview(field)
+        }
+        detail.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
+        detail.setAccessibilityElement(false)
+        cell.addSubview(image)
+        cell.imageView = image
+        cell.textField = text
+        cell.detailField = detail
+        NSLayoutConstraint.activate([
+            image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: side),
+            image.heightAnchor.constraint(equalToConstant: side),
+            text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
+            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            detail.leadingAnchor.constraint(equalTo: text.leadingAnchor),
+            detail.trailingAnchor.constraint(equalTo: text.trailingAnchor),
+            detail.topAnchor.constraint(equalTo: text.bottomAnchor, constant: 1),
+        ])
+        cell.singleLine = [text.centerYAnchor.constraint(equalTo: cell.centerYAnchor)]
+        cell.twoLines = [text.bottomAnchor.constraint(equalTo: cell.centerYAnchor, constant: 2)]
+        NSLayoutConstraint.activate(cell.singleLine)
+        return cell
+    }
+
+    /// The square and the second line: the icon (at 40 pt) at once, the preview and the details when they arrive;
+    /// the request is for this row only and is cancelled when the cell shows something else (FR-005, FR-009).
+    private static func fillThumbnail(_ cell: EntryCellView, row: Row, scale: CGFloat) {
+        let loader = ThumbnailLoader.shared
+        if let ticket = cell.thumbnailTicket { loader.cancel(ticket) }
+        cell.thumbnailTicket = nil
+        cell.thumbnailKey = nil
+        cell.detailField?.stringValue = ""
+        let side = CGFloat(ThumbnailRules.previewSide)
+        let baseLabel = cell.accessibilityLabel()
+        guard let entry = row.entry else {
+            cell.imageView?.image = IconProvider.shared.parentIcon(side: side)
+            cell.setLines(two: false)
+            return
+        }
+        cell.imageView?.image = IconProvider.shared.icon(for: entry, side: side)
+        guard ThumbnailRules.content(for: row) == .preview else {
+            cell.setLines(two: false)
+            return
+        }
+        let key = ThumbnailKey(entry: entry)
+        cell.thumbnailKey = key
+        cell.setLines(two: ThumbnailLoader.detailKind(of: entry.url) != .none)
+        if let image = loader.cachedPreview(key) { cell.imageView?.image = image }
+        func show(_ detail: ThumbnailDetail) {
+            let text = ThumbnailText.detail(detail)
+            cell.detailField?.stringValue = text
+            if let baseLabel { cell.setAccessibilityLabel(baseLabel + ", " + text) }
+        }
+        if case .some(.some(let detail)) = loader.cachedDetail(key) { show(detail) }
+        cell.thumbnailTicket = loader.request(entry, scale: scale, onPreview: { [weak cell] image in
+            guard let cell, cell.thumbnailKey == key else { return }
+            cell.imageView?.image = image
+        }, onDetail: { [weak cell] detail in
+            guard let cell, cell.thumbnailKey == key else { return }
+            let text = ThumbnailText.detail(detail)
+            cell.detailField?.stringValue = text
+            if let baseLabel { cell.setAccessibilityLabel(baseLabel + ", " + text) }
+        })
+    }
+
+    /// 033: the row went away (scrolled past) or the list left thumbnail mode: its request stops.
+    static func cancelThumbnail(in cell: NSView?) {
+        guard let cell = cell as? EntryCellView, let ticket = cell.thumbnailTicket else { return }
+        ThumbnailLoader.shared.cancel(ticket)
+        cell.thumbnailTicket = nil
     }
 
     private static func make(_ column: ColumnID) -> EntryCellView {
@@ -153,6 +255,25 @@ final class EntryCellView: NSTableCellView {
     var marked = false
     var dimmed = false
     var broken = false
+    /// 033: a thumbnail row's second line, its pending request and the file it shows.
+    var detailField: NSTextField?
+    var thumbnailTicket: Int?
+    var thumbnailKey: ThumbnailKey?
+    var singleLine: [NSLayoutConstraint] = []
+    var twoLines: [NSLayoutConstraint] = []
+
+    /// 033: the name alone (centred), or the name over the second line.
+    func setLines(two: Bool) {
+        guard !singleLine.isEmpty else { return }
+        if two {
+            NSLayoutConstraint.deactivate(singleLine)
+            NSLayoutConstraint.activate(twoLines)
+        } else {
+            NSLayoutConstraint.deactivate(twoLines)
+            NSLayoutConstraint.activate(singleLine)
+        }
+        detailField?.isHidden = !two
+    }
 
     /// The light blue used on the cursor row's accent highlight.
     private static let markedOnHighlight = NSColor(srgbRed: 0.80, green: 0.90, blue: 1, alpha: 1)
@@ -179,6 +300,12 @@ final class EntryCellView: NSTableCellView {
         }
         if isNameColumn {
             text.font = .systemFont(ofSize: NSFont.systemFontSize, weight: marked ? .semibold : .regular)
+        }
+        // 033: the second line is quieter than the name, like the attribute columns.
+        if let detail = detailField {
+            detail.textColor = onHighlight
+                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75)
+                : (dimmed ? .tertiaryLabelColor : .secondaryLabelColor)
         }
     }
 }

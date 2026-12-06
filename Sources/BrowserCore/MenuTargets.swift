@@ -16,7 +16,8 @@ public enum MenuTargets {
         case .addToFavorites, .removeFromFavorites:
             // 017: real folders only; a package (`.app`) is not a favourite folder.
             kind == .folder || kind == .linkToFolder
-        case .copyFolderName, .openFolderInOtherPane, .swapPanes, .newTabHere, .infoPanel, .quickViewPanel:
+        case .copyFolderName, .openFolderInOtherPane, .swapPanes, .newTabHere, .infoPanel, .quickViewPanel,
+             .showHiddenFiles, .showThumbnails:
             false
         case .toggleSelection, .selectAll, .deselectAll, .selectSameKind, .invertSelection, .selectFiles,
              .deselectFiles:

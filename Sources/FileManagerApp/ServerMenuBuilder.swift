@@ -42,6 +42,8 @@ enum ServerMenuBuilder {
                 item.representedObject = box
                 item.isEnabled = entry.enabled
                 item.state = entry.checked ? .on : .off
+                // 033: why a dimmed item is dimmed ("Not on server tabs").
+                item.toolTip = entry.note
                 if let shortcut = entry.shortcut { KeyEquivalents.apply(shortcut, to: item) }
                 menu.addItem(item)
             }
@@ -79,6 +81,7 @@ enum ServerMenuBuilder {
         case .uploadFromClipboard: #selector(PaneTableView.paste(_:))
         case .reload, .reconnect: #selector(PaneCommands.refresh(_:))
         case .showHiddenFiles: #selector(WindowCommands.toggleHiddenFiles(_:))
+        case .showThumbnails: #selector(WindowCommands.toggleThumbnailsCommand(_:))
         case .editConnection: #selector(ConnectionCommands.editConnectionCommand(_:))
         case .disconnect: #selector(ServerWindowCommands.disconnectCommand(_:))
         case .closeTab: #selector(TabCommands.closeTab(_:))

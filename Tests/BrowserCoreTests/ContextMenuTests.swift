@@ -114,7 +114,8 @@ import Testing
         #expect(Set(row) == expectedRow)
         let folder = MenuItem.allCases.filter { $0.shortcutHint(in: .folder) != nil }
         let expectedFolder: Set<MenuItem> = [.openTerminalHere, .openFolderInOtherPane, .swapPanes, .newTabHere,
-                                              .infoPanel, .quickViewPanel, .addToFavorites, .removeFromFavorites]
+                                              .infoPanel, .quickViewPanel, .addToFavorites, .removeFromFavorites,
+                                              .showHiddenFiles, .showThumbnails] // 033: the view group
         #expect(Set(folder) == expectedFolder)
         #expect(MenuItem.openTerminalHere.shortcutHint(in: .row) == Shortcut(.f9))
         #expect(MenuItem.copy.shortcutHint(in: .row) == Shortcut(.f5))

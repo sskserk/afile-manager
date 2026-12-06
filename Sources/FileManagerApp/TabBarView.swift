@@ -455,6 +455,10 @@ final class TabItemView: NSView {
     /// 028: the branch badge, hidden outside a working copy or when the tab is too narrow.
     private let badge = GitBadgeView()
     private var git: GitLocation?
+    /// 033: the "picture" mark after the name while Show Thumbnails applies (FR-014).
+    let thumbnailMark = NSImageView()
+    private static let markWidth: CGFloat = 12
+    private static let markGap: CGFloat = 2
     private(set) var isActive = false
     private var paneActive = false
     private var closable = false
@@ -490,7 +494,10 @@ final class TabItemView: NSView {
         closeButton.refusesFirstResponder = true
         closeButton.setAccessibilityElement(false)
         badge.isHidden = true
-        for view in [icon, label, badge, closeButton] as [NSView] { addSubview(view) }
+        thumbnailMark.imageScaling = .scaleNone
+        thumbnailMark.isHidden = true
+        thumbnailMark.setAccessibilityElement(false)
+        for view in [icon, label, thumbnailMark, badge, closeButton] as [NSView] { addSubview(view) }
 
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -534,6 +541,14 @@ final class TabItemView: NSView {
                 .applying(.init(paletteColors: [tint])))
         setAccessibilityLabel(isRemote ? TabText.accessibilityLabel(for: tab, connectionName: { _ in connection?.name })
             : TabText.accessibilityLabel(for: tab, git: git))
+        // 033: the mark, a template symbol in the tab's tint; its tooltip says what it means.
+        let marked = ThumbnailRules.isShown(tab)
+        thumbnailMark.isHidden = !marked
+        if marked {
+            thumbnailMark.image = NSImage(systemSymbolName: "photo", accessibilityDescription: ThumbnailText.tabMarkTooltip)?
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [tint])))
+            thumbnailMark.toolTip = ThumbnailText.tabMarkTooltip
+        }
         setAccessibilityValue(NSNumber(value: active))
         updateClose()
         needsLayout = true
@@ -569,7 +584,9 @@ final class TabItemView: NSView {
         let iconSpace = showIcon ? Self.iconWidth + Self.iconGap : 0
         // The label gets all the room right of the icon slot and centres its own text, so it truncates
         // only when the name really doesn't fit; the icon sits just left of the (measured) text.
-        let room = max(content - iconSpace, 0)
+        // 033: the thumbnail mark takes its room after the name.
+        let markSpace = thumbnailMark.isHidden ? 0 : Self.markWidth + Self.markGap
+        let room = max(content - iconSpace - markSpace, 0)
         // Measured with the label's current font and its cell's own insets, so a semibold active name
         // gets its real width and is never cut short to make room for the badge.
         let nameWidth = ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: 10_000, height: 100)).width
@@ -578,12 +595,12 @@ final class TabItemView: NSView {
         if git != nil, let fitted = GitBadgeLayout.width(room: Double(room), nameWidth: Double(nameWidth),
                                                           badgeWidth: Double(badge.naturalWidth)) {
             layoutWithBadge(nameWidth: nameWidth, badgeWidth: CGFloat(fitted).rounded(.down), iconSpace: iconSpace,
-                            showIcon: showIcon, top: top)
+                            markSpace: markSpace, showIcon: showIcon, top: top)
             return
         }
         badge.isHidden = true
         let textWidth = min(nameWidth, room)
-        let groupWidth = iconSpace + textWidth
+        let groupWidth = iconSpace + textWidth + markSpace
         let groupX = (Self.leftInset + (content - groupWidth) / 2).rounded()
         if showIcon {
             icon.frame = NSRect(x: groupX, y: (height - 14) / 2 + top, width: Self.iconWidth, height: 14)
@@ -595,22 +612,31 @@ final class TabItemView: NSView {
         let labelHeight = label.intrinsicContentSize.height
         label.frame = NSRect(x: (textCenter - labelWidth / 2).rounded(), y: ((height - labelHeight) / 2).rounded() + top,
                              width: labelWidth.rounded(.down), height: labelHeight)
+        if markSpace > 0 { placeMark(after: textCenter + textWidth / 2 - 2, top: top) }
+    }
+
+    /// 033: the mark just after the name's text.
+    private func placeMark(after x: CGFloat, top: CGFloat) {
+        thumbnailMark.frame = NSRect(x: (x + Self.markGap).rounded(), y: (bounds.height - 14) / 2 + top,
+                                     width: Self.markWidth, height: 14)
     }
 
     /// 028: icon, name (whole) and badge as one centred group.
-    private func layoutWithBadge(nameWidth: CGFloat, badgeWidth: CGFloat, iconSpace: CGFloat, showIcon: Bool, top: CGFloat) {
+    private func layoutWithBadge(nameWidth: CGFloat, badgeWidth: CGFloat, iconSpace: CGFloat, markSpace: CGFloat,
+                                 showIcon: Bool, top: CGFloat) {
         let height = bounds.height
         let gap = CGFloat(GitBadgeLayout.gap) - 2 // the label's own 2 pt inset on its right
         let content = max(bounds.width - Self.leftInset - Self.rightInset, 0)
-        let groupX = (Self.leftInset + (content - (iconSpace + nameWidth + gap + badgeWidth)) / 2).rounded()
+        let groupX = (Self.leftInset + (content - (iconSpace + nameWidth + markSpace + gap + badgeWidth)) / 2).rounded()
         if showIcon {
             icon.frame = NSRect(x: groupX, y: (height - 14) / 2 + top, width: Self.iconWidth, height: 14)
         }
         let labelHeight = label.intrinsicContentSize.height
         label.frame = NSRect(x: groupX + iconSpace, y: ((height - labelHeight) / 2).rounded() + top,
                              width: nameWidth, height: labelHeight)
+        if markSpace > 0 { placeMark(after: label.frame.maxX - 2, top: top) }
         let badgeHeight = CGFloat(GitBadgeLayout.height)
-        badge.frame = NSRect(x: label.frame.maxX + gap, y: ((height - badgeHeight) / 2).rounded() + top,
+        badge.frame = NSRect(x: label.frame.maxX + markSpace + gap, y: ((height - badgeHeight) / 2).rounded() + top,
                              width: badgeWidth, height: badgeHeight)
         badge.isHidden = false
     }

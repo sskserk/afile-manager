@@ -1137,3 +1137,11 @@
 "srv.size.result" = "%1$@ : %2$@";
 "srv.size.stopped" = "Calcul de la taille arrêté.";
 "srv.size.value" = "%1$@ dans %2$@";
+
+/* 033: Show Thumbnails */
+"thumb.menu" = "Afficher les vignettes";
+"thumb.notOnServer" = "Pas dans les onglets de serveur";
+"thumb.notOnConnections" = "Pas dans l’onglet Connexions";
+"thumb.tabMark" = "Vignettes affichées";
+"thumb.pixels" = "%1$@ × %2$@";
+"tab.thumbnailsLabel" = "%@, vignettes affichées";

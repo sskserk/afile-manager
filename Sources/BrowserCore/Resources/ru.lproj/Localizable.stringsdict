@@ -1042,5 +1042,25 @@
 			<string>%2$@ объекта</string>
 		</dict>
 	</dict>
+	<key>thumb.pages</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ страница</string>
+			<key>few</key>
+			<string>%2$@ страницы</string>
+			<key>many</key>
+			<string>%2$@ страниц</string>
+			<key>other</key>
+			<string>%2$@ страницы</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

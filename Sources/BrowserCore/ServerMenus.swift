@@ -80,6 +80,8 @@ public enum ServerMenuItem: Sendable, Equatable, Hashable, CaseIterable {
     case insertPath, openSSHTerminal
     case deletePermanently
     case uploadFromClipboard, reload, showHiddenFiles, copyFolderPath, editConnection, disconnect
+    /// 033: Show Thumbnails, always dimmed on a server tab (FR-011).
+    case showThumbnails
     case reconnect, closeTab
 
     /// The key the menu shows (and that runs the same command).
@@ -105,6 +107,7 @@ public enum ServerMenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .uploadFromClipboard: .paste
         case .reload, .reconnect: .reload
         case .showHiddenFiles: .showHiddenFiles
+        case .showThumbnails: .showThumbnails
         case .editConnection: .editConnection
         case .closeTab: .closeTab
         case .downloadTo, .copyAddress, .copyName, .disconnect: nil
@@ -128,6 +131,8 @@ public struct ServerMenuEntry: Sendable, Equatable {
     public let shortcut: Shortcut?
     public let enabled: Bool
     public let checked: Bool
+    /// 033: why the item is dimmed (the item's tooltip), when it says.
+    public var note: String? = nil
 }
 
 public enum ServerMenuRow: Sendable, Equatable {
@@ -194,7 +199,7 @@ public enum ServerMenus {
     private static func emptySpaceRows(_ c: ServerMenuContext) -> [ServerMenuRow] {
         assemble(header: c.folderPath, groups: [
             [.newFolder, .newFile, .uploadFromClipboard],
-            [.reload, .showHiddenFiles],
+            [.reload, .showHiddenFiles, .showThumbnails],
             [.copyFolderPath],
             [.openSSHTerminal, .editConnection, .disconnect],
         ], c)
@@ -212,7 +217,8 @@ public enum ServerMenus {
         for group in groups {
             for item in group where isShown(item, c, lost: lost) {
                 rows.append(.item(ServerMenuEntry(item: item, title: title(item, c), shortcut: item.shortcut,
-                                                  enabled: isEnabled(item, c), checked: item == .showHiddenFiles && c.showsHidden)))
+                                                  enabled: isEnabled(item, c), checked: item == .showHiddenFiles && c.showsHidden,
+                                                  note: item == .showThumbnails ? ThumbnailText.notOnServer : nil)))
             }
             rows.append(.separator)
         }
@@ -232,6 +238,7 @@ public enum ServerMenus {
         switch item {
         case .uploadFromClipboard: return c.canChange && c.clipboardHasFiles
         case .closeTab: return c.canCloseTab
+        case .showThumbnails: return false
         default: return !item.changes || c.canChange
         }
     }
@@ -278,6 +285,7 @@ public enum ServerMenus {
         case .uploadFromClipboard: L10n.tr("srv.menu.uploadClipboard")
         case .reload: L10n.tr("srv.menu.reload")
         case .showHiddenFiles: L10n.tr("menu.showHiddenFiles")
+        case .showThumbnails: ThumbnailText.menuTitle
         case .copyFolderPath: L10n.tr("srv.menu.copyFolderPath")
         case .editConnection: RemoteText.menuEdit
         case .disconnect: RemoteText.disconnectItem

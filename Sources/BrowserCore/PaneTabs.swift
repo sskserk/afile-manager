@@ -164,7 +164,9 @@ public final class PaneTabs {
     private func openFromFound(_ folder: URL, cursorName: String?) -> Bool {
         guard list.active.isFound else { return false }
         saveActive()
-        if list.insertAfterActive(TabState(folder: folder, sort: model.sort, cursorName: cursorName)) {
+        // 033 FR-015: the new tab continues the Found tab, so it keeps its Show Thumbnails.
+        if list.insertAfterActive(TabState(folder: folder, sort: model.sort, cursorName: cursorName,
+                                           showsThumbnails: list.active.showsThumbnails)) {
             showActive()
         } else {
             model.showNotice(TabText.limitReached)
@@ -220,7 +222,10 @@ public final class PaneTabs {
         let activeAffected = list.active.remote?.connection == id
         if !activeAffected { saveActive() }
         for tab in affected {
-            list.update(tab.id) { $0 = TabState(id: $0.id, folder: model.homeFolder, sort: $0.sort, pinned: $0.pinned) }
+            list.update(tab.id) {
+                $0 = TabState(id: $0.id, folder: model.homeFolder, sort: $0.sort, pinned: $0.pinned,
+                              showsThumbnails: $0.showsThumbnails)
+            }
         }
         if activeAffected { showActive() } else { changed() }
         return true
@@ -238,6 +243,13 @@ public final class PaneTabs {
         guard let tab = list.tab(id), !tab.isFound, !tab.isConnections else { return }
         list.setPinned(id, !tab.pinned)
         changed()
+    }
+
+    /// 033: Show Thumbnails on / off for `id` (any tab of the pane, shown or not). Nothing happens where the
+    /// option doesn't apply (server tabs, the Connections tab).
+    public func toggleThumbnails(_ id: TabID) {
+        guard let tab = list.tab(id), ThumbnailRules.applies(to: tab) else { return }
+        if list.setThumbnails(id, !tab.showsThumbnails) { changed() }
     }
 
     /// Move tab left / right (FR-024): quiet at either end; a pinned tab says why.
@@ -349,8 +361,9 @@ public final class PaneTabs {
                 model.showNotice(TabText.limitReached)
             } else {
                 list.update(tab.id) { $0.cursorName = landing.previousCursorName }
+                // 033 FR-015: the fork continues the pinned tab, so it keeps its Show Thumbnails.
                 list.insertAfterActive(TabState(folder: landing.folder, sort: model.sort,
-                                                cursorName: model.cursorName))
+                                                cursorName: model.cursorName, showsThumbnails: tab.showsThumbnails))
                 changed()
                 return
             }

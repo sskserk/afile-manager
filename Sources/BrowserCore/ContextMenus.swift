@@ -43,6 +43,9 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
     /// leaves them when it is one (cmdr's `favorites_add_context`).
     case addToFavorites
     case removeFromFavorites
+    /// 033: the folder menu's view group (FR-012): View › Show Hidden Files and Show Thumbnails, ticked when on.
+    case showHiddenFiles
+    case showThumbnails
 
     /// FileManager's English label. `name` is the target's name, used by Copy “‹name›” only.
     public func label(name: String = "") -> String {
@@ -76,6 +79,8 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .deselectFiles: SelectionText.deselectFiles
         case .addToFavorites: FavoriteText.add
         case .removeFromFavorites: FavoriteText.remove
+        case .showHiddenFiles: L10n.tr("menu.showHiddenFiles")
+        case .showThumbnails: ThumbnailText.menuTitle
         }
     }
 
@@ -96,6 +101,8 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case (.folder, .quickViewPanel): Shortcut.quickViewPanel
         case (.folder, .newTabHere): Shortcut.newTab
         case (.folder, .addToFavorites), (.folder, .removeFromFavorites): Shortcut.toggleFavorite
+        case (.folder, .showHiddenFiles): Shortcut.showHiddenFiles
+        case (.folder, .showThumbnails): Shortcut.showThumbnails
         case (.row, .toggleSelection): Shortcut.toggleSelection
         case (.row, .selectAll): Shortcut.selectAll
         case (.row, .deselectAll): Shortcut.deselectAll
@@ -105,6 +112,18 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case (.row, .deselectFiles): Shortcut.deselectFiles
         default: nil
         }
+    }
+}
+
+/// 033: what the folder menu's view group shows: whether hidden files are shown, and Show Thumbnails' state for
+/// the pane's shown tab.
+public struct FolderMenuView: Sendable, Equatable {
+    public var showsHidden: Bool
+    public var thumbnails: ThumbnailMenuState
+
+    public init(showsHidden: Bool, thumbnails: ThumbnailMenuState) {
+        self.showsHidden = showsHidden
+        self.thumbnails = thumbnails
     }
 }
 
@@ -212,6 +231,8 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     public static let showHiddenFiles = Shortcut(.character("."), command: true, shift: true)
     public static let paste = Shortcut(.character("v"), command: true)
     public static let insertPath = Shortcut(.character("f"), control: true)
+    // 033 (research R1): ⌃⌘T is Add to Favorites (017), so Show Thumbnails is ⌃⇧⌘T (Finder's pair ⌃⌘T / ⌃⇧⌘T).
+    public static let showThumbnails = Shortcut(.character("t"), command: true, shift: true, control: true)
 
     /// Every named shortcut of the menus and lists (tests: no two collide).
     public static let all: [(name: String, shortcut: Shortcut)] = [
@@ -230,6 +251,7 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         ("editConnection", editConnection), ("duplicateOnServer", duplicateOnServer), ("newLink", newLink),
         ("open", open), ("openInNewTab", openInNewTab), ("reload", reload), ("closeTab", closeTab),
         ("showHiddenFiles", showHiddenFiles), ("paste", paste), ("insertPath", insertPath),
+        ("showThumbnails", showThumbnails),
     ]
 }
 
@@ -278,8 +300,9 @@ public enum ContextMenus {
         return tidy(rows)
     }
 
-    /// The folder menu for a pane's current folder; `favorite` as in `rowMenu`.
-    public static func folderMenu(favorite: Bool? = nil) -> [MenuRow] {
+    /// The folder menu for a pane's current folder; `favorite` as in `rowMenu`. 033: with `view`, a last group with
+    /// Show Hidden Files and Show Thumbnails (FR-012); their states come from `state(of:view:)`.
+    public static func folderMenu(favorite: Bool? = nil, view: FolderMenuView? = nil) -> [MenuRow] {
         tidy([
             .item(.openTerminalHere), .item(.openWith), .item(.showInFinder), .item(.copyPath),
             .item(.copyFolderName), .item(.getInfo), .item(.share),
@@ -288,7 +311,18 @@ public enum ContextMenus {
         ] + favoriteItem(favorite).map(MenuRow.item) + [
             .separator,
             .item(.infoPanel), .item(.quickViewPanel),
-        ])
+        ] + (view == nil ? [] : [.separator, .item(.showHiddenFiles), .item(.showThumbnails)]))
+    }
+
+    /// 033: the state of a ticked folder-menu item (Show Hidden Files, Show Thumbnails); nil for every other item
+    /// (they are plain commands, enabled).
+    public static func state(of item: MenuItem, view: FolderMenuView?) -> ThumbnailMenuState? {
+        guard let view else { return nil }
+        switch item {
+        case .showHiddenFiles: return ThumbnailMenuState(enabled: true, checked: view.showsHidden)
+        case .showThumbnails: return view.thumbnails
+        default: return nil
+        }
     }
 
     private static func favoriteItem(_ favorite: Bool?) -> [MenuItem] {

@@ -240,6 +240,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             pane.table.onPaste = { [weak self] in self?.pasteIntoCommandLine() }
             pane.onNewTab = { [weak self, unowned pane] in self?.newTab(in: pane) }
+            pane.onToggleHiddenFiles = { [weak self] in self?.toggleHiddenFiles(nil) }
             pane.onModelChange = { [weak self, unowned pane] change in
                 self?.paneChanged(pane, change)
                 self?.noteModelChange(pane, change)
@@ -1114,6 +1115,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         right.model.setShowHidden(showHidden)
     }
 
+    /// 033: View › Show Thumbnails (⌃⇧⌘T): the active pane's shown tab. The tab change arms the session save.
+    @objc func toggleThumbnailsCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, fileView == nil else { return }
+        let tabs = activePane.tabs
+        tabs.toggleThumbnails(tabs.active.id)
+    }
+
     // MARK: - Favorites (017)
 
     /// Both headers redraw when the list changes, and when a volume is mounted, unmounted or renamed
@@ -1288,6 +1296,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let close = TabMenuItem(TabText.closeTab) { [weak self, unowned pane] in self?.close(id, in: pane) }
         close.isEnabled = pane.tabs.list.count > 1
         menu.addItem(pin)
+        // 033: right after Pin Tab, for this tab (Board 2).
+        menu.addItem(thumbnailsItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(others)
         menu.addItem(close)
@@ -1350,12 +1360,27 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         close.keyEquivalentModifierMask = [.command]
         close.isEnabled = pane.tabs.list.count > 1
         for item in [edit, ssh, reconnect, disconnect, copy] { menu.addItem(item) }
+        // 033: dimmed on a server tab, with its reason (spec: no Pin Tab here, so before Duplicate Tab).
+        menu.addItem(thumbnailsItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(duplicate)
         menu.addItem(move)
         menu.addItem(.separator())
         menu.addItem(close)
         return menu
+    }
+
+    /// 033: Show Thumbnails for `tab`, ticked when on; dimmed with its reason where it doesn't apply.
+    private func thumbnailsItem(for tab: TabState, in pane: PaneViewController) -> NSMenuItem {
+        let id = tab.id
+        let state = ThumbnailRules.menuState(for: tab)
+        let item = TabMenuItem(ThumbnailText.menuTitle) { [unowned pane] in pane.tabs.toggleThumbnails(id) }
+        KeyEquivalents.apply(.showThumbnails, to: item)
+        item.state = state.checked ? .on : .off
+        item.isEnabled = state.enabled
+        item.toolTip = state.note
+        item.identifier = NSUserInterfaceItemIdentifier("tab.showThumbnails")
+        return item
     }
 
     /// FR-079 Disconnect: the connection ends for every tab on it; they stay, "Not connected" (FR-077). A transfer
@@ -1524,6 +1549,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         // While the viewer or editor covers the panes, the pane and tab commands wait.
         if fileView != nil, menuItem.action != #selector(toggleFunctionKeyBar(_:)) {
             if menuItem.action == #selector(toggleHiddenFiles(_:)) { menuItem.state = showHidden ? .on : .off }
+            if menuItem.action == #selector(toggleThumbnailsCommand(_:)) {
+                menuItem.state = ThumbnailRules.menuState(for: tabs.active).checked ? .on : .off
+            }
             if menuItem.action == #selector(toggleFileExtensions(_:)) {
                 menuItem.state = GeneralSettingsStore.showFileExtensions(in: UserDefaults.standard) ? .on : .off
             }
@@ -1548,6 +1576,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         case #selector(toggleHiddenFiles(_:)):
             menuItem.state = showHidden ? .on : .off
             return true
+        case #selector(toggleThumbnailsCommand(_:)):
+            let state = ThumbnailRules.menuState(for: tabs.active)
+            menuItem.state = state.checked ? .on : .off
+            menuItem.toolTip = state.note
+            return state.enabled && window?.attachedSheet == nil
         case #selector(toggleFunctionKeyBar(_:)):
             menuItem.state = showFunctionKeyBar ? .on : .off
             return true
