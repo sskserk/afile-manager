@@ -84,6 +84,8 @@ import BrowserCore
     func toggleOtherPaneCommand(_ sender: Any?)
     func shiftPanelsUpCommand(_ sender: Any?)
     func shiftPanelsDownCommand(_ sender: Any?)
+    func moveDividerLeftCommand(_ sender: Any?)
+    func moveDividerRightCommand(_ sender: Any?)
     func insertNameCommand(_ sender: Any?)
     func insertPathCommand(_ sender: Any?)
     func insertFolderCommand(_ sender: Any?)
@@ -344,6 +346,11 @@ enum MainMenu {
         menu.addItem(item(CommandLineText.panelsMenuTitle, #selector(CommandLineCommands.togglePanelsCommand(_:)), "o", [.control]))
         menu.addItem(item(CommandLineText.growTerminal, #selector(CommandLineCommands.shiftPanelsUpCommand(_:)), up, [.command, .option]))
         menu.addItem(item(CommandLineText.shrinkTerminal, #selector(CommandLineCommands.shiftPanelsDownCommand(_:)), down, [.command, .option]))
+        // 032: the same keys sideways move the divider between the panels.
+        let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        let right = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+        menu.addItem(item(CommandLineText.moveDividerLeft, #selector(CommandLineCommands.moveDividerLeftCommand(_:)), left, [.command, .option]))
+        menu.addItem(item(CommandLineText.moveDividerRight, #selector(CommandLineCommands.moveDividerRightCommand(_:)), right, [.command, .option]))
         menu.addItem(item(L10n.tr("menu.hideOtherPane"), #selector(CommandLineCommands.toggleOtherPaneCommand(_:)), "p", [.control]))
         menu.addItem(.separator())
         // 013 (Far Ctrl+L / Ctrl+Q): the side opposite the active pane shows information about it.
@@ -422,7 +429,7 @@ enum MainMenu {
         menu.addItem(item(L10n.tr("menu.closeTab"), #selector(TabCommands.closeTab(_:)), "w"))
         menu.addItem(item(L10n.tr("menu.reopenClosedTab"), #selector(TabCommands.reopenClosedTab(_:)), "t", [.command, .shift]))
         menu.addItem(.separator())
-        // ⌃Tab / ⌃⇧Tab are also handled by the list itself (research R9), with ⌥⌘→ / ⌥⌘←.
+        // ⌃Tab / ⌃⇧Tab are also handled by the list itself (research R9). ⌥⌘← / ⌥⌘→ move the panel divider (032).
         menu.addItem(item(L10n.tr("menu.nextTab"), #selector(TabCommands.nextTab(_:)), "\t", [.control]))
         menu.addItem(item(L10n.tr("menu.previousTab"), #selector(TabCommands.previousTab(_:)), "\t", [.control, .shift]))
         menu.addItem(.separator())

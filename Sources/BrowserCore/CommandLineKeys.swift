@@ -215,6 +215,9 @@ public enum CommandLineText {
     public static let panelsMenuTitle = L10n.tr("cmd.panelsMenu")
     public static let growTerminal = L10n.tr("cmd.grow")
     public static let shrinkTerminal = L10n.tr("cmd.shrink")
+    // 032: ⌥⌘← / ⌥⌘→ move the divider between the panels.
+    public static let moveDividerLeft = L10n.tr("cmd.dividerLeft")
+    public static let moveDividerRight = L10n.tr("cmd.dividerRight")
     public static let dividerLabel = L10n.tr("cmd.divider")
 
     /// The divider's VoiceOver value: "3 rows".

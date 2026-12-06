@@ -1909,6 +1909,8 @@ extension MainWindowController {
     @objc func toggleOtherPaneCommand(_ sender: Any?) { toggleOtherPane() }
     @objc func shiftPanelsUpCommand(_ sender: Any?) { shiftPanels(1) }
     @objc func shiftPanelsDownCommand(_ sender: Any?) { shiftPanels(-1) }
+    @objc func moveDividerLeftCommand(_ sender: Any?) { moveDivider(-1) }
+    @objc func moveDividerRightCommand(_ sender: Any?) { moveDivider(1) }
     @objc func insertNameCommand(_ sender: Any?) { insert(.activeName) }
     @objc func insertPathCommand(_ sender: Any?) { insert(.activeFullPath) }
     @objc func insertFolderCommand(_ sender: Any?) { insert(.activeFolder) }
@@ -1952,6 +1954,8 @@ extension MainWindowController {
             return panesHaveKeyboard
         case #selector(shiftPanelsUpCommand(_:)), #selector(shiftPanelsDownCommand(_:)):
             return !sheet && !layout.panesHidden
+        case #selector(moveDividerLeftCommand(_:)), #selector(moveDividerRightCommand(_:)):
+            return !sheet && canMoveDivider
         case #selector(insertNameCommand(_:)), #selector(insertPathCommand(_:)):
             return panesHaveKeyboard && activePane.model.cursorRow != nil
         case #selector(insertFolderCommand(_:)), #selector(previousCommandCommand(_:)), #selector(nextCommandCommand(_:)):
@@ -2351,6 +2355,21 @@ extension MainWindowController {
         let want = CGFloat(split.leftWidth(total: Double(splitView.bounds.width),
                                            divider: Double(splitView.dividerThickness))).rounded()
         if abs(leftSlot.frame.width - want) > 0.5 { splitView.setPosition(want, ofDividerAt: 0) }
+    }
+
+    /// 032 FR-005: both sides show and there is room for two.
+    private var canMoveDivider: Bool {
+        fileView == nil && !layout.panesHidden && !layout.otherPaneHidden && !leftSlot.isHidden && !rightSlot.isHidden
+            && Double(splitView.bounds.width - splitView.dividerThickness) > 2 * PaneSplit.minimumSide
+    }
+
+    /// ⌥⌘← / ⌥⌘→ (032): the divider moves a step and stays there, as after a drag.
+    private func moveDivider(_ steps: Int) {
+        guard canMoveDivider,
+              split.nudge(by: steps, total: Double(splitView.bounds.width), divider: Double(splitView.dividerThickness))
+        else { return }
+        applySplit()
+        noteSessionChange()
     }
 
     /// The panel follows its slot when the divider moves or the window resizes.

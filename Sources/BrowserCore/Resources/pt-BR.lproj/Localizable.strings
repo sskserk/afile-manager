@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[shell encerrado]";
 "cmd.shellStarted" = "Shell iniciado";
 "cmd.shrink" = "Diminuir terminal";
+"cmd.dividerLeft" = "Mover divisória para a esquerda";
+"cmd.dividerRight" = "Mover divisória para a direita";
 "common.cancel" = "Cancelar";
 "common.close" = "Fechar";
 "common.notAvailableNow" = "%@ não está disponível no momento.";

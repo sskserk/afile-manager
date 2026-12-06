@@ -76,10 +76,10 @@ final class PaneTableView: NSTableView {
         if handleSelectionKey(event) { return }
         let keys = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch (event.keyCode, keys) {
-        case (48, [.control]), (124, [.command, .option]):
+        case (48, [.control]):
             onCycleTab?(true)
             return
-        case (48, [.control, .shift]), (123, [.command, .option]):
+        case (48, [.control, .shift]):
             onCycleTab?(false)
             return
         case (37, [.command]): // ⌘L (024)

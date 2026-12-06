@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[оболочка завершена]";
 "cmd.shellStarted" = "Оболочка запущена";
 "cmd.shrink" = "Уменьшить терминал";
+"cmd.dividerLeft" = "Сдвинуть разделитель влево";
+"cmd.dividerRight" = "Сдвинуть разделитель вправо";
 "common.cancel" = "Отменить";
 "common.close" = "Закрыть";
 "common.notAvailableNow" = "Сейчас недоступно: %@.";

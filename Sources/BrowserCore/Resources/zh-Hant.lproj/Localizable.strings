@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[Shell 已結束]";
 "cmd.shellStarted" = "Shell 已啟動";
 "cmd.shrink" = "縮小終端機";
+"cmd.dividerLeft" = "分隔線左移";
+"cmd.dividerRight" = "分隔線右移";
 "common.cancel" = "取消";
 "common.close" = "關閉";
 "common.notAvailableNow" = "%@ 現在無法使用。";

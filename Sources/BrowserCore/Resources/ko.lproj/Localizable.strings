@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[셸 종료됨]";
 "cmd.shellStarted" = "셸 시작됨";
 "cmd.shrink" = "터미널 줄이기";
+"cmd.dividerLeft" = "구분선을 왼쪽으로 이동";
+"cmd.dividerRight" = "구분선을 오른쪽으로 이동";
 "common.cancel" = "취소";
 "common.close" = "닫기";
 "common.notAvailableNow" = "지금은 %@ 기능을 사용할 수 없어요.";

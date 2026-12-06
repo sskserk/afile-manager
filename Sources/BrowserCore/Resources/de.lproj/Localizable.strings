@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[Shell beendet]";
 "cmd.shellStarted" = "Shell gestartet";
 "cmd.shrink" = "Terminal verkleinern";
+"cmd.dividerLeft" = "Trennlinie nach links";
+"cmd.dividerRight" = "Trennlinie nach rechts";
 "common.cancel" = "Abbrechen";
 "common.close" = "Schließen";
 "common.notAvailableNow" = "%@ ist gerade nicht verfügbar.";

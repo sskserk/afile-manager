@@ -53,6 +53,8 @@
 "cmd.shellEnded" = "[shell beëindigd]";
 "cmd.shellStarted" = "Shell gestart";
 "cmd.shrink" = "Verklein terminal";
+"cmd.dividerLeft" = "Verplaats scheiding naar links";
+"cmd.dividerRight" = "Verplaats scheiding naar rechts";
 "common.cancel" = "Annuleer";
 "common.close" = "Sluit";
 "common.notAvailableNow" = "%@ is nu niet beschikbaar.";

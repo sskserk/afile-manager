@@ -38,6 +38,22 @@ public struct PaneSplit: Sendable, Equatable {
         return true
     }
 
+    /// One keyboard step (032): 1/40 of the width the two sides share.
+    public static let step: Double = 0.025
+
+    /// ⌥⌘← (negative) / ⌥⌘→ (positive), 032: moves the divider by whole steps, never leaving a side
+    /// narrower than `minimumSide`. Returns whether it moved.
+    @discardableResult
+    public mutating func nudge(by steps: Int, total: Double, divider: Double) -> Bool {
+        let available = total - divider
+        guard steps != 0, available > 2 * Self.minimumSide else { return false }
+        let low = Self.minimumSide / available, high = 1 - low
+        let new = min(max(fraction + Double(steps) * Self.step, low), high)
+        guard abs(new - fraction) > 0.0005 else { return false }
+        fraction = new
+        return true
+    }
+
     /// The left side's width for a split of `total` points.
     public func leftWidth(total: Double, divider: Double) -> Double {
         (total - divider) * fraction
