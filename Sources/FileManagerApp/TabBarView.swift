@@ -2,7 +2,7 @@ import AppKit
 import BrowserCore
 
 /// One pane's tab strip (004 contracts/tabs-ui.md), drawn as 018's Finder-style strip: flat tabs that
-/// share the width (`TabStripLayout`), the active one in the list's colour with a 2 pt top edge (accent
+/// share the width (`TabStripLayout`), the active one in the list's colour with a 2 pt accent top edge (only
 /// when the pane has the keyboard), "» N" for tabs that don't fit and "+" at the right end. 004's mouse
 /// behavior is unchanged. All rules live in `BrowserCore` (`TabList`, `TabDrop`, `TabText`,
 /// `TabStripLayout`); this view only shows a `TabList` and reports gestures.
@@ -664,8 +664,11 @@ final class TabItemView: NSView {
             // 018: the list's colour, joined to the row below; the top edge marks the focused pane.
             HeaderColors.row.setFill()
             bounds.fill()
-            (paneActive ? NSColor.controlAccentColor : NSColor.tertiaryLabelColor).setFill()
-            NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
+            // 018 follow-up: only the focused pane's tab has the (accent) top edge; no grey edge in the other pane.
+            if paneActive {
+                NSColor.controlAccentColor.setFill()
+                NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
+            }
             NSColor.separatorColor.setFill()
             NSRect(x: 0, y: 0, width: 1, height: bounds.height).fill()
             NSRect(x: bounds.width - 1, y: 0, width: 1, height: bounds.height).fill()
