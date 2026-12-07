@@ -24,10 +24,15 @@ public struct TabState: Sendable, Equatable {
     /// 033: Show Thumbnails (FR-001). Off for a new tab; applied only while the tab shows a local folder or a Found
     /// list (`ThumbnailRules.isShown`).
     public var showsThumbnails: Bool
+    /// 035: Show as Tree (FR-001). Off for a new tab; applied only while the tab shows a local folder
+    /// (`TreeRules.isShown`).
+    public var showsTree: Bool
+    /// 035: the tree's open folders, absolute standardised paths, sorted (FR-022 saves them relative).
+    public var treeOpen: [String]
 
     public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
                 pinned: Bool = false, found: FoundList? = nil, isConnections: Bool = false,
-                showsThumbnails: Bool = false) {
+                showsThumbnails: Bool = false, showsTree: Bool = false, treeOpen: [String] = []) {
         self.id = id
         self.folder = folder
         self.sort = sort
@@ -36,6 +41,8 @@ public struct TabState: Sendable, Equatable {
         self.found = found
         self.isConnections = isConnections
         self.showsThumbnails = isConnections ? false : showsThumbnails
+        self.showsTree = isConnections || found != nil ? false : showsTree
+        self.treeOpen = isConnections || found != nil ? [] : treeOpen
     }
 
     public var isFound: Bool { found != nil }
@@ -46,6 +53,7 @@ public struct TabState: Sendable, Equatable {
     /// The same place as a new, unpinned tab (New tab, FR-014). A Found tab gives a normal tab of its
     /// search root; 030: a remote tab a remote tab of the same place (not connected until shown); the
     /// Connections list (one per pane) a tab of home. 033: a new tab starts with Show Thumbnails off (FR-015).
+    /// 035: and flat (FR-021).
     public func copy(home: URL? = nil) -> TabState {
         if isConnections { return TabState(folder: home ?? folder, sort: sort) }
         return TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
@@ -236,6 +244,19 @@ public struct TabList: Sendable, Equatable {
         guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on else { return false }
         update(id) { $0.showsThumbnails = on }
         return true
+    }
+
+    /// 035: Show as Tree on or off; refused where the option doesn't apply. Returns whether the tab changed.
+    @discardableResult
+    public mutating func setTree(_ id: TabID, _ on: Bool) -> Bool {
+        guard let tab = tab(id), TreeRules.applies(to: tab), tab.showsTree != on else { return false }
+        update(id) { $0.showsTree = on }
+        return true
+    }
+
+    /// 035: the tab's open folders (absolute paths).
+    public mutating func setTreeOpen(_ id: TabID, _ paths: [String]) {
+        update(id) { $0.treeOpen = paths.sorted() }
     }
 
     /// Moves `id` within this pane so it ends at `toIndex` (clamped). A pinned tab stays; the

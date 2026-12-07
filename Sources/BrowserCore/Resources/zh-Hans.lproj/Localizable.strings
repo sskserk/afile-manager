@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "已显示缩略图";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@，已显示缩略图";
+
+/* 035 Show as Tree */
+"tree.menu" = "以树状显示";
+"tree.notOnFound" = "不适用于查找结果标签页";
+"tree.tabMark" = "以树状显示";
+"tab.treeLabel" = "%@，以树状显示";
+"tree.expand" = "展开";
+"tree.collapse" = "折叠";
+"tree.expandAllInside" = "展开内部全部";
+"tree.collapseAll" = "全部折叠";
+"tree.makeRoot" = "设为根";
+"tree.copyHere" = "从另一面板拷贝到此处";
+"tree.moveHere" = "从另一面板移到此处";
+"tree.chooseOneFolder" = "请在树中选择一个文件夹";
+"tree.sideBySide" = "并排放置";
+"tree.keepFolders" = "保留其文件夹（%@）";
+"tree.status.marked" = "%2$@%1$@";
+"tree.ax.expanded" = "%@，已展开";
+"tree.ax.collapsed" = "%@，已折叠";

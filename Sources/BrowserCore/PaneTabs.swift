@@ -59,6 +59,8 @@ public final class PaneTabs {
             if let folder = model.location { tabs[index].folder = folder }
             tabs[index].sort = model.sort
             tabs[index].cursorName = model.cursorName
+            // 035: the shown tab's open folders.
+            if model.tree != nil { tabs[index].treeOpen = model.treeOpenPaths }
         }
         let kept = tabs.enumerated().filter { !$0.element.isFound }
         guard kept.count != tabs.count else { return (tabs, index) }
@@ -83,7 +85,8 @@ public final class PaneTabs {
         }
         // 029: a copy of a Found tab is a normal tab of its search root, so it is read (030: a copy of the
         // Connections tab is a tab of home).
-        if fromFound { showActive() } else { changed() }
+        // 035: the new tab is flat (FR-021); the model shows the same folder, so only its rows change.
+        if fromFound { showActive() } else { model.setTree(nil); changed() }
         return true
     }
 
@@ -207,6 +210,7 @@ public final class PaneTabs {
                 return nil
             }
             restoring = true
+            model.setTree(nil, rebuild: false)
             changed()
             return model.restore(folder: RemoteURL.make(ref), sort: model.sort, cursorName: nil)
         }
@@ -250,6 +254,19 @@ public final class PaneTabs {
     public func toggleThumbnails(_ id: TabID) {
         guard let tab = list.tab(id), ThumbnailRules.applies(to: tab) else { return }
         if list.setThumbnails(id, !tab.showsThumbnails) { changed() }
+    }
+
+    /// 035: Show as Tree on / off for `id` (any tab of the pane). Nothing happens where the option doesn't apply
+    /// (server, Connections and Found tabs). The shown tab's list changes at once; its open folders are kept with
+    /// the tab when the option goes off, so turning it on again opens them again.
+    public func toggleTree(_ id: TabID) {
+        guard let tab = list.tab(id), TreeRules.applies(to: tab) else { return }
+        let on = !tab.showsTree
+        let shown = id == list.activeID
+        if shown, !on, model.tree != nil { list.setTreeOpen(id, model.treeOpenPaths) }
+        guard list.setTree(id, on) else { return }
+        if shown { model.setTree(on ? list.tab(id)?.treeOpen ?? [] : nil) }
+        changed()
     }
 
     /// Move tab left / right (FR-024): quiet at either end; a pinned tab says why.
@@ -320,11 +337,15 @@ public final class PaneTabs {
             if let folder = model.location { tab.folder = folder }
             tab.sort = model.sort
             tab.cursorName = model.cursorName
+            // 035: the tree's open folders go with the tab.
+            if model.tree != nil { tab.treeOpen = model.treeOpenPaths }
         }
     }
 
     private func showActive() {
         let tab = list.active
+        // 035: the model takes the tab's tree (or none) before its folder lands; the rows are built then.
+        model.setTree(TreeRules.isShown(tab) ? tab.treeOpen : nil, rebuild: false)
         if tab.isConnections {
             restoring = false
             model.showConnectionsList()
@@ -362,8 +383,10 @@ public final class PaneTabs {
             } else {
                 list.update(tab.id) { $0.cursorName = landing.previousCursorName }
                 // 033 FR-015: the fork continues the pinned tab, so it keeps its Show Thumbnails.
+                // 035 FR-021: and its tree with the open folders.
                 list.insertAfterActive(TabState(folder: landing.folder, sort: model.sort,
-                                                cursorName: model.cursorName, showsThumbnails: tab.showsThumbnails))
+                                                cursorName: model.cursorName, showsThumbnails: tab.showsThumbnails,
+                                                showsTree: tab.showsTree, treeOpen: model.treeOpenPaths))
                 changed()
                 return
             }

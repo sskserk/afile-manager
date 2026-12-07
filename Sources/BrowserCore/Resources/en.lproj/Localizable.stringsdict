@@ -850,5 +850,53 @@
 			<string>%2$@ pages</string>
 		</dict>
 	</dict>
+	<key>tree.marked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ marked</string>
+			<key>other</key>
+			<string>%2$@ marked</string>
+		</dict>
+	</dict>
+	<key>tree.inFolders</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>in %2$@ folder</string>
+			<key>other</key>
+			<string>in %2$@ folders</string>
+		</dict>
+	</dict>
+	<key>tree.expandCapped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Opened the first %2$@ folder only</string>
+			<key>other</key>
+			<string>Opened the first %2$@ folders only</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

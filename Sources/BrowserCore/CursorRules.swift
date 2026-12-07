@@ -15,7 +15,8 @@ public enum CursorRules {
     /// The row of the folder just left, else 0 (FR-018).
     public static func afterGoingUp(from child: URL, newRows: [Row]) -> Int {
         let name = child.standardizedFileURL.lastPathComponent
-        return newRows.firstIndex { $0.entry?.name == name } ?? 0
+        // 035: in a tree a nested row can share the name; the root-level one (identity == name) comes first.
+        return newRows.firstIndex { $0.entry?.identity == name } ?? newRows.firstIndex { $0.entry?.name == name } ?? 0
     }
 
     /// The row holding the same entry (FR-027).

@@ -82,6 +82,7 @@ enum ServerMenuBuilder {
         case .reload, .reconnect: #selector(PaneCommands.refresh(_:))
         case .showHiddenFiles: #selector(WindowCommands.toggleHiddenFiles(_:))
         case .showThumbnails: #selector(WindowCommands.toggleThumbnailsCommand(_:))
+        case .showTree: #selector(WindowCommands.toggleTreeCommand(_:))
         case .editConnection: #selector(ConnectionCommands.editConnectionCommand(_:))
         case .disconnect: #selector(ServerWindowCommands.disconnectCommand(_:))
         case .closeTab: #selector(TabCommands.closeTab(_:))

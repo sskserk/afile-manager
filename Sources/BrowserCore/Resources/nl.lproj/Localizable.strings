@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "Miniaturen getoond";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, miniaturen getoond";
+
+/* 035 Show as Tree */
+"tree.menu" = "Toon als boom";
+"tree.notOnFound" = "Niet in tabbladen met zoekresultaten";
+"tree.tabMark" = "Als boom getoond";
+"tab.treeLabel" = "%@, als boom getoond";
+"tree.expand" = "Klap uit";
+"tree.collapse" = "Klap in";
+"tree.expandAllInside" = "Klap alles erin uit";
+"tree.collapseAll" = "Klap alles in";
+"tree.makeRoot" = "Maak dit de wortel";
+"tree.copyHere" = "Kopieer hierheen uit ander paneel";
+"tree.moveHere" = "Verplaats hierheen uit ander paneel";
+"tree.chooseOneFolder" = "Kies één map in de boom";
+"tree.sideBySide" = "Zet ze naast elkaar";
+"tree.keepFolders" = "Behoud hun mappen (%@)";
+"tree.status.marked" = "%1$@ %2$@";
+"tree.ax.expanded" = "%@, uitgeklapt";
+"tree.ax.collapsed" = "%@, ingeklapt";

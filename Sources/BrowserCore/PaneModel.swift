@@ -107,6 +107,23 @@ public final class PaneModel {
     private var pendingCursorName: String?
     private var pendingCursorSerial = 0
 
+    // MARK: 035 tree mode
+
+    /// The tree's open folders and their contents while the shown tab has Show as Tree (nil: a flat list).
+    public private(set) var tree: FolderTree?
+    /// Per-row tree facts, one per row while `showsTree`.
+    public private(set) var treeInfo: [TreeRowInfo] = []
+    /// The rows are a tree (the option applies to what is shown: a local folder).
+    public private(set) var showsTree = false
+    /// Bumped when the tree mode or its open set is replaced: reads started before are dropped.
+    private var treeGeneration = 0
+    private var treeReads: Set<String> = []
+    private var treeRereads: Set<String> = []
+    private var treeWatchers: [String: FolderWatcher] = [:]
+    private var expandAllTask: Task<Void, Never>?
+    /// A restored cursor inside a folder that is still being read (its identity).
+    private var pendingTreeCursor: String?
+
     public init(side: Side, startFolder: URL, showHidden: Bool = false, watchFolders: Bool = true) {
         self.side = side
         self.homeFolder = startFolder
@@ -138,8 +155,9 @@ public final class PaneModel {
         rows.indices.contains(cursor) ? rows[cursor] : nil
     }
 
-    /// The name of the entry under the cursor; `nil` on `..` or with no rows.
-    public var cursorName: String? { cursorRow?.entry?.name }
+    /// The name of the entry under the cursor; `nil` on `..` or with no rows. 035: in a tree, its path relative to
+    /// the root (its identity), so a restore finds it again.
+    public var cursorName: String? { showsTree ? cursorRow?.entry?.identity : cursorRow?.entry?.name }
 
     // MARK: - Commands
 
@@ -235,7 +253,7 @@ public final class PaneModel {
             if let folder = model.listing?.folder { model.watch(folder) } else { model.watcher?.cancel(); model.watcher = nil }
             // Hidden setting is shared app-wide, but rebuild defensively if the two differed.
             if let listing = model.listing {
-                let rebuilt = listing.rows(showHidden: model.showHidden, sort: model.sort)
+                let rebuilt = model.layoutRows(listing)
                 if rebuilt != model.rows {
                     let old = model.rows
                     model.rows = rebuilt
@@ -270,6 +288,13 @@ public final class PaneModel {
             onLeaveServer?()
             return nil
         }
+        // 035 FR-006: the folder left stays open in the parent's tree, with what was open inside it.
+        if showsTree, var tree {
+            let key = FolderTree.key(listing.folder)
+            tree.open(key)
+            tree.setChildren(listing.entries, for: key)
+            self.tree = tree
+        }
         return navigate(to: parent, placement: .child(listing.folder), notice: nil, fallback: .none, cause: .user)
     }
 
@@ -285,7 +310,7 @@ public final class PaneModel {
         }
         guard let listing else { onChange?(.rows); return }
         let old = rows
-        rows = listing.rows(showHidden: showHidden, sort: sort)
+        rows = layoutRows(listing)
         cursor = CursorRules.afterSort(entryAt: cursor, oldRows: old, newRows: rows)
         onChange?(.rows)
     }
@@ -296,7 +321,7 @@ public final class PaneModel {
         showHidden = on
         guard let listing else { return }
         let old = rows
-        rows = listing.rows(showHidden: on, sort: sort)
+        rows = layoutRows(listing)
         cursor = on
             ? CursorRules.afterReread(oldRows: old, oldCursor: cursor, newRows: rows)
             : CursorRules.afterHidingHidden(oldRows: old, oldCursor: cursor, newRows: rows)
@@ -315,10 +340,21 @@ public final class PaneModel {
         return refresh()
     }
 
-    /// Re-reads the shown folder (FR-032, and watcher events). At most one read runs at a
-    /// time; changes during a read cause exactly one more read (research.md R9).
+    /// Re-reads the shown folder (FR-032). At most one read runs at a time; changes during a read cause exactly one
+    /// more read (research.md R9). 035: in a tree, every open folder is read again too (FR-007).
     @discardableResult
     public func refresh() -> Task<Void, Never>? {
+        if showsTree, let tree {
+            for path in tree.openPaths where tree.isLoaded(path) {
+                readTreeFolder(URL(filePath: path, directoryHint: .isDirectory))
+            }
+        }
+        return reread()
+    }
+
+    /// Re-reads the shown folder only (its watcher's events).
+    @discardableResult
+    private func reread() -> Task<Void, Never>? {
         guard let folder = listing?.folder else { return nil }
         if readInFlight {
             needsReread = true
@@ -340,9 +376,9 @@ public final class PaneModel {
             self.readInFlight = false
             switch result {
             case .success(let (listing, rows)):
-                // Settings may have changed while reading; rebuild if so.
-                let newRows = (self.showHidden == showHidden && self.sort == sort)
-                    ? rows : listing.rows(showHidden: self.showHidden, sort: self.sort)
+                // Settings may have changed while reading; rebuild if so. 035: a tree is built here.
+                let newRows = (self.showHidden == showHidden && self.sort == sort && !self.treeApplies(listing))
+                    ? rows : self.layoutRows(listing)
                 let old = self.rows
                 self.listing = listing
                 self.rows = newRows
@@ -355,7 +391,7 @@ public final class PaneModel {
                 self.isStale = false
                 self.disconnectedAt = nil
                 self.onChange?(.rows)
-                if self.needsReread { self.refresh() }
+                if self.needsReread { self.reread() }
             case .failure(let error):
                 if RemoteURL.isRemote(folder) {
                     self.remoteReadFailed(error)
@@ -372,6 +408,7 @@ public final class PaneModel {
         isSuspended = true
         watcher?.cancel()
         watcher = nil
+        stopTreeWatchers()
     }
 
     /// Back on screen: watch again and re-read the folder, keeping the cursor and the selection by
@@ -392,14 +429,19 @@ public final class PaneModel {
         generation += 1
         watcher?.cancel()
         watcher = nil
+        stopTreeWatchers()
+        expandAllTask?.cancel()
         remoteLoad?.cancel()
         remoteLoad = nil
     }
 
     // MARK: - Selection (006)
 
-    /// The selected entries in list order.
-    public var selectedEntries: [Entry] { selection.entries(in: rows) }
+    /// The selected entries in list order. 035: in a tree, the covered set (an item inside another marked folder
+    /// comes with that folder, FR-011).
+    public var selectedEntries: [Entry] {
+        showsTree ? TreeRules.covered(selection.entries(in: rows)) : selection.entries(in: rows)
+    }
 
     /// What a command acts on: the selection, else the cursor entry (FileManager's rule). Empty on
     /// `..` with nothing selected.
@@ -422,6 +464,7 @@ public final class PaneModel {
 
     /// Space (`advance == false`) or Insert (`advance == true`).
     public func toggleSelection(advance: Bool) {
+        pendingTreeCursor = nil
         let name = cursorRow?.entry?.name
         let state = selection.toggle(at: cursor, rows: rows)
         if advance, cursor < rows.count - 1 {
@@ -435,6 +478,7 @@ public final class PaneModel {
     public func move(_ move: CursorMove, extending: Bool) {
         guard !rows.isEmpty else { return }
         let (index, overflow) = move.resolve(cursor: cursor, count: rows.count)
+        pendingTreeCursor = nil
         if extending {
             selection.fill(from: cursor, to: index, overflow: overflow, rows: rows)
         }
@@ -447,6 +491,7 @@ public final class PaneModel {
 
     /// A plain click on `row`: the cursor moves; the selection stays; a ⇧ range ends.
     public func plainClick(row: Int) {
+        pendingTreeCursor = nil
         selection.plainClick()
         moveCursor(to: row)
     }
@@ -551,6 +596,7 @@ public final class PaneModel {
         found = list
         listing = nil
         self.sort = sort
+        clearTreeRows()
         rows = foundRows()
         selection.clear()
         cursor = cursorKey.flatMap { key in rows.firstIndex { $0.entry?.identity == key } } ?? 0
@@ -668,6 +714,7 @@ public final class PaneModel {
         remoteState = state
         isStale = false
         disconnectedAt = nil
+        clearTreeRows()
         rows = []
         cursor = 0
         selection.clear()
@@ -692,6 +739,7 @@ public final class PaneModel {
         isStale = false
         disconnectedAt = nil
         showsConnections = true
+        clearTreeRows()
         rows = []
         cursor = 0
         selection.clear()
@@ -754,11 +802,259 @@ public final class PaneModel {
         }
     }
 
+    // MARK: - Tree mode (035)
+
+    /// Whether `listing` is shown as a tree now: the option is on and it is a local folder (not a Found list).
+    func treeApplies(_ listing: FolderListing) -> Bool {
+        tree != nil && found == nil && !RemoteURL.isRemote(listing.folder)
+    }
+
+    /// The rows for `listing` in the current mode. In a tree it also starts the reads of open folders that have no
+    /// contents yet and keeps the open folders' watchers in step (research R5).
+    func layoutRows(_ listing: FolderListing) -> [Row] {
+        guard var tree, treeApplies(listing) else {
+            clearTreeRows()
+            return listing.rows(showHidden: showHidden, sort: sort)
+        }
+        tree.pruneMissing(root: FolderTree.key(listing.folder), rootEntries: listing.entries)
+        self.tree = tree
+        let layout = tree.build(root: listing.folder, entries: listing.entries, parent: listing.parent,
+                                showHidden: showHidden, sort: sort)
+        treeInfo = layout.info
+        showsTree = true
+        for url in layout.pending { readTreeFolder(url) }
+        syncTreeWatchers(layout.shownOpen)
+        return layout.rows
+    }
+
+    private func clearTreeRows() {
+        treeInfo = []
+        showsTree = false
+        pendingTreeCursor = nil
+        stopTreeWatchers()
+    }
+
+    /// The open folders the tab keeps (absolute paths, sorted).
+    public var treeOpenPaths: [String] { tree?.openPaths ?? [] }
+
+    /// Show as Tree on (`open`: the tab's open folders) or off (nil). `rebuild: false` when a new folder is about to
+    /// be shown anyway (a tab shown again): the rows are built when it lands.
+    public func setTree(_ open: [String]?, rebuild: Bool = true) {
+        treeGeneration += 1
+        treeReads = []
+        treeRereads = []
+        expandAllTask?.cancel()
+        expandAllTask = nil
+        tree = open.map { FolderTree(open: $0) }
+        guard rebuild else {
+            if tree == nil { clearTreeRows() }
+            return
+        }
+        guard let listing else {
+            clearTreeRows()
+            return
+        }
+        let old = rows
+        rows = layoutRows(listing)
+        cursor = CursorRules.afterReread(oldRows: old, oldCursor: cursor, newRows: rows)
+        selection.retain(rows: rows)
+        onChange?(.rows)
+    }
+
+    /// Builds the rows again after the open set or a folder's contents changed; the cursor stays on its item, or on
+    /// its nearest shown folder when that closed.
+    private func rebuildTree() {
+        guard let listing, tree != nil else { return }
+        let old = rows
+        let oldCursor = cursor
+        rows = layoutRows(listing)
+        cursor = TreeRules.cursorAfterClose(oldRows: old, oldCursor: oldCursor, newRows: rows)
+        if let wanted = pendingTreeCursor, let index = rows.firstIndex(where: { $0.entry?.identity == wanted }) {
+            cursor = index
+            pendingTreeCursor = nil
+        }
+        selection.retain(rows: rows)
+        onChange?(.rows)
+    }
+
+    /// The tree facts of the cursor row.
+    private var cursorTreeInfo: TreeRowInfo? {
+        showsTree && treeInfo.indices.contains(cursor) ? treeInfo[cursor] : nil
+    }
+
+    /// → (FR-004): opens the cursor folder, or goes to its first child. Returns whether it did something.
+    @discardableResult
+    public func treeRightKey() -> Bool {
+        guard showsTree else { return false }
+        switch TreeRules.rightKey(rows: rows, info: treeInfo, cursor: cursor) {
+        case .open(let url): openFolder(url)
+        case .moveTo(let index): moveCursor(to: index)
+        case .close, .none: return false
+        }
+        return true
+    }
+
+    /// ← (FR-004): closes the cursor folder, or goes to its parent row.
+    @discardableResult
+    public func treeLeftKey() -> Bool {
+        guard showsTree else { return false }
+        switch TreeRules.leftKey(rows: rows, info: treeInfo, cursor: cursor) {
+        case .close(let path): closeFolder(path)
+        case .moveTo(let index): moveCursor(to: index)
+        case .open, .none: return false
+        }
+        return true
+    }
+
+    /// Opens `folder` in place; its contents are read off the main thread.
+    public func openFolder(_ folder: URL) {
+        guard showsTree, var tree else { return }
+        tree.open(FolderTree.key(folder))
+        self.tree = tree
+        rebuildTree()
+    }
+
+    /// Closes the open folder `path` (and every open folder inside it); marks inside it go with its rows.
+    public func closeFolder(_ path: String) {
+        guard showsTree, var tree, tree.isOpen(path) else { return }
+        tree.close(path)
+        self.tree = tree
+        rebuildTree()
+    }
+
+    /// ⌥← (FR-005): every folder closes.
+    public func collapseAll() {
+        guard showsTree, var tree, !tree.open.isEmpty else { return }
+        tree.closeAll()
+        self.tree = tree
+        rebuildTree()
+    }
+
+    /// Whether ⌥→ has a folder to open from (the cursor row).
+    public var canExpandAll: Bool { cursorTreeInfo?.canOpen ?? false }
+
+    /// ⌥→ (FR-005, research R4): the cursor folder and everything inside it, read breadth first off the main thread
+    /// within the bounds; one rebuild when it lands; a notice when a bound stopped it.
+    @discardableResult
+    public func expandAllInside() -> Task<Void, Never>? {
+        guard showsTree, canExpandAll, let entry = cursorRow?.entry, let tree else { return nil }
+        let known = tree.children
+        let showHidden = showHidden
+        let gen = treeGeneration
+        expandAllTask?.cancel()
+        let task = Task { [weak self] in
+            let result = await Self.expandAll(entry.url, known: known, showHidden: showHidden)
+            guard let self, gen == self.treeGeneration, !Task.isCancelled, var tree = self.tree else { return }
+            for (path, entries) in result.loaded {
+                tree.open(path)
+                tree.setChildren(entries, for: path)
+            }
+            self.tree = tree
+            self.expandAllTask = nil
+            self.rebuildTree()
+            if result.capped { self.showNotice(TreeText.expandCapped(result.opened)) }
+        }
+        expandAllTask = task
+        return task
+    }
+
+    @concurrent
+    nonisolated static func expandAll(_ start: URL, known: [String: [Entry]], showHidden: Bool) async
+        -> TreeExpandAll.Result
+    {
+        TreeExpandAll.run(start: start, known: known, showHidden: showHidden, isCancelled: { Task.isCancelled }) { url in
+            try? DirectoryReader.readSync(url).entries
+        }
+    }
+
+    /// Rule 7 (FR-014): the one folder a copy into this tree goes to; nil when there is none (or no tree).
+    public var treeCopyTarget: URL? {
+        showsTree ? TreeRules.copyTarget(rows: rows, cursor: cursor, selection: selection) : nil
+    }
+
+    /// The identities of the rows showing `urls` (a tree deselects by identity after a copy).
+    public func identities(of urls: [URL]) -> [String] {
+        let wanted = Set(urls.map(FolderTree.key))
+        return rows.compactMap { row in
+            row.entry.flatMap { wanted.contains(FolderTree.key($0.url)) ? $0.identity : nil }
+        }
+    }
+
+    /// Reads one open folder off the main thread: one read at a time per folder, one more when it changed meanwhile
+    /// (FR-007). A folder that is gone or can't be read closes silently.
+    private func readTreeFolder(_ url: URL) {
+        let key = FolderTree.key(url)
+        if treeReads.contains(key) {
+            treeRereads.insert(key)
+            return
+        }
+        treeReads.insert(key)
+        let gen = treeGeneration
+        Task { [weak self] in
+            let entries = await Self.readEntries(url)
+            guard let self, gen == self.treeGeneration else { return }
+            self.treeReads.remove(key)
+            guard var tree = self.tree, tree.isOpen(key) else { return }
+            if let entries {
+                tree.setChildren(entries, for: key)
+            } else {
+                tree.forget(key)
+            }
+            self.tree = tree
+            let again = self.treeRereads.remove(key) != nil
+            self.rebuildTree()
+            if again, entries != nil { self.readTreeFolder(url) }
+        }
+    }
+
+    @concurrent
+    nonisolated static func readEntries(_ url: URL) async -> [Entry]? {
+        try? DirectoryReader.readSync(url).entries
+    }
+
+    /// Watches the first `TreeRules.maxWatched` open, shown folders; stops the others (research R5).
+    private func syncTreeWatchers(_ shownOpen: [URL]) {
+        guard watching, !isSuspended else { return stopTreeWatchers() }
+        let wanted = Array(shownOpen.prefix(TreeRules.maxWatched))
+        let keys = Set(wanted.map(FolderTree.key))
+        for (key, watcher) in treeWatchers where !keys.contains(key) {
+            watcher.cancel()
+            treeWatchers[key] = nil
+        }
+        for url in wanted {
+            let key = FolderTree.key(url)
+            guard treeWatchers[key] == nil else { continue }
+            treeWatchers[key] = FolderWatcher(folder: url) { [weak self] event in self?.treeFolderEvent(url, event) }
+        }
+    }
+
+    private func stopTreeWatchers() {
+        for watcher in treeWatchers.values { watcher.cancel() }
+        treeWatchers = [:]
+    }
+
+    /// How many open folders are watched now (tests).
+    var treeWatchCount: Int { treeWatchers.count }
+
+    private func treeFolderEvent(_ url: URL, _ event: WatchEvent) {
+        switch event {
+        case .contentsChanged:
+            readTreeFolder(url)
+        case .folderGone, .volumeGone:
+            guard var tree else { return }
+            let key = FolderTree.key(url)
+            treeWatchers.removeValue(forKey: key)?.cancel()
+            tree.forget(key)
+            self.tree = tree
+            rebuildTree()
+        }
+    }
+
     // MARK: - Watcher events
 
     func handle(_ event: WatchEvent) {
         switch event {
-        case .contentsChanged: refresh()
+        case .contentsChanged: reread()
         case .folderGone: folderGone()
         case .volumeGone: volumeGone()
         }
@@ -855,12 +1151,26 @@ public final class PaneModel {
         disconnectedAt = nil
         loadingRemotePath = nil
         self.listing = listing
-        self.rows = rows
+        // 035 FR-006: a new root keeps the open folders inside it.
+        if var tree, treeApplies(listing) {
+            tree.keepInside(FolderTree.key(listing.folder))
+            self.tree = tree
+        }
+        self.rows = treeApplies(listing) ? layoutRows(listing) : { clearTreeRows(); return rows }()
+        let rows = self.rows
         selection.clear()
+        pendingTreeCursor = nil
         switch placement {
         case .first: cursor = 0
         case .child(let child): cursor = CursorRules.afterGoingUp(from: child, newRows: rows)
-        case .named(let name): cursor = rows.firstIndex { $0.entry?.name == name } ?? 0
+        case .named(let name):
+            // 035: in a tree the name is the identity; a nested one may wait for its folder's read.
+            if let index = rows.firstIndex(where: { $0.entry?.identity == name }) {
+                cursor = index
+            } else {
+                cursor = rows.firstIndex { $0.entry?.name == name } ?? 0
+                if showsTree, name.contains("/") { pendingTreeCursor = name }
+            }
         }
         self.notice = notice
         readInFlight = false

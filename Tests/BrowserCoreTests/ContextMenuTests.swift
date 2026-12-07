@@ -121,12 +121,15 @@ import Testing
         let row = MenuItem.allCases.filter { $0.shortcutHint(in: .row) != nil }
         let expectedRow: Set<MenuItem> = [.copy, .move, .rename, .moveToTrash, .deletePermanently, .showInFinder, .openTerminalHere, .copyPath, .getInfo,
                                            .toggleSelection, .selectAll, .deselectAll, .selectSameKind,
-                                           .invertSelection, .selectFiles, .deselectFiles]
+                                           .invertSelection, .selectFiles, .deselectFiles,
+                                           // 035: a tree's folder row.
+                                           .treeExpand, .treeCollapse, .treeExpandAll, .treeCopyHere, .treeMoveHere]
         #expect(Set(row) == expectedRow)
         let folder = MenuItem.allCases.filter { $0.shortcutHint(in: .folder) != nil }
         let expectedFolder: Set<MenuItem> = [.openTerminalHere, .openFolderInOtherPane, .swapPanes, .newTabHere,
                                               .infoPanel, .quickViewPanel, .addToFavorites, .removeFromFavorites,
-                                              .showHiddenFiles, .showThumbnails] // 033: the view group
+                                              .showHiddenFiles, .showThumbnails, // 033: the view group
+                                              .showTree] // 035
         #expect(Set(folder) == expectedFolder)
         #expect(MenuItem.openTerminalHere.shortcutHint(in: .row) == Shortcut(.f9))
         #expect(MenuItem.copy.shortcutHint(in: .row) == Shortcut(.f5))

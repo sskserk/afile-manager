@@ -124,7 +124,8 @@ struct ThumbnailAppTests {
         defer { rig.close() }
         let pane = rig.controller.left
         let menu = try #require(pane.table.menuForRow?(-1))
-        let items = menu.items.filter { !$0.isSeparatorItem }
+        // 035: Show as Tree ends the group, after these two.
+        let items = menu.items.filter { !$0.isSeparatorItem }.dropLast()
         let hidden = try #require(items.dropLast().last)
         let thumbnails = try #require(items.last)
         #expect(hidden.title == "Show Hidden Files" && hidden.state == .off)
@@ -132,7 +133,7 @@ struct ThumbnailAppTests {
         #expect(thumbnails.keyEquivalentModifierMask == [.command, .shift, .control])
         fire(thumbnails)
         #expect(pane.table.rowHeight == 48)
-        let again = try #require(pane.table.menuForRow?(-1)?.items.last)
+        let again = try #require(pane.table.menuForRow?(-1)?.items.dropLast().last)
         #expect(again.state == .on)
         fire(hidden)
         #expect(pane.model.showHidden, "the window's Show Hidden Files")

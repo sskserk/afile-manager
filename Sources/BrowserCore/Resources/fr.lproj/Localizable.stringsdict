@@ -956,5 +956,59 @@
 			<string>%2$@ pages</string>
 		</dict>
 	</dict>
+	<key>tree.marked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ marqué</string>
+			<key>many</key>
+			<string>%2$@ marqués</string>
+			<key>other</key>
+			<string>%2$@ marqués</string>
+		</dict>
+	</dict>
+	<key>tree.inFolders</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>dans %2$@ dossier</string>
+			<key>many</key>
+			<string>dans %2$@ dossiers</string>
+			<key>other</key>
+			<string>dans %2$@ dossiers</string>
+		</dict>
+	</dict>
+	<key>tree.expandCapped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Seul le premier dossier (%2$@) a été ouvert</string>
+			<key>many</key>
+			<string>Seuls les %2$@ premiers dossiers ont été ouverts</string>
+			<key>other</key>
+			<string>Seuls les %2$@ premiers dossiers ont été ouverts</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

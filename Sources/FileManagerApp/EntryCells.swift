@@ -113,7 +113,7 @@ enum EntryCells {
 
     /// The square and the second line: the icon (at 40 pt) at once, the preview and the details when they arrive;
     /// the request is for this row only and is cancelled when the cell shows something else (FR-005, FR-009).
-    private static func fillThumbnail(_ cell: EntryCellView, row: Row, scale: CGFloat) {
+    static func fillThumbnail(_ cell: EntryCellView, row: Row, scale: CGFloat) {
         let loader = ThumbnailLoader.shared
         if let ticket = cell.thumbnailTicket { loader.cancel(ticket) }
         cell.thumbnailTicket = nil
@@ -204,8 +204,8 @@ enum EntryCells {
         return cell
     }
 
-    private static func fill(_ cell: EntryCellView, column: ColumnID, row: Row, marked: Bool,
-                             showingExtensions: Bool) {
+    static func fill(_ cell: EntryCellView, column: ColumnID, row: Row, marked: Bool,
+                     showingExtensions: Bool) {
         guard let text = cell.textField else { return }
         let entry = row.entry
         let dimmed = entry?.isHidden ?? false
@@ -250,6 +250,11 @@ enum EntryCells {
 @MainActor
 final class EntryCellView: NSTableCellView {
     var isNameColumn = false
+    /// 035: a tree row's guide lines, the icon's leading constraint (its level), the item count and its cache key.
+    var guidesView: TreeGuidesView?
+    var iconLeading: NSLayoutConstraint?
+    var countField: NSTextField?
+    var countKey: String?
     /// Size and Modified: drawn in a quieter colour so names stand out (user request, 2026-12-02).
     var isAttributeColumn = false
     var marked = false
@@ -300,6 +305,12 @@ final class EntryCellView: NSTableCellView {
         }
         if isNameColumn {
             text.font = .systemFont(ofSize: NSFont.systemFontSize, weight: marked ? .semibold : .regular)
+        }
+        // 035: the item count is quiet too.
+        if let count = countField {
+            count.textColor = onHighlight
+                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75)
+                : (dimmed ? .tertiaryLabelColor : .secondaryLabelColor)
         }
         // 033: the second line is quieter than the name, like the attribute columns.
         if let detail = detailField {

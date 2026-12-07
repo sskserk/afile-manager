@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "Thumbnails shown";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, thumbnails shown";
+
+/* 035 Show as Tree */
+"tree.menu" = "Show as Tree";
+"tree.notOnFound" = "Not on Found tabs";
+"tree.tabMark" = "Shown as a tree";
+"tab.treeLabel" = "%@, shown as a tree";
+"tree.expand" = "Expand";
+"tree.collapse" = "Collapse";
+"tree.expandAllInside" = "Expand All Inside";
+"tree.collapseAll" = "Collapse All";
+"tree.makeRoot" = "Make This the Root";
+"tree.copyHere" = "Copy Here from Other Panel";
+"tree.moveHere" = "Move Here from Other Panel";
+"tree.chooseOneFolder" = "Choose one folder in the tree";
+"tree.sideBySide" = "Put them side by side";
+"tree.keepFolders" = "Keep their folders (%@)";
+"tree.status.marked" = "%1$@ %2$@";
+"tree.ax.expanded" = "%@, expanded";
+"tree.ax.collapsed" = "%@, collapsed";

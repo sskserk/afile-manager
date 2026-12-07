@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "Miniaturen eingeblendet";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, Miniaturen eingeblendet";
+
+/* 035 Show as Tree */
+"tree.menu" = "Als Baum anzeigen";
+"tree.notOnFound" = "Nicht in Tabs mit Suchergebnissen";
+"tree.tabMark" = "Als Baum angezeigt";
+"tab.treeLabel" = "%@, als Baum angezeigt";
+"tree.expand" = "Aufklappen";
+"tree.collapse" = "Zuklappen";
+"tree.expandAllInside" = "Alles darin aufklappen";
+"tree.collapseAll" = "Alles zuklappen";
+"tree.makeRoot" = "Zur Wurzel machen";
+"tree.copyHere" = "Aus anderem Bereich hierher kopieren";
+"tree.moveHere" = "Aus anderem Bereich hierher bewegen";
+"tree.chooseOneFolder" = "Einen Ordner im Baum wählen";
+"tree.sideBySide" = "Nebeneinander ablegen";
+"tree.keepFolders" = "Ordnerstruktur beibehalten (%@)";
+"tree.status.marked" = "%1$@ %2$@";
+"tree.ax.expanded" = "%@, aufgeklappt";
+"tree.ax.collapsed" = "%@, zugeklappt";

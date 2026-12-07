@@ -457,6 +457,8 @@ final class TabItemView: NSView {
     private var git: GitLocation?
     /// 033: the "picture" mark after the name while Show Thumbnails applies (FR-014).
     let thumbnailMark = NSImageView()
+    /// 035: the tree mark after it while Show as Tree applies (FR-020).
+    let treeMark = NSImageView()
     private static let markWidth: CGFloat = 12
     private static let markGap: CGFloat = 2
     private(set) var isActive = false
@@ -497,7 +499,10 @@ final class TabItemView: NSView {
         thumbnailMark.imageScaling = .scaleNone
         thumbnailMark.isHidden = true
         thumbnailMark.setAccessibilityElement(false)
-        for view in [icon, label, thumbnailMark, badge, closeButton] as [NSView] { addSubview(view) }
+        treeMark.imageScaling = .scaleNone
+        treeMark.isHidden = true
+        treeMark.setAccessibilityElement(false)
+        for view in [icon, label, thumbnailMark, treeMark, badge, closeButton] as [NSView] { addSubview(view) }
 
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -549,6 +554,14 @@ final class TabItemView: NSView {
                 .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [tint])))
             thumbnailMark.toolTip = ThumbnailText.tabMarkTooltip
         }
+        // 035: the tree mark, the same way.
+        let tree = TreeRules.isShown(tab)
+        treeMark.isHidden = !tree
+        if tree {
+            treeMark.image = NSImage(systemSymbolName: "list.bullet.indent", accessibilityDescription: TreeText.tabMarkTooltip)?
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [tint])))
+            treeMark.toolTip = TreeText.tabMarkTooltip
+        }
         setAccessibilityValue(NSNumber(value: active))
         updateClose()
         needsLayout = true
@@ -585,7 +598,8 @@ final class TabItemView: NSView {
         // The label gets all the room right of the icon slot and centres its own text, so it truncates
         // only when the name really doesn't fit; the icon sits just left of the (measured) text.
         // 033: the thumbnail mark takes its room after the name.
-        let markSpace = thumbnailMark.isHidden ? 0 : Self.markWidth + Self.markGap
+        let marks = [thumbnailMark, treeMark].filter { !$0.isHidden }.count
+        let markSpace = CGFloat(marks) * (Self.markWidth + Self.markGap)
         let room = max(content - iconSpace - markSpace, 0)
         // Measured with the label's current font and its cell's own insets, so a semibold active name
         // gets its real width and is never cut short to make room for the badge.
@@ -615,10 +629,14 @@ final class TabItemView: NSView {
         if markSpace > 0 { placeMark(after: textCenter + textWidth / 2 - 2, top: top) }
     }
 
-    /// 033: the mark just after the name's text.
+    /// 033: the marks just after the name's text (035: thumbnails, then tree).
     private func placeMark(after x: CGFloat, top: CGFloat) {
-        thumbnailMark.frame = NSRect(x: (x + Self.markGap).rounded(), y: (bounds.height - 14) / 2 + top,
-                                     width: Self.markWidth, height: 14)
+        var x = x
+        for mark in [thumbnailMark, treeMark] where !mark.isHidden {
+            mark.frame = NSRect(x: (x + Self.markGap).rounded(), y: (bounds.height - 14) / 2 + top,
+                                width: Self.markWidth, height: 14)
+            x += Self.markGap + Self.markWidth
+        }
     }
 
     /// 028: icon, name (whole) and badge as one centred group.

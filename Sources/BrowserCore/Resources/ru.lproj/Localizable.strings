@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "Миниатюры показаны";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, с миниатюрами";
+
+/* 035 Show as Tree */
+"tree.menu" = "Показывать деревом";
+"tree.notOnFound" = "Недоступно на вкладках результатов поиска";
+"tree.tabMark" = "Показано деревом";
+"tab.treeLabel" = "%@, деревом";
+"tree.expand" = "Развернуть";
+"tree.collapse" = "Свернуть";
+"tree.expandAllInside" = "Развернуть всё внутри";
+"tree.collapseAll" = "Свернуть всё";
+"tree.makeRoot" = "Сделать корнем";
+"tree.copyHere" = "Скопировать сюда из другой панели";
+"tree.moveHere" = "Переместить сюда из другой панели";
+"tree.chooseOneFolder" = "Выберите в дереве одну папку";
+"tree.sideBySide" = "Положить рядом";
+"tree.keepFolders" = "Сохранить их папки (%@)";
+"tree.status.marked" = "%1$@ %2$@";
+"tree.ax.expanded" = "%@, развёрнута";
+"tree.ax.collapsed" = "%@, свёрнута";

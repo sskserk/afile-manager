@@ -35,7 +35,8 @@ final class CopyCoordinator {
     /// Told when `isBusy` changes, so the function key bar can follow (008 FR-012).
     var onBusyChange: (() -> Void)?
 
-    private var dialog: CopyDialog?
+    /// The open confirmation sheet (tests read it).
+    private(set) var dialog: CopyDialog?
     private var operation: CopyOperation?
     private var progressSheet: CopyProgressSheet?
     private var prompt: ClashPrompt?
@@ -64,14 +65,14 @@ final class CopyCoordinator {
     /// `offersCopy` (021): F6's "Move or copy" form; the user may pick Copy instead, which runs 003's copy.
     /// `found` (029): sources from a Found tab, from many folders (From line, notes, numbered same names).
     func start(sources: [URL], into folder: URL, kind: TransferKind = .copy, renaming: Bool = false,
-               offersCopy: Bool = false, found: FoundTransferContext? = nil, panes: Panes, window: NSWindow,
-               finished: Finished? = nil) {
+               offersCopy: Bool = false, found: FoundTransferContext? = nil, tree: TreeTransferContext? = nil,
+               panes: Panes, window: NSWindow, finished: Finished? = nil) {
         let present = sources.compactMap { url in CopyTarget.kind(of: url).map { (url: url, kind: $0) } }
         guard !isBusy, let first = present.first else { return }
         isBusy = true
         let dialog = CopyDialog(sources: present, sourceFolder: first.url.deletingLastPathComponent(),
                                 destinationFolder: folder, kind: kind, renaming: renaming,
-                                offersCopy: offersCopy, found: found) { [weak self] choice in
+                                offersCopy: offersCopy, found: found, tree: tree) { [weak self] choice in
             guard let self else { return }
             self.dialog = nil
             guard let choice else { return self.stopped(panes) }

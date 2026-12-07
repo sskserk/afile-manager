@@ -55,6 +55,16 @@ struct FoundTransferContext {
     var numbering: Bool
 }
 
+/// 035 FR-013: what a copy or move from a tree adds to the dialog: each source's folder relative to the tree's root
+/// (for "Keep their folders") and the From line when the sources come from more than one folder.
+struct TreeTransferContext {
+    var relativeFolders: [String]
+    var fromLine: String?
+
+    /// The choice is offered when some item is not directly in the root (both choices would be the same otherwise).
+    var offersChoice: Bool { relativeFolders.contains { !$0.isEmpty } }
+}
+
 /// The confirmation sheet (spec FR-003–FR-009, contracts/copy-dialogs.md), for one item or several
 /// (006). It reads the disk only to check the typed target and to count the sources; it never
 /// writes.
@@ -90,6 +100,11 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
     /// 029: sources from a Found tab.
     private let found: FoundTransferContext?
     private let foundNote = NSTextField(wrappingLabelWithString: "")
+    /// 035: sources from a tree, and the "Put them side by side" / "Keep their folders" choice.
+    private let tree: TreeTransferContext?
+    private(set) var keepFolders = false
+    private let sideBySideRadio = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
+    private let keepFoldersRadio = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
     /// The destination's names, read once per folder typed (numbering avoids them).
     private var existingNames: (folder: String, names: Set<String>)?
     private let completion: (Choice?) -> Void
@@ -126,9 +141,10 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
 
     init(sources: [(url: URL, kind: ItemKind)], sourceFolder: URL, destinationFolder: URL, kind: TransferKind = .copy,
          renaming: Bool = false, offersCopy: Bool = false, found: FoundTransferContext? = nil,
-         completion: @escaping (Choice?) -> Void) {
+         tree: TreeTransferContext? = nil, completion: @escaping (Choice?) -> Void) {
         precondition(!sources.isEmpty)
         self.found = found
+        self.tree = sources.count > 1 ? tree : nil
         self.kind = kind
         self.renaming = renaming && kind == .move && sources.count == 1
         self.offersCopy = offersCopy && kind == .move && !self.renaming
@@ -161,7 +177,8 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
 
         // Several items: the folder they are in (FileManager's From card).
         let fromText = isSingle ? source.path : sourceFolder.standardizedFileURL.path
-        let fromPath = NSTextField(labelWithString: (isSingle ? nil : found?.fromLine) ?? paths.display(fromText))
+        let fromPath = NSTextField(labelWithString: (isSingle ? nil : found?.fromLine ?? tree?.fromLine)
+            ?? paths.display(fromText))
         fromPath.lineBreakMode = .byTruncatingMiddle
         fromPath.isSelectable = true
         fromPath.toolTip = isSingle ? paths.display(fromText) : sources.map(\.url.lastPathComponent).joined(separator: "\n")
@@ -234,9 +251,25 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             panel.onOptionReturn = { [weak self] in self?.choose(.copy); return true }
         }
 
+        // 035: the tree's choice, under From (default: side by side).
+        var choice: [NSView] = []
+        if let tree, tree.offersChoice {
+            sideBySideRadio.title = TreeText.sideBySide
+            keepFoldersRadio.title = TreeText.keepFolders(TreeRules.folderList(tree.relativeFolders))
+            for radio in [sideBySideRadio, keepFoldersRadio] {
+                radio.target = self
+                radio.action = #selector(treeChoicePicked(_:))
+                radio.lineBreakMode = .byTruncatingTail
+                radio.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+            }
+            sideBySideRadio.state = .on
+            keepFoldersRadio.state = .off
+            choice = [sideBySideRadio, keepFoldersRadio]
+        }
         let stack = NSStackView(views: [
             title,
             sectionLabel(L10n.tr("dialog.from")), fromPath,
+        ] + choice + [
             sectionLabel(L10n.tr("dialog.to")), field, message, spaceLabel,
             scanRow, scanNote, foundNote,
             clashBox,
@@ -246,7 +279,8 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         stack.alignment = .leading
         stack.spacing = 6
         stack.setCustomSpacing(12, after: title)
-        stack.setCustomSpacing(12, after: fromPath)
+        stack.setCustomSpacing(choice.isEmpty ? 12 : 4, after: fromPath)
+        if let last = choice.last { stack.setCustomSpacing(12, after: last) }
         stack.setCustomSpacing(12, after: scanNote)
         stack.setCustomSpacing(16, after: clashBox)
         stack.edgeInsets = NSEdgeInsets(top: 20, left: 20, bottom: 20, right: 20)
@@ -351,6 +385,26 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         return check.refusal == nil
     }
 
+    /// 035: "Put them side by side" / "Keep their folders".
+    @objc private func treeChoicePicked(_ sender: NSButton) {
+        setKeepFolders(sender === keepFoldersRadio)
+    }
+
+    /// 035: picks the choice (the radios, and tests).
+    func setKeepFolders(_ keep: Bool) {
+        guard tree?.offersChoice == true, !finished else { return }
+        keepFolders = keep
+        sideBySideRadio.state = keep ? .off : .on
+        keepFoldersRadio.state = keep ? .on : .off
+        revalidate()
+    }
+
+    /// The targets the dialog would copy to now (tests).
+    var currentTargets: [URL]? { targets }
+
+    /// Presses the default button (tests).
+    func confirmForTesting() { choose(defaultKind) }
+
     /// ⌥ went down or up (021 FR-004).
     private func setOption(_ held: Bool) {
         guard offersCopy, held != optionHeld, !finished else { return }
@@ -388,6 +442,16 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             case .failure(let failure):
                 targets = nil
                 issue = failure.message
+            case .success(let folder) where tree != nil:
+                // 035 FR-013: side by side, or under their folders relative to the tree's root.
+                let urls = sources.map(\.url)
+                targets = TreeRules.transferTargets(sources: urls, relativeFolders: tree?.relativeFolders ?? [],
+                                                    into: folder, keepFolders: keepFolders)
+                for action in actions {
+                    checks[action] = keepFolders
+                        ? TreeRules.checkTargets(sources: urls, targets: targets ?? [], into: folder, moving: action == .move)
+                        : CopyTarget.check(folder: folder, sources: urls, moving: action == .move)
+                }
             case .success(let folder):
                 if found?.numbering == true {
                     // 029: same names from different folders never overwrite each other (FR-026).
@@ -487,7 +551,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             }
         }
         var counts = CopyTarget.preview(folder: first.deletingLastPathComponent(), sources: sources.map(\.url))
-        if found?.numbering == true {
+        if found?.numbering == true || keepFolders {
             // Numbered targets are fresh names: count the clashes of the targets themselves.
             counts = ClashCounts()
             for (source, target) in zip(sources, targets) {

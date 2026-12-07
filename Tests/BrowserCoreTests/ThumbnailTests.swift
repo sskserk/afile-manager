@@ -216,8 +216,9 @@ import Testing
     @Test func theFolderMenuEndsWithTheViewGroup() {
         let view = FolderMenuView(showsHidden: true, thumbnails: ThumbnailMenuState(enabled: true, checked: false))
         let rows = ContextMenus.folderMenu(favorite: false, view: view)
-        #expect(Array(rows.suffix(3)) == [.separator, .item(.showHiddenFiles), .item(.showThumbnails)])
-        #expect(ContextMenus.folderMenu(favorite: false).count + 3 == rows.count)
+        // 035: Show as Tree ends the group.
+        #expect(Array(rows.suffix(4)) == [.separator, .item(.showHiddenFiles), .item(.showThumbnails), .item(.showTree)])
+        #expect(ContextMenus.folderMenu(favorite: false).count + 4 == rows.count)
         #expect(!ContextMenus.folderMenu().contains(.item(.showThumbnails)), "no view group without a view")
         #expect(MenuItem.showThumbnails.label() == "Show Thumbnails")
         #expect(MenuItem.showHiddenFiles.label() == "Show Hidden Files")

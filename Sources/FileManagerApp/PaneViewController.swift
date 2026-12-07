@@ -6,7 +6,7 @@ import Quartz
 /// to it; all rules live in `BrowserCore`.
 @MainActor
 final class PaneViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, PaneCommands,
-    ItemCommands, SelectionCommands, ContextMenuHandler, NSMenuItemValidation, ServerItemCommands
+    ItemCommands, SelectionCommands, ContextMenuHandler, NSMenuItemValidation, ServerItemCommands, TreeCommands
 {
     let model: PaneModel
     /// This pane's tabs; `model` shows the active one (004).
@@ -77,6 +77,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var onToggleHiddenFiles: (() -> Void)?
     /// 033: whether the list shows thumbnail rows now (the shown tab's option, where it applies).
     private(set) var showsThumbnails = false
+    /// 035: the list's columns are in tree form (Ext, Size, Modified hidden) and the widths they had before.
+    private(set) var showsTreeColumns = false
+    private var flatColumnWidths: [String: CGFloat] = [:]
+    /// 035 FR-014: the other pane shows a tree with no single target folder (F5 / F6 towards it are off).
+    var otherTreeNeedsFolder: (() -> Bool)?
+    /// 035 FR-016: Copy Here / Move Here from Other Panel into `folder` of this tree.
+    var onSendHere: ((URL, TransferKind) -> Void)?
+    /// 035: whether the other pane has items to send here and a copy may start now.
+    var canSendHere: (() -> Bool)?
 
     /// 017: the favourites both panes share.
     let favorites: FavoritesBook
@@ -362,11 +371,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         }
         table.markedItems = { [weak self] in
             guard let self else { return [] }
+            // 035: in a tree, each marked folder once (its marked contents come with it).
+            let kept = Set(self.model.selectedEntries.map(\.identity))
             return self.model.rows.enumerated().compactMap { index, row in
-                guard let entry = row.entry, self.model.selection.isSelected(name: entry.identity) else { return nil }
+                guard let entry = row.entry, kept.contains(entry.identity) else { return nil }
                 return (index, entry.url)
             }
         }
+        // 035: the tree's keys.
+        table.onTreeKey = { [weak self] event in self?.treeKey(event) ?? false }
 
         // Drag and drop (005, 007): Copy or Move inside this app (the drop rule decides), Copy only
         // to other apps, so no other app (or the Trash) can move or remove the original (007
@@ -491,6 +504,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             applyFoundMode()
             applyRemoteMode()
             applyThumbnailMode(reload: false)
+            applyTreeMode()
             renderHeader()
             table.setAccessibilityLabel(model.found.map { FindText.tabLabel(FileMask(parsing: $0.query.masks).displayText) }
                 ?? AccessibilityText.pane(model.side, folder: model.folder))
@@ -523,7 +537,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
                 let marked = model.selection.isSelected(model.rows[row])
                 if let rowView = table.rowView(atRow: row, makeIfNecessary: false) as? EntryRowView {
                     rowView.marked = marked
-                    rowView.setAccessibilityLabel(AccessibilityText.row(model.rows[row], selected: marked))
+                    rowView.setAccessibilityLabel(rowLabel(row, marked: marked))
                 }
             }
             reloadTable {
@@ -650,6 +664,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             return
         }
         let known = knownFolderBytes
+        // 035 FR-012: "N marked in M folders · size" in a tree.
+        if model.showsTree {
+            return statusBar.setTotals(TreeRules.totals(rows: model.rows, selection: model.selection) { known?($0) })
+        }
         statusBar.setTotals(StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) })
     }
 
@@ -701,7 +719,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// available from View › Sort by Ext (⌘2) and the column header's right-click menu.
     private func applyExtColumnVisibility() {
         guard let ext = table.tableColumn(withIdentifier: ColumnID.ext.identifier) else { return }
-        if ext.isHidden != showsExtensions { ext.isHidden = showsExtensions }
+        // 035: a tree hides it too.
+        let hidden = showsExtensions || showsTreeColumns
+        if ext.isHidden != hidden { ext.isHidden = hidden }
         syncSortIndicator()
     }
 
@@ -882,6 +902,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// What the function key bar and the File menu's validation read (008 FR-011).
     var functionKeyContext: FunctionKeyContext {
         var context = FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
+        // 035 FR-014: towards a tree with no single folder, F5 / F6 are off.
+        context.otherTreeNeedsFolder = !model.showsRemote && (otherTreeNeedsFolder?() ?? false)
         // 031: ⇧F5 and same-server F5 need a shell on the server.
         if model.showsRemote, let facts = remoteHost?.serverFacts(for: self) {
             context.remoteShell = facts.shell
@@ -900,6 +922,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         guard let tableColumn, let id = ColumnID(rawValue: tableColumn.identifier.rawValue),
               model.rows.indices.contains(row) else { return nil }
         let entryRow = model.rows[row]
+        // 035: a tree row's Name cell draws its guide lines and its item count.
+        if model.showsTree, id == .name {
+            return EntryCells.treeView(row: entryRow, info: treeInfo(row), marked: model.selection.isSelected(entryRow),
+                                       showingExtensions: showsExtensions, thumbnails: showsThumbnails,
+                                       showHidden: model.showHidden, in: tableView)
+        }
         return EntryCells.view(for: id, row: entryRow, marked: model.selection.isSelected(entryRow),
                                showingExtensions: showsExtensions, thumbnails: showsThumbnails, in: tableView)
     }
@@ -917,7 +945,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         if model.rows.indices.contains(row) {
             let marked = model.selection.isSelected(model.rows[row])
             rowView.marked = marked
-            rowView.setAccessibilityLabel(AccessibilityText.row(model.rows[row], selected: marked))
+            rowView.setAccessibilityLabel(rowLabel(row, marked: marked))
         }
         return rowView
     }
@@ -962,7 +990,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         let pointRow = table.row(at: table.convert(info.draggingLocation, from: nil))
         // 030: nothing is dropped onto the Connections list (FR-025).
         if model.showsConnections { return [] }
-        guard let target = DropRules.listTarget(rows: model.rows, row: pointRow, paneFolder: dropFolder),
+        // 035 FR-015: a tree takes a drop only on a folder row (highlighted alone).
+        let target = model.showsTree ? TreeRules.dropTarget(rows: model.rows, row: pointRow)
+            : DropRules.listTarget(rows: model.rows, row: pointRow, paneFolder: dropFolder)
+        guard let target,
               let operation = fileDragOver?(target, info), !operation.isEmpty else { return [] }
         if case .row(let index) = target.place {
             table.setDropRow(index, dropOperation: .on)
@@ -976,9 +1007,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     func tableView(_ tableView: NSTableView, acceptDrop info: any NSDraggingInfo, row: Int,
                    dropOperation: NSTableView.DropOperation) -> Bool {
         if model.showsConnections { return false }
-        guard let target = DropRules.listTarget(rows: model.rows, row: row, paneFolder: dropFolder) else {
-            return false
-        }
+        let target = model.showsTree ? TreeRules.dropTarget(rows: model.rows, row: row)
+            : DropRules.listTarget(rows: model.rows, row: row, paneFolder: dropFolder)
+        guard let target else { return false }
         return fileDrop?(target, info) ?? false
     }
 
@@ -1006,10 +1037,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             // Inside the selection: the menu acts on all of it; outside: on this row only (006 FR-016).
             let targets = model.selection.isSelected(name: entry.identity) ? model.selectedEntries : [entry]
             let favorite = MenuTargets.applies(.addToFavorites, to: entry.kind) ? favorites.contains(entry.url) : nil
-            lastMenu = ContextMenuBuilder.menu(ContextMenus.rowMenu(for: entry, targets: targets, favorite: favorite),
+            // 035 FR-016: a tree's folder row gets the tree group.
+            let info = treeInfo(row)
+            let tree = info.flatMap { $0.canOpen ? TreeRowMenu(isOpen: $0.isOpen, canSendHere: canSendHere?() ?? false) : nil }
+            lastMenu = ContextMenuBuilder.menu(ContextMenus.rowMenu(for: entry, targets: targets, favorite: favorite,
+                                                                    tree: tree),
                                                kind: .row,
                                                target: entry.url, targets: targets.map(\.url), name: entry.name,
-                                               sameKind: model.sameKind, handler: self)
+                                               sameKind: model.sameKind, tree: tree, handler: self)
         } else {
             lastMenu = folderMenu()
         }
@@ -1034,7 +1069,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private func folderMenu() -> NSMenu? {
         guard let folder = model.folder else { return nil }
         // 033 FR-012: the view group at the end (Show Hidden Files, Show Thumbnails), ticked when on.
-        let view = FolderMenuView(showsHidden: model.showHidden, thumbnails: ThumbnailRules.menuState(for: tabs.active))
+        let view = FolderMenuView(showsHidden: model.showHidden, thumbnails: ThumbnailRules.menuState(for: tabs.active),
+                                  tree: TreeRules.menuState(for: tabs.active))
         return ContextMenuBuilder.menu(ContextMenus.folderMenu(favorite: favorites.contains(folder), view: view),
                                        kind: .folder, target: folder,
                                        name: MenuTargets.folderName(of: folder), view: view, handler: self)
@@ -1128,6 +1164,21 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             onToggleHiddenFiles?()
         case .showThumbnails:
             tabs.toggleThumbnails(tabs.active.id)
+        case .showTree:
+            tabs.toggleTree(tabs.active.id)
+        case .treeExpand:
+            model.openFolder(target)
+        case .treeCollapse:
+            model.closeFolder(FolderTree.key(target))
+        case .treeExpandAll:
+            if let row = model.rows.firstIndex(where: { $0.entry?.url == target }) { model.moveCursor(to: row) }
+            model.expandAllInside()
+        case .treeMakeRoot:
+            model.open(folder: target)
+        case .treeCopyHere:
+            onSendHere?(target, .copy)
+        case .treeMoveHere:
+            onSendHere?(target, .move)
         }
     }
 
@@ -1847,6 +1898,77 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         model.refresh()
     }
     @objc func goToEnclosingFolder(_ sender: Any?) { model.goToParent() }
+
+    // MARK: - Tree (035)
+
+    @objc func expandAllInsideCommand(_ sender: Any?) { model.expandAllInside() }
+    @objc func collapseAllCommand(_ sender: Any?) { model.collapseAll() }
+
+    /// The tree facts of `row`, when the list is a tree.
+    func treeInfo(_ row: Int) -> TreeRowInfo? {
+        model.showsTree && model.treeInfo.indices.contains(row) ? model.treeInfo[row] : nil
+    }
+
+    /// The row's VoiceOver phrase (001), with a tree folder's state.
+    private func rowLabel(_ row: Int, marked: Bool) -> String {
+        guard model.rows.indices.contains(row) else { return "" }
+        guard let info = treeInfo(row) else { return AccessibilityText.row(model.rows[row], selected: marked) }
+        return EntryCells.treeLabel(model.rows[row], info: info, marked: marked, count: info.count.map(TreeText.items))
+    }
+
+    /// → ← ⌥→ ⌥← in a tree (FR-004, FR-005; research R2): only without other modifiers; flat lists keep today's keys.
+    private func treeKey(_ event: NSEvent) -> Bool {
+        guard model.showsTree else { return false }
+        let mods = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        switch (event.keyCode, mods) {
+        case (124, []): model.treeRightKey()
+        case (123, []): model.treeLeftKey()
+        case (124, [.option]): model.expandAllInside()
+        case (123, [.option]): model.collapseAll()
+        default: return false
+        }
+        return true
+    }
+
+    /// Where a copy into this pane goes: a tree's one folder (FR-014), else the folder shown.
+    var transferFolder: URL? {
+        model.showsTree ? model.treeCopyTarget : shownFolder
+    }
+
+    /// 035 FR-008: a tree shows the Name column only; leaving it brings Ext, Size and Modified back at the widths
+    /// they had. The column autosave is off meanwhile, so the saved widths are never the tree's (research R8).
+    private func applyTreeMode() {
+        guard isViewLoaded, model.showsTree != showsTreeColumns else { return }
+        let tree = model.showsTree
+        let style = table.columnAutoresizingStyle
+        table.columnAutoresizingStyle = .noColumnAutoresizing
+        if tree {
+            flatColumnWidths = Dictionary(table.tableColumns.map { ($0.identifier.rawValue, $0.width) },
+                                          uniquingKeysWith: { a, _ in a })
+            syncingSort = true
+            table.autosaveTableColumns = false
+            syncingSort = false
+            showsTreeColumns = true
+            for id in [ColumnID.size, .modified] { table.tableColumn(withIdentifier: id.identifier)?.isHidden = true }
+            applyExtColumnVisibility()
+            table.columnAutoresizingStyle = style
+            table.sizeLastColumnToFit()
+        } else {
+            showsTreeColumns = false
+            for id in [ColumnID.size, .modified] { table.tableColumn(withIdentifier: id.identifier)?.isHidden = false }
+            applyExtColumnVisibility()
+            for column in table.tableColumns {
+                if let width = flatColumnWidths[column.identifier.rawValue] { column.width = width }
+            }
+            table.columnAutoresizingStyle = style
+            syncingSort = true
+            table.autosaveTableColumns = true
+            syncingSort = false
+            applyExtColumnVisibility()
+            applyFoundMode()
+            applyRemoteMode()
+        }
+    }
     @objc func switchPane(_ sender: Any?) { onSwitchPane?(false) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -1874,10 +1996,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             guard let row = model.cursorRow else { return false }
             return row.entry.map { $0.kind != .brokenLink } ?? true
         // The function key bar's rule (008 FR-011): a cell and its menu item always agree.
-        case #selector(copyCommand(_:)):
-            return FunctionKeyBar.isEnabled(.copy, in: functionKeyContext)
-        case #selector(moveCommand(_:)):
-            return FunctionKeyBar.isEnabled(.move, in: functionKeyContext)
+        case #selector(copyCommand(_:)), #selector(moveCommand(_:)):
+            let context = functionKeyContext
+            // 035: the reason, when the other pane is a tree with no single folder.
+            menuItem.toolTip = context.otherTreeNeedsFolder ? TreeText.chooseOneFolder : nil
+            return FunctionKeyBar.isEnabled(menuItem.action == #selector(copyCommand(_:)) ? .copy : .move, in: context)
+        case #selector(expandAllInsideCommand(_:)):
+            return listHasKeyboard && model.showsTree && model.canExpandAll
+        case #selector(collapseAllCommand(_:)):
+            return listHasKeyboard && model.showsTree && !(model.tree?.open.isEmpty ?? true)
         case #selector(renameCommand(_:)):
             return FunctionKeyBar.isEnabled(.rename, in: functionKeyContext)
         // 022: ⌘⌫ / ⌥⌘⌫ only while this list has the keyboard and the command line is empty, so a

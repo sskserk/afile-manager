@@ -127,7 +127,7 @@ import Testing
         #expect(header(rows) == "/var/www")
         #expect(layout(rows) == [
             nil, .newFolder, .newFile, .uploadFromClipboard, nil,
-            .reload, .showHiddenFiles, .showThumbnails, nil, // 033: dimmed on servers
+            .reload, .showHiddenFiles, .showThumbnails, .showTree, nil, // 033, 035: dimmed on servers
             .copyFolderPath, nil,
             .openSSHTerminal, .editConnection, .disconnect,
         ])

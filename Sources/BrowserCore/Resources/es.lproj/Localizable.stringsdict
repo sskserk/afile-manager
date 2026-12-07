@@ -956,5 +956,59 @@
 			<string>%2$@ páginas</string>
 		</dict>
 	</dict>
+	<key>tree.marked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ marcado</string>
+			<key>many</key>
+			<string>%2$@ marcados</string>
+			<key>other</key>
+			<string>%2$@ marcados</string>
+		</dict>
+	</dict>
+	<key>tree.inFolders</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>en %2$@ carpeta</string>
+			<key>many</key>
+			<string>en %2$@ carpetas</string>
+			<key>other</key>
+			<string>en %2$@ carpetas</string>
+		</dict>
+	</dict>
+	<key>tree.expandCapped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Solo se abrió la primera carpeta (%2$@)</string>
+			<key>many</key>
+			<string>Solo se abrieron las primeras %2$@ carpetas</string>
+			<key>other</key>
+			<string>Solo se abrieron las primeras %2$@ carpetas</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

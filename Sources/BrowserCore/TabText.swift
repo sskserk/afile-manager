@@ -57,7 +57,9 @@ public enum TabText {
         } else {
             label = tab.pinned ? L10n.tr("tab.pinnedLabel", title(for: tab.folder)) : title(for: tab.folder)
         }
-        return ThumbnailRules.isShown(tab) ? ThumbnailText.tabLabel(label) : label
+        let thumbnails = ThumbnailRules.isShown(tab) ? ThumbnailText.tabLabel(label) : label
+        // 035 FR-020: ", shown as a tree".
+        return TreeRules.isShown(tab) ? TreeText.tabLabel(thumbnails) : thumbnails
     }
 
     /// 028: the tooltip with the working copy's branch and root; the plain path outside one.

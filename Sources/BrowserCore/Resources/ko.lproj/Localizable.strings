@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "미리보기 이미지 표시됨";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, 미리보기 이미지 표시됨";
+
+/* 035 Show as Tree */
+"tree.menu" = "트리로 보기";
+"tree.notOnFound" = "검색 결과 탭에서는 사용할 수 없음";
+"tree.tabMark" = "트리로 표시됨";
+"tab.treeLabel" = "%@, 트리로 표시됨";
+"tree.expand" = "펼치기";
+"tree.collapse" = "접기";
+"tree.expandAllInside" = "안의 항목 모두 펼치기";
+"tree.collapseAll" = "모두 접기";
+"tree.makeRoot" = "이 폴더를 루트로";
+"tree.copyHere" = "다른 패널에서 여기로 복사";
+"tree.moveHere" = "다른 패널에서 여기로 이동";
+"tree.chooseOneFolder" = "트리에서 폴더 하나를 선택하십시오";
+"tree.sideBySide" = "나란히 놓기";
+"tree.keepFolders" = "폴더 구조 유지(%@)";
+"tree.status.marked" = "%2$@ %1$@";
+"tree.ax.expanded" = "%@, 펼쳐짐";
+"tree.ax.collapsed" = "%@, 접힘";

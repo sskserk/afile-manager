@@ -850,5 +850,53 @@
 			<string>%2$@ pagina’s</string>
 		</dict>
 	</dict>
+	<key>tree.marked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>%2$@ gemarkeerd</string>
+			<key>other</key>
+			<string>%2$@ gemarkeerd</string>
+		</dict>
+	</dict>
+	<key>tree.inFolders</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>in %2$@ map</string>
+			<key>other</key>
+			<string>in %2$@ mappen</string>
+		</dict>
+	</dict>
+	<key>tree.expandCapped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Alleen de eerste %2$@ map is uitgeklapt</string>
+			<key>other</key>
+			<string>Alleen de eerste %2$@ mappen zijn uitgeklapt</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

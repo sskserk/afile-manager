@@ -36,27 +36,34 @@ public struct TabSession: Sendable, Equatable {
     public var cursorName: String?
     /// 033: Show Thumbnails (spec "Persisted state"); off when missing.
     public var thumbnails: Bool
+    /// 035: Show as Tree and its open folders, relative to `folder` (FR-022); off / empty when missing.
+    public var tree: Bool
+    public var treeOpen: [String]
 
     public init(folder: String, sort: SortOrder = .default, pinned: Bool = false, cursorName: String? = nil,
-                thumbnails: Bool = false) {
+                thumbnails: Bool = false, tree: Bool = false, treeOpen: [String] = []) {
         self.folder = folder
         self.sort = sort
         self.pinned = pinned
         self.cursorName = cursorName
         self.thumbnails = thumbnails
+        self.tree = tree
+        self.treeOpen = Array(treeOpen.filter(TreeRules.isValidRelative).prefix(TreeRules.maxSavedOpen))
     }
 
     public init(_ tab: TabState) {
         var path = tab.folder.standardizedFileURL.path(percentEncoded: false)
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         self.init(folder: path, sort: tab.sort, pinned: tab.pinned, cursorName: tab.cursorName,
-                  thumbnails: tab.showsThumbnails)
+                  thumbnails: tab.showsThumbnails, tree: tab.showsTree,
+                  treeOpen: TreeRules.relativePaths(tab.treeOpen, in: path))
     }
 
     /// A new tab (new id) for this saved place.
     public var tabState: TabState {
         TabState(folder: URL(filePath: folder, directoryHint: .isDirectory), sort: sort,
-                 cursorName: cursorName, pinned: pinned, showsThumbnails: thumbnails)
+                 cursorName: cursorName, pinned: pinned, showsThumbnails: thumbnails, showsTree: tree,
+                 treeOpen: TreeRules.absolutePaths(treeOpen, in: folder))
     }
 }
 
@@ -180,7 +187,9 @@ public enum SessionCodec {
             "sortAscending": tab.sort.ascending,
             "pinned": tab.pinned,
             "thumbnails": tab.thumbnails,
+            "tree": tab.tree,
         ]
+        if !tab.treeOpen.isEmpty { object["treeOpen"] = tab.treeOpen }
         if let name = tab.cursorName { object["cursorName"] = name }
         return object
     }
@@ -227,10 +236,15 @@ public enum SessionCodec {
         let column = (object["sortColumn"] as? String).flatMap(column) ?? .name
         let ascending = boolean(object["sortAscending"]) ?? column.defaultAscending
         var name = object["cursorName"] as? String
-        if let value = name, !isValidName(value) { name = nil }
+        // 035: a tree tab's cursor may be inside an open folder: its path relative to the tab's folder.
+        let tree = boolean(object["tree"]) ?? false
+        if let value = name, !isValidName(value),
+           !(tree && TreeRules.isValidRelative(value) && value.utf8.count <= 4 * maxNameBytes) { name = nil }
         return TabSession(folder: folder, sort: SortOrder(column: column, ascending: ascending),
                           pinned: boolean(object["pinned"]) ?? false, cursorName: name,
-                          thumbnails: boolean(object["thumbnails"]) ?? false)
+                          thumbnails: boolean(object["thumbnails"]) ?? false,
+                          tree: tree,
+                          treeOpen: (object["treeOpen"] as? [Any])?.compactMap { $0 as? String } ?? [])
     }
 
     private static func frame(_ raw: Any?) -> SessionRect? {

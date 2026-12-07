@@ -17,8 +17,11 @@ public enum MenuTargets {
             // 017: real folders only; a package (`.app`) is not a favourite folder.
             kind == .folder || kind == .linkToFolder
         case .copyFolderName, .openFolderInOtherPane, .swapPanes, .newTabHere, .infoPanel, .quickViewPanel,
-             .showHiddenFiles, .showThumbnails:
+             .showHiddenFiles, .showThumbnails, .showTree:
             false
+        // 035: a tree's folder rows (folders and links to folders).
+        case .treeExpand, .treeCollapse, .treeExpandAll, .treeMakeRoot, .treeCopyHere, .treeMoveHere:
+            TreeRules.canOpen(kind)
         case .toggleSelection, .selectAll, .deselectAll, .selectSameKind, .invertSelection, .selectFiles,
              .deselectFiles:
             true

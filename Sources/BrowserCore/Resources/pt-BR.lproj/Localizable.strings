@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "Miniaturas visíveis";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@, com miniaturas";
+
+/* 035 Show as Tree */
+"tree.menu" = "Mostrar como árvore";
+"tree.notOnFound" = "Não em abas de resultados";
+"tree.tabMark" = "Mostrado como árvore";
+"tab.treeLabel" = "%@, como árvore";
+"tree.expand" = "Expandir";
+"tree.collapse" = "Recolher";
+"tree.expandAllInside" = "Expandir tudo dentro";
+"tree.collapseAll" = "Recolher tudo";
+"tree.makeRoot" = "Tornar raiz";
+"tree.copyHere" = "Copiar para cá do outro painel";
+"tree.moveHere" = "Mover para cá do outro painel";
+"tree.chooseOneFolder" = "Escolha uma pasta na árvore";
+"tree.sideBySide" = "Colocar lado a lado";
+"tree.keepFolders" = "Manter as pastas (%@)";
+"tree.status.marked" = "%1$@ %2$@";
+"tree.ax.expanded" = "%@, expandida";
+"tree.ax.collapsed" = "%@, recolhida";

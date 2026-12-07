@@ -1062,5 +1062,65 @@
 			<string>%2$@ страницы</string>
 		</dict>
 	</dict>
+	<key>tree.marked</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Отмечено: %2$@</string>
+			<key>few</key>
+			<string>Отмечено: %2$@</string>
+			<key>many</key>
+			<string>Отмечено: %2$@</string>
+			<key>other</key>
+			<string>Отмечено: %2$@</string>
+		</dict>
+	</dict>
+	<key>tree.inFolders</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>в %2$@ папке</string>
+			<key>few</key>
+			<string>в %2$@ папках</string>
+			<key>many</key>
+			<string>в %2$@ папках</string>
+			<key>other</key>
+			<string>в %2$@ папки</string>
+		</dict>
+	</dict>
+	<key>tree.expandCapped</key>
+	<dict>
+		<key>NSStringLocalizedFormatKey</key>
+		<string>%#@n@</string>
+		<key>n</key>
+		<dict>
+			<key>NSStringFormatSpecTypeKey</key>
+			<string>NSStringPluralRuleType</string>
+			<key>NSStringFormatValueTypeKey</key>
+			<string>ld</string>
+			<key>one</key>
+			<string>Развёрнута только первая %2$@ папка</string>
+			<key>few</key>
+			<string>Развёрнуты только первые %2$@ папки</string>
+			<key>many</key>
+			<string>Развёрнуты только первые %2$@ папок</string>
+			<key>other</key>
+			<string>Развёрнуты только первые %2$@ папки</string>
+		</dict>
+	</dict>
 </dict>
 </plist>

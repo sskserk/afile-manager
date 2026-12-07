@@ -59,6 +59,15 @@ import BrowserCore
     func hideFunctionKeyBar(_ sender: Any?)
     /// View › Show Thumbnails (033): the active pane's shown tab.
     func toggleThumbnailsCommand(_ sender: Any?)
+    /// View › Show as Tree (035): the active pane's shown tab.
+    func toggleTreeCommand(_ sender: Any?)
+}
+
+/// 035: a tree's commands on the pane whose list has the keyboard (View › Expand All Inside / Collapse All).
+@MainActor
+@objc protocol TreeCommands {
+    func expandAllInsideCommand(_ sender: Any?)
+    func collapseAllCommand(_ sender: Any?)
 }
 
 /// The viewer's and editor's commands (009, 010), handled by the viewer that has taken over the
@@ -340,6 +349,11 @@ enum MainMenu {
         // 033: per tab, right after Show Hidden Files (Board 2); ⌃⇧⌘T because ⌃⌘T is Add to Favorites (research R1).
         menu.addItem(shortcutItem(ThumbnailText.menuTitle, #selector(WindowCommands.toggleThumbnailsCommand(_:)),
                                   .showThumbnails))
+        // 035: per tab, right after Show Thumbnails (Menus board); ⌥→ / ⌥← act on the tree with the keyboard.
+        menu.addItem(shortcutItem(TreeText.menuTitle, #selector(WindowCommands.toggleTreeCommand(_:)), .showTree))
+        menu.addItem(shortcutItem(TreeText.expandAllInside, #selector(TreeCommands.expandAllInsideCommand(_:)),
+                                  .treeExpandAll))
+        menu.addItem(shortcutItem(TreeText.collapseAll, #selector(TreeCommands.collapseAllCommand(_:)), .treeCollapseAll))
         menu.addItem(item(L10n.tr("menu.showFileExtensions"), #selector(WindowCommands.toggleFileExtensions(_:)), ""))
         menu.addItem(item(L10n.tr("menu.showFunctionKeyBar"), #selector(WindowCommands.toggleFunctionKeyBar(_:)), ""))
         menu.addItem(item(L10n.tr("menu.wrapLines"), #selector(ViewerCommands.toggleWrapCommand(_:)), "w", [.command, .option]))

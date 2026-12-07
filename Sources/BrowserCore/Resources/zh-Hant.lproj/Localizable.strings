@@ -1146,3 +1146,22 @@
 "thumb.tabMark" = "已顯示縮覽圖";
 "thumb.pixels" = "%1$@ × %2$@";
 "tab.thumbnailsLabel" = "%@，已顯示縮覽圖";
+
+/* 035 Show as Tree */
+"tree.menu" = "以樹狀顯示";
+"tree.notOnFound" = "不適用於尋找結果標籤頁";
+"tree.tabMark" = "以樹狀顯示";
+"tab.treeLabel" = "%@，以樹狀顯示";
+"tree.expand" = "展開";
+"tree.collapse" = "收合";
+"tree.expandAllInside" = "展開內部全部";
+"tree.collapseAll" = "全部收合";
+"tree.makeRoot" = "設為根目錄";
+"tree.copyHere" = "從另一面板拷貝到此處";
+"tree.moveHere" = "從另一面板搬移到此處";
+"tree.chooseOneFolder" = "請在樹中選擇一個檔案夾";
+"tree.sideBySide" = "並排放置";
+"tree.keepFolders" = "保留其檔案夾（%@）";
+"tree.status.marked" = "%2$@%1$@";
+"tree.ax.expanded" = "%@，已展開";
+"tree.ax.collapsed" = "%@，已收合";

@@ -182,9 +182,14 @@ public enum CopyTarget {
                 return TargetCheck(refusal: L10n.tr(moving ? "target.intoSelf.move" : "target.intoSelf.copy", source.lastPathComponent))
             }
         }
-        guard let first = sources.first else { return TargetCheck() }
-        // The folder checks, as for one item landing in `folder`.
-        let probe = folder.appending(path: first.lastPathComponent, directoryHint: .notDirectory)
+        guard !sources.isEmpty else { return TargetCheck() }
+        return checkFolder(folder, moving: moving)
+    }
+
+    /// The folder checks, as for one item landing in `folder`: something in the way, not writable, or (a warning)
+    /// folders to create. 035: "Keep their folders" runs them once for the destination.
+    public static func checkFolder(_ folder: URL, moving: Bool = false) -> TargetCheck {
+        let probe = folder.appending(path: "x", directoryHint: .notDirectory)
         var existing = folder.standardizedFileURL
         while !FileCopier.exists(existing), let up = PathRules.parent(of: existing) { existing = up }
         var st = stat()

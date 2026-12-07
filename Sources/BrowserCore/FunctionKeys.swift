@@ -137,6 +137,8 @@ public struct FunctionKeyContext: Sendable, Equatable {
     public var remoteShell = false
     /// 031: the other pane is a connected tab of the active tab's server (F5 reads Copy, needs a shell).
     public var otherSameServer = false
+    /// 035 FR-014: the other pane shows a tree with no single target folder: F5 / F6 towards it are off.
+    public var otherTreeNeedsFolder = false
 
     public init(hasFolder: Bool, cursorOnItem: Bool, cursorOnFile: Bool = false, hasCommandItems: Bool,
                 canStartTransfer: Bool, isRemote: Bool = false, remoteConnected: Bool = false) {
@@ -175,15 +177,18 @@ public struct FunctionKeyCell: Sendable, Equatable {
     public let labelOverride: String?
     /// 031: whether the action is built where the cell is (F7 / ⇧F4 on a server tab); nil: `action.isBuilt`.
     public let builtHere: Bool?
+    /// 035: why the cell is dimmed, as its tooltip ("Choose one folder in the tree"); nil otherwise.
+    public let note: String?
 
     public init(number: Int, shift: Bool, action: FunctionKeyAction?, enabled: Bool, label: String? = nil,
-                builtHere: Bool? = nil) {
+                builtHere: Bool? = nil, note: String? = nil) {
         self.number = number
         self.shift = shift
         self.action = action
         self.enabled = enabled
         labelOverride = label
         self.builtHere = builtHere
+        self.note = note
     }
 
     /// "F5", or "⇧F6" in the Shift row.
@@ -239,7 +244,8 @@ public enum FunctionKeyBar {
         guard action.isBuilt else { return false }
         return switch action {
         // 022: delete follows F5/F6: items to act on, no file operation open or running.
-        case .copy, .move, .delete, .deletePermanently: context.hasCommandItems && context.canStartTransfer
+        case .copy, .move: context.hasCommandItems && context.canStartTransfer && !context.otherTreeNeedsFolder
+        case .delete, .deletePermanently: context.hasCommandItems && context.canStartTransfer
         case .rename: context.cursorOnItem && context.canStartTransfer
         case .openTerminal: context.hasFolder
         case .view, .edit: context.cursorOnFile
@@ -299,9 +305,12 @@ public enum FunctionKeyBar {
                     label = L10n.tr("keys.upload")
                 }
             }
+            // 035: F5 / F6 towards a tree with no single folder say why they are off.
+            let note = (action == .copy || action == .move) && context.otherTreeNeedsFolder && !context.isRemote
+                ? TreeText.chooseOneFolder : nil
             return FunctionKeyCell(number: key, shift: shift, action: action,
                                    enabled: action.map { isEnabled($0, in: context) } ?? false, label: label,
-                                   builtHere: context.isRemote ? action?.isBuiltOnServer : nil)
+                                   builtHere: context.isRemote ? action?.isBuiltOnServer : nil, note: note)
         }
     }
 }

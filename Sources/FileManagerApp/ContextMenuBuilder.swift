@@ -22,12 +22,15 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
     private let sameKind: SameKind?
     /// 033: the folder menu's view group's states.
     private let view: FolderMenuView?
+    /// 035: a tree folder row's states (Copy Here / Move Here).
+    private let tree: TreeRowMenu?
     /// The share picker behind the system's Share… item, kept alive with the menu.
     private var sharePicker: NSSharingServicePicker?
 
     private init(handler: ContextMenuHandler, target: URL, targets: [URL], kind: MenuKind, name: String,
-                 sameKind: SameKind?, view: FolderMenuView?) {
+                 sameKind: SameKind?, view: FolderMenuView?, tree: TreeRowMenu?) {
         self.view = view
+        self.tree = tree
         self.handler = handler
         self.target = target
         self.targets = targets.isEmpty ? [target] : targets
@@ -38,9 +41,10 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
 
     /// `name` is what Copy “‹name›” shows; `sameKind` labels the Selection submenu's item.
     static func menu(_ rows: [MenuRow], kind: MenuKind, target: URL, targets: [URL] = [], name: String,
-                     sameKind: SameKind? = nil, view: FolderMenuView? = nil, handler: ContextMenuHandler) -> NSMenu {
+                     sameKind: SameKind? = nil, view: FolderMenuView? = nil, tree: TreeRowMenu? = nil,
+                     handler: ContextMenuHandler) -> NSMenu {
         let builder = ContextMenuBuilder(handler: handler, target: target, targets: targets, kind: kind, name: name,
-                                         sameKind: sameKind, view: view)
+                                         sameKind: sameKind, view: view, tree: tree)
         let menu = BuiltMenu(builder: builder)
         menu.autoenablesItems = false
         builder.fill(menu, with: rows)
@@ -86,7 +90,8 @@ final class ContextMenuBuilder: NSObject, NSMenuDelegate {
             item.target = self
             item.representedObject = MenuItemBox(menuItem)
             if let hint = menuItem.shortcutHint(in: kind) { KeyEquivalents.apply(hint, to: item) }
-            if let state = ContextMenus.state(of: menuItem, view: view) {
+            item.identifier = NSUserInterfaceItemIdentifier("ctx.\(menuItem)")
+            if let state = ContextMenus.state(of: menuItem, view: view, tree: tree) {
                 item.state = state.checked ? .on : .off
                 item.isEnabled = state.enabled
                 item.toolTip = state.note

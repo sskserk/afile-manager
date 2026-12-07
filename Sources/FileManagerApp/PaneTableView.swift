@@ -56,6 +56,8 @@ final class PaneTableView: NSTableView {
     var onCommandLineKey: ((NSEvent) -> Bool)?
     /// 012: ⌘V while the list has the keyboard pastes into the command line.
     var onPaste: (() -> Void)?
+    /// 035: → ← ⌥→ ⌥← in a tree, after quick search and the command line had their turn; `true`: taken.
+    var onTreeKey: ((NSEvent) -> Bool)?
 
     // 027: quick search (Far's fast find).
     /// Sees each key before the command line (opening keys, and every key while the box is open); `true`
@@ -73,6 +75,7 @@ final class PaneTableView: NSTableView {
     override func keyDown(with event: NSEvent) {
         if onQuickSearchKey?(event) == true { return }
         if onCommandLineKey?(event) == true { return }
+        if onTreeKey?(event) == true { return }
         if handleSelectionKey(event) { return }
         let keys = event.modifierFlags.intersection([.command, .option, .control, .shift])
         switch (event.keyCode, keys) {

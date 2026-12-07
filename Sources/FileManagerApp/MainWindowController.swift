@@ -93,6 +93,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private var normalFrame: NSRect?
     /// The sort each side showed when last noted, so only a sort change arms a save.
     private var notedSorts: [Side: BrowserCore.SortOrder] = [:]
+    /// 035: the open folders last noted per side (opening or closing one arms a save, FR-023).
+    private var notedTreeOpen: [Side: [String]] = [:]
     private var notedActiveSide: Side?
 
     /// 017: the favourites both panes show, and the observers that redraw their headers.
@@ -241,6 +243,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             pane.table.onPaste = { [weak self] in self?.pasteIntoCommandLine() }
             pane.onNewTab = { [weak self, unowned pane] in self?.newTab(in: pane) }
             pane.onToggleHiddenFiles = { [weak self] in self?.toggleHiddenFiles(nil) }
+            // 035: the other pane as a tree target (FR-014, FR-016).
+            pane.otherTreeNeedsFolder = { [weak self, unowned pane] in
+                guard let self else { return false }
+                let other = self.other(than: pane).model
+                return other.showsTree && other.treeCopyTarget == nil
+            }
+            pane.onSendHere = { [weak self, unowned pane] folder, kind in self?.sendHere(into: folder, in: pane, kind: kind) }
+            pane.canSendHere = { [weak self, unowned pane] in
+                guard let self else { return false }
+                let other = self.other(than: pane)
+                return !other.model.commandEntries.isEmpty && !other.model.showsRemote && (pane.canStartCopy?() ?? false)
+            }
             pane.onModelChange = { [weak self, unowned pane] change in
                 self?.paneChanged(pane, change)
                 self?.noteModelChange(pane, change)
@@ -562,10 +576,24 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         if source.model.showsRemote || destination.model.showsRemote {
             return remoteTransfer(urls, from: source, to: destination, move: kind == .move)
         }
-        // 029: a Found tab as the destination stands for its search root.
-        guard let window, !urls.isEmpty, let folder = destination.shownFolder else { return }
+        // 029: a Found tab as the destination stands for its search root. 035: a tree's one folder (FR-014).
+        guard window != nil, !urls.isEmpty else { return }
+        guard let folder = destination.transferFolder else {
+            if destination.model.showsTree { source.model.showNotice(TreeText.chooseOneFolder) }
+            return
+        }
+        copy(urls, from: source, into: folder, kind: kind)
+    }
+
+    /// F5 / F6 / Copy Here / Move Here: `urls` of `source` into `folder` (035: from a tree with its context).
+    private func copy(_ urls: [URL], from source: PaneViewController, into folder: URL, kind: TransferKind) {
+        guard let window, !urls.isEmpty else { return }
+        let destination = other(than: source)
         var sources = urls
         var found: FoundTransferContext?
+        // 035 FR-013: from a tree, each marked folder once; the dialog offers to keep the items' folders.
+        let tree = source.model.showsTree ? treeContext(urls, in: source) : nil
+        if let tree { sources = tree.sources }
         if let list = source.model.found {
             // 029 FR-026: sources inside another selected found folder come with it; same names are numbered.
             let folders = Set(source.model.rows.compactMap(\.entry).filter { $0.kind.isFolderLike }.map(\.url))
@@ -581,9 +609,34 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
         guard !sources.isEmpty else { return }
         copier.start(sources: sources, into: folder, kind: kind, offersCopy: kind == .move, found: found,
+                     tree: tree?.context,
                      panes: CopyCoordinator.Panes(source: source.model, destination: destination.model,
                                                   refocus: { [weak source] in source?.activate() }),
                      window: window, finished: afterTransfer(in: source, items: sources))
+    }
+
+    /// 035: a tree's items as transfer sources: the covered set (each marked folder once), each with its folder
+    /// relative to the root, and the From line when they come from several folders.
+    private func treeContext(_ urls: [URL], in pane: PaneViewController) -> (sources: [URL], context: TreeTransferContext)? {
+        let model = pane.model
+        guard model.showsTree, let root = model.folder else { return nil }
+        let wanted = Set(urls.map(FolderTree.key))
+        let entries = TreeRules.covered(model.rows.compactMap(\.entry).filter { wanted.contains(FolderTree.key($0.url)) })
+        guard !entries.isEmpty else { return nil }
+        let relative = entries.map { TreeRules.relativeFolder(of: $0.identity) }
+        let folders = Set(relative).count
+        let from = folders > 1 ? FindText.transferFrom(items: entries.count, folders: folders,
+                                                       root: FindText.abbreviate(root.standardizedFileURL.path,
+                                                                                 home: CloudDrives.userHome)) : nil
+        return (entries.map(\.url), TreeTransferContext(relativeFolders: relative, fromLine: from))
+    }
+
+    /// 035 FR-016: Copy Here / Move Here from Other Panel: the other pane's items (its selection, else its cursor
+    /// item) into `folder` of `pane`'s tree.
+    private func sendHere(into folder: URL, in pane: PaneViewController, kind: TransferKind) {
+        let source = other(than: pane)
+        guard !fileOperationBusy, window?.attachedSheet == nil, !source.model.showsRemote else { return }
+        copy(source.model.commandEntries.map(\.url), from: source, into: folder, kind: kind)
     }
 
     /// 006's deselection, and 029 FR-028: a Found tab drops what is gone once the operation ends.
@@ -633,7 +686,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
         if let sourceRef {
             // Download: into the local folder the other pane shows.
-            guard let folder = destination.model.folder, let connection = connections.connection(sourceRef.connection)
+            guard let folder = destination.model.showsTree ? destination.transferFolder : destination.model.folder,
+                  let connection = connections.connection(sourceRef.connection)
             else { return source.model.showNotice(RemoteText.notOnServer) }
             let entries = source.model.rows.compactMap(\.entry).filter { urls.contains($0.url) }
             guard !entries.isEmpty else { return }
@@ -674,6 +728,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// the other pane re-reads when it shows the same folder.
     private func delete(_ items: [DeleteItem], mode: DeleteMode, from pane: PaneViewController) {
         if pane.model.showsFound { return deleteFound(items, mode: mode, from: pane) }
+        if pane.model.showsTree { return deleteFromTree(items, mode: mode, from: pane) }
         guard let window, !fileOperationBusy, let first = items.first else { return }
         let model = pane.model
         let folder = first.url.deletingLastPathComponent()
@@ -693,6 +748,31 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             let other = self.other(than: pane).model
             if other.folder?.standardizedFileURL.path == folder.standardizedFileURL.path { other.refresh() }
+        }
+    }
+
+    /// 035: F8 / ⇧F8 in a tree: each marked folder once, items from any open folders, each shown with its folder
+    /// relative to the root (029's form); the tree reads its folders again afterwards.
+    private func deleteFromTree(_ items: [DeleteItem], mode: DeleteMode, from pane: PaneViewController) {
+        guard let window, !fileOperationBusy, let root = pane.model.folder else { return }
+        let folders = Set(items.filter { $0.kind == .folder }.map(\.url))
+        let kept = Set(FoundTransfer.pruneNested(items.map(\.url), isFolder: { folders.contains($0) }).kept)
+        let remaining = items.filter { kept.contains($0.url) }
+        guard !remaining.isEmpty else { return }
+        let identities = pane.model.identities(of: remaining.map(\.url))
+        let rootPath = FolderTree.key(root)
+        deleter.start(items: remaining, mode: mode, folder: root, relativeFolder: { url in
+            let parent = FolderTree.key(url.deletingLastPathComponent())
+            return parent == rootPath ? nil : String(parent.dropFirst(rootPath == "/" ? 1 : rootPath.count + 1))
+        }, window: window, refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
+            guard let pane else { return }
+            pane.model.deselect(names: identities)
+            pane.model.refresh()
+            if summary.isCleanSuccess { pane.model.showNotice(DeleteText.notice(summary)) }
+            guard let self else { return }
+            let other = self.other(than: pane).model
+            let touched = Set(summary.removed.map { $0.deletingLastPathComponent().standardizedFileURL.path })
+            if let shown = other.folder?.standardizedFileURL.path, touched.contains(shown) { other.refresh() }
         }
     }
 
@@ -726,6 +806,23 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// FileManager): everything on completion and on failure, only the finished items after a
     /// cancel; only while it still shows the items' folder.
     private func deselecter(in pane: PaneViewController?, items: [URL]) -> CopyCoordinator.Finished? {
+        // 035: a tree deselects by identity (items from many folders), while it still shows the same root.
+        if let pane, pane.model.showsTree {
+            let root = pane.model.folder.map(FolderTree.key)
+            let identities = pane.model.identities(of: items)
+            let byURL = Dictionary(zip(items.map(FolderTree.key), identities), uniquingKeysWith: { a, _ in a })
+            return { [weak pane] outcome in
+                guard let pane, pane.model.folder.map(FolderTree.key) == root else { return }
+                switch outcome {
+                case .completed, .failed:
+                    pane.model.deselect(names: identities)
+                case .cancelled(let summary):
+                    pane.model.deselect(names: summary.finishedSources.compactMap { byURL[FolderTree.key($0)] })
+                case .declined:
+                    break
+                }
+            }
+        }
         guard let pane, let folder = items.first?.deletingLastPathComponent().standardizedFileURL.path else { return nil }
         return { [weak pane] outcome in
             guard let pane, pane.model.folder?.standardizedFileURL.path == folder else { return }
@@ -1004,9 +1101,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             // On the next main-queue turn, so the drag session finishes before the sheet appears.
             Task { @MainActor [weak self] in
                 // A dropped move offers Copy too, like F6 (021).
-                self?.copier.start(sources: sources, into: folder, kind: operation == .move ? .move : .copy,
-                                   offersCopy: operation == .move, panes: panes, window: window,
-                                   finished: self?.deselecter(in: fromPane, items: sources))
+                // 035: from a tree, each marked folder once and the "Keep their folders" choice.
+                let tree = fromPane.flatMap { pane in self?.treeContext(sources, in: pane) }
+                let items = tree?.sources ?? sources
+                self?.copier.start(sources: items, into: folder, kind: operation == .move ? .move : .copy,
+                                   offersCopy: operation == .move, tree: tree?.context, panes: panes, window: window,
+                                   finished: self?.deselecter(in: fromPane, items: items))
             }
             return true
         case .upload(let operation, let sources, let ref):
@@ -1120,6 +1220,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         guard window?.attachedSheet == nil, fileView == nil else { return }
         let tabs = activePane.tabs
         tabs.toggleThumbnails(tabs.active.id)
+    }
+
+    /// 035: View › Show as Tree (⌃⇧⌘L): the active pane's shown tab. The tab change arms the session save.
+    @objc func toggleTreeCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, fileView == nil else { return }
+        let tabs = activePane.tabs
+        tabs.toggleTree(tabs.active.id)
     }
 
     // MARK: - Favorites (017)
@@ -1300,6 +1407,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         menu.addItem(pin)
         // 033: right after Pin Tab, for this tab (Board 2).
         menu.addItem(thumbnailsItem(for: tab, in: pane))
+        // 035: right after Show Thumbnails (Menus board).
+        menu.addItem(treeItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(others)
         menu.addItem(close)
@@ -1364,6 +1473,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         for item in [edit, ssh, reconnect, disconnect, copy] { menu.addItem(item) }
         // 033: dimmed on a server tab, with its reason (spec: no Pin Tab here, so before Duplicate Tab).
         menu.addItem(thumbnailsItem(for: tab, in: pane))
+        menu.addItem(treeItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(duplicate)
         menu.addItem(move)
@@ -1382,6 +1492,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         item.isEnabled = state.enabled
         item.toolTip = state.note
         item.identifier = NSUserInterfaceItemIdentifier("tab.showThumbnails")
+        return item
+    }
+
+    /// 035: Show as Tree for `tab`, ticked when on; dimmed with its reason where it doesn't apply.
+    private func treeItem(for tab: TabState, in pane: PaneViewController) -> NSMenuItem {
+        let id = tab.id
+        let state = TreeRules.menuState(for: tab)
+        let item = TabMenuItem(TreeText.menuTitle) { [unowned pane] in pane.tabs.toggleTree(id) }
+        KeyEquivalents.apply(.showTree, to: item)
+        item.state = state.checked ? .on : .off
+        item.isEnabled = state.enabled
+        item.toolTip = state.note
+        item.identifier = NSUserInterfaceItemIdentifier("tab.showTree")
         return item
     }
 
@@ -1554,6 +1677,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             if menuItem.action == #selector(toggleThumbnailsCommand(_:)) {
                 menuItem.state = ThumbnailRules.menuState(for: tabs.active).checked ? .on : .off
             }
+            if menuItem.action == #selector(toggleTreeCommand(_:)) {
+                menuItem.state = TreeRules.menuState(for: tabs.active).checked ? .on : .off
+            }
             if menuItem.action == #selector(toggleFileExtensions(_:)) {
                 menuItem.state = GeneralSettingsStore.showFileExtensions(in: UserDefaults.standard) ? .on : .off
             }
@@ -1580,6 +1706,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             return true
         case #selector(toggleThumbnailsCommand(_:)):
             let state = ThumbnailRules.menuState(for: tabs.active)
+            menuItem.state = state.checked ? .on : .off
+            menuItem.toolTip = state.note
+            return state.enabled && window?.attachedSheet == nil
+        case #selector(toggleTreeCommand(_:)):
+            let state = TreeRules.menuState(for: tabs.active)
             menuItem.state = state.checked ? .on : .off
             menuItem.toolTip = state.note
             return state.enabled && window?.attachedSheet == nil
@@ -2052,6 +2183,10 @@ extension MainWindowController {
             let side = pane.model.side
             if notedSorts[side] != pane.model.sort {
                 notedSorts[side] = pane.model.sort
+                noteSessionChange()
+            } else if pane.model.tree != nil, notedTreeOpen[side] != pane.model.treeOpenPaths {
+                // 035 FR-023: a folder opened or closed.
+                notedTreeOpen[side] = pane.model.treeOpenPaths
                 noteSessionChange()
             } else {
                 noteSessionChange(arm: false)

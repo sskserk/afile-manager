@@ -48,6 +48,16 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
     /// 033: the folder menu's view group (FR-012): View › Show Hidden Files and Show Thumbnails, ticked when on.
     case showHiddenFiles
     case showThumbnails
+    /// 035: the folder menu's Show as Tree (after Show Thumbnails).
+    case showTree
+    /// 035: a tree's folder row (FR-016): open or close it, open everything inside, make it the root, and send the
+    /// other pane's items into it.
+    case treeExpand
+    case treeCollapse
+    case treeExpandAll
+    case treeMakeRoot
+    case treeCopyHere
+    case treeMoveHere
 
     /// FileManager's English label. `name` is the target's name, used by Copy “‹name›” only.
     public func label(name: String = "") -> String {
@@ -84,6 +94,13 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .removeFromFavorites: FavoriteText.remove
         case .showHiddenFiles: L10n.tr("menu.showHiddenFiles")
         case .showThumbnails: ThumbnailText.menuTitle
+        case .showTree: TreeText.menuTitle
+        case .treeExpand: TreeText.expand
+        case .treeCollapse: TreeText.collapse
+        case .treeExpandAll: TreeText.expandAllInside
+        case .treeMakeRoot: TreeText.makeRoot
+        case .treeCopyHere: TreeText.copyHere
+        case .treeMoveHere: TreeText.moveHere
         }
     }
 
@@ -107,6 +124,12 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case (.folder, .addToFavorites), (.folder, .removeFromFavorites): Shortcut.toggleFavorite
         case (.folder, .showHiddenFiles): Shortcut.showHiddenFiles
         case (.folder, .showThumbnails): Shortcut.showThumbnails
+        case (.folder, .showTree): Shortcut.showTree
+        case (.row, .treeExpand): Shortcut.treeExpand
+        case (.row, .treeCollapse): Shortcut.treeCollapse
+        case (.row, .treeExpandAll): Shortcut.treeExpandAll
+        case (.row, .treeCopyHere): Shortcut.copy
+        case (.row, .treeMoveHere): Shortcut.move
         case (.row, .toggleSelection): Shortcut.toggleSelection
         case (.row, .selectAll): Shortcut.selectAll
         case (.row, .deselectAll): Shortcut.deselectAll
@@ -124,10 +147,26 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
 public struct FolderMenuView: Sendable, Equatable {
     public var showsHidden: Bool
     public var thumbnails: ThumbnailMenuState
+    /// 035: Show as Tree for the pane's shown tab.
+    public var tree: ThumbnailMenuState
 
-    public init(showsHidden: Bool, thumbnails: ThumbnailMenuState) {
+    public init(showsHidden: Bool, thumbnails: ThumbnailMenuState,
+                tree: ThumbnailMenuState = ThumbnailMenuState(enabled: true, checked: false)) {
         self.showsHidden = showsHidden
         self.thumbnails = thumbnails
+        self.tree = tree
+    }
+}
+
+/// 035: what a tree's folder row menu needs (FR-016): whether the folder is open, and whether the other pane has
+/// items to copy or move into it now.
+public struct TreeRowMenu: Sendable, Equatable {
+    public var isOpen: Bool
+    public var canSendHere: Bool
+
+    public init(isOpen: Bool, canSendHere: Bool) {
+        self.isOpen = isOpen
+        self.canSendHere = canSendHere
     }
 }
 
@@ -237,6 +276,13 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     public static let insertPath = Shortcut(.character("f"), control: true)
     // 033 (research R1): ⌃⌘T is Add to Favorites (017), so Show Thumbnails is ⌃⇧⌘T (Finder's pair ⌃⌘T / ⌃⇧⌘T).
     public static let showThumbnails = Shortcut(.character("t"), command: true, shift: true, control: true)
+    // 035 (research R1, R2): ⌃⇧⌘L Show as Tree; → / ← open and close in a tree, ⌥→ / ⌥← everything (the arrows as
+    // AppKit's function-key characters).
+    public static let showTree = Shortcut(.character("l"), command: true, shift: true, control: true)
+    public static let treeExpand = Shortcut(.character("\u{F703}"))
+    public static let treeCollapse = Shortcut(.character("\u{F702}"))
+    public static let treeExpandAll = Shortcut(.character("\u{F703}"), option: true)
+    public static let treeCollapseAll = Shortcut(.character("\u{F702}"), option: true)
 
     /// Every named shortcut of the menus and lists (tests: no two collide).
     public static let all: [(name: String, shortcut: Shortcut)] = [
@@ -255,7 +301,8 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         ("editConnection", editConnection), ("duplicateOnServer", duplicateOnServer), ("newLink", newLink),
         ("open", open), ("openInNewTab", openInNewTab), ("reload", reload), ("closeTab", closeTab),
         ("showHiddenFiles", showHiddenFiles), ("paste", paste), ("insertPath", insertPath),
-        ("showThumbnails", showThumbnails),
+        ("showThumbnails", showThumbnails), ("showTree", showTree), ("treeExpand", treeExpand),
+        ("treeCollapse", treeCollapse), ("treeExpandAll", treeExpandAll), ("treeCollapseAll", treeCollapseAll),
     ]
 }
 
@@ -282,9 +329,15 @@ public enum ContextMenus {
     /// targets change the header to "N items · size".
     /// `favorite` (017): nil leaves the favourites row out; false offers Add, true offers Remove
     /// (folders and links to folders only).
-    public static func rowMenu(for entry: Entry, targets: [Entry] = [], favorite: Bool? = nil) -> [MenuRow] {
+    /// 035: `tree` (a tree's row): a folder row gets the tree group after Open With (FR-016).
+    public static func rowMenu(for entry: Entry, targets: [Entry] = [], favorite: Bool? = nil,
+                               tree: TreeRowMenu? = nil) -> [MenuRow] {
+        let treeGroups: [[MenuItem]] = tree.map { tree in
+            [[tree.isOpen ? .treeCollapse : .treeExpand, .treeExpandAll, .treeMakeRoot], [.treeCopyHere, .treeMoveHere]]
+        } ?? []
         let groups: [[MenuItem]] = [
             [.open, .openWith],
+        ] + treeGroups + [
             [],
             [.copy, .move] + (targets.count > 1 ? [] : [.rename]) + [.moveToTrash, .deletePermanently],
             [.showInFinder, .openTerminalHere, .share, .copyName, .copyPath],
@@ -293,8 +346,9 @@ public enum ContextMenus {
         ]
         let headline = targets.count > 1 ? SelectionText.menuHeader(entries: targets) : header(for: entry)
         var rows: [MenuRow] = [.header(headline), .separator]
+        let selectionIndex = 1 + treeGroups.count
         for (index, group) in groups.enumerated() {
-            if index == 1 {
+            if index == selectionIndex {
                 rows.append(.submenu(SelectionText.submenu, selectionRows))
             } else {
                 rows.append(contentsOf: group.filter { MenuTargets.applies($0, to: entry.kind) }.map(MenuRow.item))
@@ -315,16 +369,20 @@ public enum ContextMenus {
         ] + favoriteItem(favorite).map(MenuRow.item) + [
             .separator,
             .item(.infoPanel), .item(.quickViewPanel),
-        ] + (view == nil ? [] : [.separator, .item(.showHiddenFiles), .item(.showThumbnails)]))
+        ] + (view == nil ? [] : [.separator, .item(.showHiddenFiles), .item(.showThumbnails), .item(.showTree)]))
     }
 
     /// 033: the state of a ticked folder-menu item (Show Hidden Files, Show Thumbnails); nil for every other item
     /// (they are plain commands, enabled).
-    public static func state(of item: MenuItem, view: FolderMenuView?) -> ThumbnailMenuState? {
+    public static func state(of item: MenuItem, view: FolderMenuView?, tree: TreeRowMenu? = nil) -> ThumbnailMenuState? {
+        if let tree, item == .treeCopyHere || item == .treeMoveHere {
+            return ThumbnailMenuState(enabled: tree.canSendHere, checked: false)
+        }
         guard let view else { return nil }
         switch item {
         case .showHiddenFiles: return ThumbnailMenuState(enabled: true, checked: view.showsHidden)
         case .showThumbnails: return view.thumbnails
+        case .showTree: return view.tree
         default: return nil
         }
     }
