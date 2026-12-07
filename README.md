@@ -57,16 +57,96 @@ AFile Manager stands on the shoulders of the orthodox file managers:
 
 ## Building
 
-Requires macOS 26 and Swift 6.2.
+### Requirements
+
+- macOS 26 or later.
+- Xcode 26 or later (Swift 6.2+), selected with `xcode-select` (`xcode-select -p` should print a path inside
+  `Xcode.app`). The Command Line Tools alone are not enough for the tests, which use Swift Testing.
+- No other dependencies: the package uses only Apple frameworks.
+
+### Build, test and run
 
 ```sh
-swift build          # debug build
-swift test           # unit tests (BrowserCore)
-scripts/bundle.sh    # release build → "build/AFile Manager.app" (ad-hoc signed)
+swift build                          # debug build
+swift test                           # all tests: logic (BrowserCore) and offscreen AppKit tests (FileManagerApp)
+scripts/bundle.sh                    # release build → "build/AFile Manager.app" (ad-hoc signed)
+open "build/AFile Manager.app"       # run it
+```
+
+`scripts/bundle.sh` builds the release binary, assembles the app bundle (Info.plist, icon, the string tables of all
+13 languages), signs it ad hoc and verifies the signature. A few timing tests (`PerformanceTests`,
+`FolderWatcherTests`) can fail on a busy machine; they pass when run alone, e.g.
+`swift test --filter PerformanceTests`.
+
+## Building an installation package
+
+Run `scripts/bundle.sh` first; everything below starts from `build/AFile Manager.app` and writes into `build/`
+(ignored by git). The version in the file names comes from `CFBundleShortVersionString` in `Support/Info.plist`:
+
+```sh
+VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Support/Info.plist)
+```
+
+### Disk image (.dmg): drag to Applications
+
+```sh
+rm -rf build/dmg && mkdir build/dmg
+ditto "build/AFile Manager.app" "build/dmg/AFile Manager.app"   # ditto keeps the signature intact
+ln -s /Applications build/dmg/Applications
+hdiutil create -volname "AFile Manager" -srcfolder build/dmg -ov -format UDZO "build/AFile-Manager-$VERSION.dmg"
+hdiutil verify "build/AFile-Manager-$VERSION.dmg"
+```
+
+Opening the image shows the app next to an Applications shortcut; dragging the app onto it installs it.
+
+### Installer package (.pkg): installs into /Applications
+
+```sh
+pkgbuild --component "build/AFile Manager.app" \
+         --install-location /Applications \
+         --identifier local.filemanager.FileManager \
+         --version "$VERSION" \
+         "build/AFile-Manager-$VERSION.pkg"
+pkgutil --payload-files "build/AFile-Manager-$VERSION.pkg" | head    # check what it installs
+```
+
+Double-click the package to run Installer, or install from the terminal with
+`sudo installer -pkg "build/AFile-Manager-$VERSION.pkg" -target /`. Before a new release, raise
+`CFBundleShortVersionString` (and `CFBundleVersion`) in `Support/Info.plist` so Installer treats it as an upgrade.
+
+### Signing for other Macs
+
+The bundle is signed ad hoc, which is enough on the Mac that built it. On another Mac, Gatekeeper blocks a
+downloaded app or package that is not signed with a Developer ID and notarized: the first launch is refused, and the
+user can allow it once in **System Settings › Privacy & Security › Open Anyway**.
+
+To distribute it properly you need an Apple Developer account with a *Developer ID Application* and a
+*Developer ID Installer* certificate. Sign the app (instead of the ad-hoc signature), build the package or disk image
+from it, then notarize and staple:
+
+```sh
+codesign --force --options runtime --timestamp \
+         --sign "Developer ID Application: Your Name (TEAMID)" "build/AFile Manager.app"
+
+# .pkg: sign it while building (add to the pkgbuild command above)
+#   --sign "Developer ID Installer: Your Name (TEAMID)"
+# .dmg: sign the image after hdiutil create
+codesign --sign "Developer ID Application: Your Name (TEAMID)" "build/AFile-Manager-$VERSION.dmg"
+
+# Once: store credentials for notarytool (an app-specific password from appleid.apple.com)
+xcrun notarytool store-credentials afile-notary --apple-id you@example.com --team-id TEAMID
+
+xcrun notarytool submit "build/AFile-Manager-$VERSION.pkg" --keychain-profile afile-notary --wait
+xcrun stapler staple "build/AFile-Manager-$VERSION.pkg"    # the same two steps for the .dmg
 ```
 
 ## Project layout
 
-- `Sources/BrowserCore` — pure logic, no AppKit, fully unit tested.
+- `Sources/BrowserCore` — pure logic, no AppKit, fully unit tested; also the string tables of all languages.
 - `Sources/FileManagerApp` — the AppKit app.
-- `Tests/BrowserCoreTests` — tests.
+- `Tests/BrowserCoreTests` — logic tests.
+- `Tests/FileManagerAppTests` — offscreen AppKit tests of windows, menus, dialogs and keys (nothing is shown on
+  screen).
+- `Tests/SSHTestSupport` — helpers for the SFTP tests: a throwaway `sshd` on 127.0.0.1 and a fake `ssh`/`sftp`.
+- `Support` — `Info.plist`, the app icon and the translated Info.plist strings.
+- `scripts/bundle.sh` — builds the app bundle; `scripts/make_icon.swift` — draws the icon.
