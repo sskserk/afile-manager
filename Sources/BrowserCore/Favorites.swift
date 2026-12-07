@@ -146,6 +146,21 @@ public struct FavoriteList: Sendable, Equatable {
         return true
     }
 
+    /// 034: whether `move(path:to:)` would change something: a favourite, `index` in the list, not its place.
+    public func canMove(path: String, to index: Int) -> Bool {
+        guard let from = self.index(ofPath: path) else { return false }
+        return items.indices.contains(index) && index != from
+    }
+
+    /// 034 (chip drag): takes the favourite out and puts it back at `index` (its index after the move).
+    @discardableResult
+    public mutating func move(path: String, to index: Int) -> Bool {
+        guard canMove(path: path, to: index), let from = self.index(ofPath: path) else { return false }
+        let favorite = items.remove(at: from)
+        items.insert(favorite, at: index)
+        return true
+    }
+
     @discardableResult
     public mutating func removeAll() -> Bool {
         guard !items.isEmpty else { return false }

@@ -259,6 +259,7 @@
 "fav.missing.volume" = "Deze favoriet staat op ‘%@’, en die schijf is niet verbonden.";
 "fav.moveLeft" = "Verplaats naar links";
 "fav.moveRight" = "Verplaats naar rechts";
+"fav.movedTo" = "‘%1$@’ verplaatst naar positie %2$@ van %3$@";
 "fav.nameField" = "Naam van favoriet";
 "fav.none" = "Geen favorieten";
 "fav.notAvailable" = "Niet beschikbaar";

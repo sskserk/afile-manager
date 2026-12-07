@@ -259,6 +259,7 @@
 "fav.missing.volume" = "연결되지 않은 ‘%@’ 볼륨에 있어요.";
 "fav.moveLeft" = "왼쪽으로 이동";
 "fav.moveRight" = "오른쪽으로 이동";
+"fav.movedTo" = "“%1$@” 항목을 %3$@개 중 %2$@번째 위치로 이동함";
 "fav.nameField" = "즐겨찾기 이름";
 "fav.none" = "즐겨찾기 없음";
 "fav.notAvailable" = "사용할 수 없음";

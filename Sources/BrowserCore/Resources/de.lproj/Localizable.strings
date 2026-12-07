@@ -259,6 +259,7 @@
 "fav.missing.volume" = "Der Favorit liegt auf „%@“, und dieses Volume ist nicht verbunden.";
 "fav.moveLeft" = "Nach links bewegen";
 "fav.moveRight" = "Nach rechts bewegen";
+"fav.movedTo" = "„%1$@“ an Position %2$@ von %3$@ verschoben";
 "fav.nameField" = "Name des Favoriten";
 "fav.none" = "Keine Favoriten";
 "fav.notAvailable" = "Nicht verfügbar";

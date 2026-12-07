@@ -85,6 +85,45 @@ import Testing
         #expect(list.removeAll() == false)
     }
 
+    // MARK: 034: move to an index (chip drag)
+
+    @Test func moveToIndex() {
+        var list = FavoriteList(["/a", "/b", "/c", "/d"].map { Favorite(path: $0) })
+        #expect(list.move(path: "/a", to: 2) == true)
+        #expect(list.items.map(\.path) == ["/b", "/c", "/a", "/d"])
+        #expect(list.move(path: "/d", to: 0) == true)
+        #expect(list.items.map(\.path) == ["/d", "/b", "/c", "/a"])
+        #expect(list.move(path: "/b", to: 3) == true) // to the end
+        #expect(list.items.map(\.path) == ["/d", "/c", "/a", "/b"])
+        // Refused, nothing changes: same place, unknown path, outside the list.
+        #expect(!list.canMove(path: "/c", to: 1))
+        #expect(list.move(path: "/c", to: 1) == false)
+        #expect(list.move(path: "/zz", to: 0) == false)
+        #expect(list.move(path: "/c", to: 4) == false)
+        #expect(list.move(path: "/c", to: -1) == false)
+        #expect(list.items.map(\.path) == ["/d", "/c", "/a", "/b"])
+        #expect(list.canMove(path: "/c", to: 0))
+    }
+
+    @Test func moveToIndexKeepsLabels() {
+        var list = FavoriteList([Favorite(path: "/a", label: "A"), Favorite(path: "/b")])
+        #expect(list.move(path: "/a", to: 1) == true)
+        #expect(list.items == [Favorite(path: "/b"), Favorite(path: "/a", label: "A")])
+    }
+
+    @Test func bookMoveToIndexSavesOnceAndTells() {
+        let store = MemorySessionStore()
+        let book = FavoritesBook(list: FavoriteList(["/a", "/b", "/c"].map { Favorite(path: $0) }), store: store)
+        var notes = 0
+        book.addObserver { notes += 1 }
+        #expect(book.move(path: "/c", to: 0))
+        #expect(store.writes == 1 && notes == 1)
+        #expect(FavoritesCodec.decode(store.data!)?.items.map(\.path) == ["/c", "/a", "/b"])
+        #expect(!book.move(path: "/c", to: 0)) // no change: no write, no note
+        #expect(!book.move(path: "/x", to: 1))
+        #expect(store.writes == 1 && notes == 1)
+    }
+
     @Test func cleanLabel() {
         #expect(FavoriteList.cleanLabel("  ") == nil)
         #expect(FavoriteList.cleanLabel("a\u{0}b\r\nc") == "a b  c")
@@ -128,6 +167,7 @@ import Testing
         #expect(FavoriteText.missingDetail(path: "/a", status: .missing) == "The folder /a no longer exists.")
         #expect(FavoriteText.chipLabel("slack", current: true, available: true) == "Favorite, slack, current folder")
         #expect(FavoriteText.chipLabel("x", current: false, available: false) == "Favorite, x, not available")
+        #expect(FavoriteText.movedTo("dev", position: 3, count: 5) == "“dev” moved to position 3 of 5")
     }
 
     // MARK: Codec

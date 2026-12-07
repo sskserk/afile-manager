@@ -259,6 +259,7 @@
 "fav.missing.volume" = "它在「%@」上，但那個卷宗沒有連接。";
 "fav.moveLeft" = "向左移動";
 "fav.moveRight" = "向右移動";
+"fav.movedTo" = "「%1$@」已移到第 %2$@ 個位置（共 %3$@ 個）";
 "fav.nameField" = "喜好項目名稱";
 "fav.none" = "沒有喜好項目";
 "fav.notAvailable" = "無法使用";

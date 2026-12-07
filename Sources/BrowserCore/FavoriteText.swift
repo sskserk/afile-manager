@@ -44,6 +44,11 @@ public enum FavoriteText {
     public static let full = L10n.tr("fav.full", L10n.number(FavoriteList.maxCount))
     public static let saveFailed = L10n.tr("fav.saveFailed")
 
+    /// 034: VoiceOver after a move (drag, Move Left / Right); `position` counts from 1.
+    public static func movedTo(_ name: String, position: Int, count: Int) -> String {
+        L10n.tr("fav.movedTo", name, L10n.number(position), L10n.number(count))
+    }
+
     public static func added(_ name: String) -> String { L10n.tr("fav.added", name) }
     public static func removed(_ name: String) -> String { L10n.tr("fav.removed", name) }
 

@@ -33,6 +33,9 @@ enum ChipClick {
 /// 018's window-wide favourites bar (contracts/header-ui.md): the chips (no leading ★ glyph since 2026-12-02), a hint and
 /// the ★▾ button. Laid out by hand with `FavoritesBarLayout`, so a chip is never partly shown. It never
 /// takes the keyboard: clicking it leaves the focused pane focused.
+///
+/// 034: a chip dragged sideways reorders the favourites (specs/034-favorite-chip-drag). The chip's tracking loop
+/// feeds every event to `trackPress(_:)`; the rules are `ChipDrag`'s.
 @MainActor
 final class FavoritesBarView: NSView {
     static let height = CGFloat(FavoritesBarLayout.height)
@@ -40,6 +43,15 @@ final class FavoritesBarView: NSView {
     var onChip: ((_ path: String, _ click: ChipClick) -> Void)?
     var chipMenu: ((_ path: String) -> NSMenu?)?
     var onStar: (() -> Void)?
+    /// 034: a chip was dropped at list position `index` (the window moves the favourite in the shared book).
+    var onMoveChip: ((_ path: String, _ index: Int) -> Void)?
+
+    /// 034: the press in progress (nil between presses).
+    private(set) var dragState: ChipDrag?
+    /// ⌥ / ⌘ held when the press began (a click reads them at press and release, as 018 did).
+    private var pressFlags: NSEvent.ModifierFlags = []
+    /// The chips' paths when the press began: a change cancels it (spec D14).
+    private var pressPaths: [String] = []
 
     private let hint = NSTextField(labelWithString: "")
     private let star = StarButtonView()
@@ -74,6 +86,7 @@ final class FavoritesBarView: NSView {
 
     func update(items: [ChipItem]) {
         guard items != self.items else { return }
+        if dragState != nil, items.map(\.path) != pressPaths { finishPress(.none) }
         self.items = items
         if chips.count != items.count {
             for chip in chips { chip.removeFromSuperview() }
@@ -113,6 +126,14 @@ final class FavoritesBarView: NSView {
             chip.frame = NSRect(x: x, y: y, width: widths[index], height: control)
             x = chip.frame.maxX + gap
         }
+        if let drag = dragState {
+            // The bar was laid out again during a drag: keep showing the drag, or end it if the chips changed.
+            if drag.lefts.count == fit.visibleChips, drag.lefts.indices.allSatisfy({ Double(chips[$0].frame.minX) == drag.lefts[$0] }) {
+                placeDraggedChips(animated: false)
+            } else {
+                finishPress(.none)
+            }
+        }
         hint.isHidden = !fit.showsHint
         if fit.showsHint {
             let height = hint.intrinsicContentSize.height
@@ -133,6 +154,127 @@ final class FavoritesBarView: NSView {
         if fit.showsHint { children.append(hint) }
         children.append(star)
         return children
+    }
+
+    // MARK: 034: pressing and dragging a chip
+
+    /// The visible chips' frames, in order (tests, VoiceOver).
+    var chipFrames: [NSRect] { chips.prefix(fit.visibleChips).map(\.frame) }
+    var visibleChipCount: Int { fit.visibleChips }
+
+    /// A left-button press on visible chip `index`. False (nothing to track) when there is no such chip.
+    @discardableResult
+    func beginPress(onChipAt index: Int, event: NSEvent) -> Bool {
+        if dragState != nil { finishPress(.none) }
+        guard index >= 0, index < fit.visibleChips else { return false }
+        let visible = chips.prefix(fit.visibleChips)
+        let point = convert(event.locationInWindow, from: nil)
+        let chip = chips[index]
+        dragState = ChipDrag(source: index, lefts: visible.map { Double($0.frame.minX) },
+                             widths: visible.map { Double($0.frame.width) }, gap: FavoritesBarLayout.gap,
+                             top: Double(chip.frame.minY), height: Double(chip.frame.height),
+                             barHeight: Double(bounds.height), x: Double(point.x), y: Double(point.y))
+        guard dragState != nil else { return false }
+        pressFlags = event.modifierFlags.intersection([.option, .command])
+        pressPaths = items.map(\.path)
+        chip.pressed = true
+        return true
+    }
+
+    /// One event of the press's tracking loop. False when the press is over: it has clicked, moved or cancelled.
+    func trackPress(_ event: NSEvent) -> Bool {
+        guard var drag = dragState else { return false }
+        switch event.type {
+        case .leftMouseDragged, .leftMouseUp:
+            let point = convert(event.locationInWindow, from: nil)
+            let wasDragging = drag.isDragging
+            drag.move(x: Double(point.x), y: Double(point.y))
+            dragState = drag
+            if event.type == .leftMouseUp {
+                finishPress(drag.release(), flags: event.modifierFlags)
+                return false
+            }
+            let chip = chips[drag.source]
+            if drag.isDragging {
+                if !wasDragging {
+                    chip.lifted = true
+                    addSubview(chip, positioned: .above, relativeTo: nil) // over its neighbours
+                }
+                placeDraggedChips(animated: animates)
+            } else {
+                chip.pressed = drag.isInsideSource
+            }
+            return true
+        case .keyDown where event.keyCode == 53: // Esc cancels
+            finishPress(.none)
+            return false
+        case .appKitDefined where event.subtype == .applicationDeactivated:
+            finishPress(.none)
+            return false
+        default:
+            return true
+        }
+    }
+
+    /// Short slides, unless Reduce Motion is on or the window isn't on screen (research R4).
+    private var animates: Bool {
+        window?.isVisible == true && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+    }
+
+    /// The preview: the dragged chip under the pointer, the others around its landing gap.
+    private func placeDraggedChips(animated: Bool) {
+        guard let drag = dragState, drag.isDragging else { return }
+        let preview = drag.previewLefts
+        var slides: [(FavoriteChipView, CGFloat)] = []
+        for index in drag.lefts.indices where index < chips.count {
+            let chip = chips[index]
+            if index == drag.source {
+                chip.setFrameOrigin(NSPoint(x: CGFloat(drag.draggedLeft), y: chip.frame.minY))
+            } else if chip.frame.minX != CGFloat(preview[index]) {
+                slides.append((chip, CGFloat(preview[index])))
+            }
+        }
+        slide(slides, animated: animated)
+    }
+
+    private func slide(_ slides: [(FavoriteChipView, CGFloat)], animated: Bool) {
+        guard !slides.isEmpty else { return }
+        guard animated else {
+            for (chip, x) in slides { chip.setFrameOrigin(NSPoint(x: x, y: chip.frame.minY)) }
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.15
+            context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            for (chip, x) in slides { chip.animator().setFrameOrigin(NSPoint(x: x, y: chip.frame.minY)) }
+        }
+    }
+
+    /// Ends the press: the chips go home, then the click or the move (if any) is reported.
+    private func finishPress(_ outcome: ChipDragOutcome, flags: NSEvent.ModifierFlags = []) {
+        guard let drag = dragState else { return }
+        dragState = nil
+        let path = drag.source < items.count ? items[drag.source].path : nil
+        if drag.source < chips.count {
+            chips[drag.source].pressed = false
+            chips[drag.source].lifted = false
+        }
+        // Home places; a cancelled drag slides back.
+        var slides: [(FavoriteChipView, CGFloat)] = []
+        for index in drag.lefts.indices where index < chips.count && chips[index].frame.minX != CGFloat(drag.lefts[index]) {
+            slides.append((chips[index], CGFloat(drag.lefts[index])))
+        }
+        slide(slides, animated: animates && outcome == .none)
+        guard let path else { return }
+        switch outcome {
+        case .click: onChip?(path, ChipClick(flags.union(pressFlags)))
+        case .move(let index): onMoveChip?(path, index)
+        case .none: break
+        }
+    }
+
+    fileprivate func chipIndex(_ chip: FavoriteChipView) -> Int? {
+        chips.firstIndex { $0 === chip }
     }
 
     // MARK: From the chips
@@ -168,7 +310,23 @@ private final class FavoriteChipView: NSView {
     /// Measured with the medium weight always, so a highlight never re-flows the bar (017 research R4).
     private static let font = NSFont.systemFont(ofSize: 12, weight: .medium)
     private(set) var preferredWidth = CGFloat(FavoritesBarLayout.minChipWidth)
-    private var pressed = false { didSet { needsDisplay = true } }
+    fileprivate var pressed = false { didSet { if pressed != oldValue { needsDisplay = true } } }
+    /// 034: being dragged: a soft shadow, the pressed tint.
+    fileprivate var lifted = false {
+        didSet {
+            guard lifted != oldValue else { return }
+            if lifted {
+                let shadow = NSShadow()
+                shadow.shadowBlurRadius = 4
+                shadow.shadowOffset = NSSize(width: 0, height: -1)
+                shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+                self.shadow = shadow
+            } else {
+                shadow = nil
+            }
+            needsDisplay = true
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -187,7 +345,7 @@ private final class FavoriteChipView: NSView {
         let current = item.current && item.status.isAvailable
         (current ? HeaderColors.chipCurrent : HeaderColors.chip).setFill()
         capsule.fill()
-        if pressed {
+        if pressed || lifted {
             HeaderColors.pressed.setFill()
             capsule.fill()
         }
@@ -217,22 +375,14 @@ private final class FavoriteChipView: NSView {
                              width: max(bounds.width - x - side, 0), height: height))
     }
 
-    /// A plain tracking loop (no timers): released inside is a click; ⌥ the other pane, ⌘ a new tab.
+    /// A plain tracking loop (no timers): the app sleeps until the next event. Released inside without a drag is a
+    /// click (⌥ the other pane, ⌘ a new tab); 034: dragged sideways, the chip reorders (the bar's `trackPress`).
     override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
-        pressed = true
-        var inside = true
-        var flags = event.modifierFlags
-        tracking: while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
-            inside = bounds.contains(convert(next.locationInWindow, from: nil))
-            pressed = inside
-            if next.type == .leftMouseUp {
-                flags = next.modifierFlags
-                break tracking
-            }
+        guard let window, let bar, let index = bar.chipIndex(self),
+              bar.beginPress(onChipAt: index, event: event) else { return }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp, .keyDown, .appKitDefined]) {
+            if !bar.trackPress(next) { break }
         }
-        pressed = false
-        if inside { bar?.chipClicked(self, ChipClick(flags.union(event.modifierFlags.intersection([.option, .command])))) }
     }
 
     override func menu(for event: NSEvent) -> NSMenu? { bar?.chipMenu(self) }

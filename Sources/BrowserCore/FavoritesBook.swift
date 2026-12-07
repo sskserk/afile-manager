@@ -97,6 +97,14 @@ public final class FavoritesBook {
         return true
     }
 
+    /// 034: a chip dropped at `index` (one save, like Move Left / Right).
+    @discardableResult
+    public func move(path: String, to index: Int) -> Bool {
+        guard list.move(path: path, to: index) else { return false }
+        changed()
+        return true
+    }
+
     @discardableResult
     public func removeAll() -> Bool {
         guard list.removeAll() else { return false }

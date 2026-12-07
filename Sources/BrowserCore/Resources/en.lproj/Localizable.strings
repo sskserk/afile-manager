@@ -259,6 +259,7 @@
 "fav.missing.volume" = "It is on “%@”, which is not connected.";
 "fav.moveLeft" = "Move Left";
 "fav.moveRight" = "Move Right";
+"fav.movedTo" = "“%1$@” moved to position %2$@ of %3$@";
 "fav.nameField" = "Favorite name";
 "fav.none" = "No Favorites";
 "fav.notAvailable" = "Not available";

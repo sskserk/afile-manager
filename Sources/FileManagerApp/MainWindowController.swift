@@ -1154,6 +1154,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
         }
         favoritesBar.chipMenu = { [weak self] path in self?.activePane.chipMenu(for: path) }
+        // 034: a chip dragged to a new place; the focused pane shows a save failure and announces it.
+        favoritesBar.onMoveChip = { [weak self] path, index in self?.activePane.moveFavorite(path: path, to: index) }
         favoritesBar.onStar = { [weak self] in self?.showFavoritesMenu() }
         renderFavoritesBar()
     }

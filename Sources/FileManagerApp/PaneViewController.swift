@@ -1452,7 +1452,19 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         announce(FavoriteText.removed(favorite.name))
     }
 
+    /// 034: a chip dropped at `index`, or Move Left / Right: one save, a notice if it failed, and VoiceOver hears
+    /// the new position (spec D12).
+    func moveFavorite(path: String, to index: Int) {
+        guard let favorite = favorites.list.favorite(path: path), favorites.move(path: path, to: index) else { return }
+        if favorites.lastSaveFailed { model.showNotice(FavoriteText.saveFailed) }
+        announce(FavoriteText.movedTo(favorite.name, position: index + 1, count: favorites.items.count))
+    }
+
+    /// The last VoiceOver announcement this pane sent (tests).
+    private(set) var lastAnnouncement: String?
+
     private func announce(_ text: String) {
+        lastAnnouncement = text
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: text,
             .priority: NSAccessibilityPriorityLevel.medium.rawValue,
@@ -1501,11 +1513,18 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     @objc private func chipMoveLeft(_ sender: NSMenuItem) {
-        if let path = sender.representedObject as? String { favorites.move(path: path, by: -1) }
+        chipMove(sender, by: -1)
     }
 
     @objc private func chipMoveRight(_ sender: NSMenuItem) {
-        if let path = sender.representedObject as? String { favorites.move(path: path, by: 1) }
+        chipMove(sender, by: 1)
+    }
+
+    /// Move Left / Right: one step, the same as a short drag (034 keeps them as the keyboard/VoiceOver path).
+    private func chipMove(_ sender: NSMenuItem, by step: Int) {
+        guard let path = sender.representedObject as? String, favorites.list.canMove(path: path, by: step),
+              let index = favorites.list.index(ofPath: path) else { return }
+        moveFavorite(path: path, to: index + step)
     }
 
     @objc private func chipRemove(_ sender: NSMenuItem) {
