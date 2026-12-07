@@ -255,6 +255,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private func configureTable() {
         table.style = .fullWidth
         table.usesAlternatingRowBackgroundColors = true // 036: Finder's zebra rows, in every mode
+        table.showsCursor = isActive // 001 FR-C01: no cursor bar until the pane has the keyboard
         table.allowsMultipleSelection = false
         table.allowsEmptySelection = false
         table.allowsColumnReordering = false
@@ -893,6 +894,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // 024: typing into the path field keeps the pane active.
         let active = active || pathBar.isEditing
         isActive = active
+        table.showsCursor = active
         if active { onBecameActive?() }
         renderHeader()
         view.setAccessibilityLabel(L10n.tr(model.side == .left ? (active ? "ax.leftPaneActive" : "ax.leftPane") : (active ? "ax.rightPaneActive" : "ax.rightPane")))

@@ -336,9 +336,20 @@ final class EntryRowView: NSTableRowView {
         didSet { if marked != oldValue { needsDisplay = true } }
     }
 
+    /// 001 FR-C01: the list's pane has the keyboard (else no cursor bar is drawn).
+    private var showsCursor: Bool { (superview as? PaneTableView)?.showsCursor ?? true }
+
+    /// Whether this row draws the cursor bar.
+    var drawsCursor: Bool { isSelected && showsCursor }
+
+    override func drawSelection(in dirtyRect: NSRect) {
+        guard showsCursor else { return }
+        super.drawSelection(in: dirtyRect)
+    }
+
     override func drawBackground(in dirtyRect: NSRect) {
         super.drawBackground(in: dirtyRect)
-        guard marked, !isSelected else { return }
+        guard marked, !drawsCursor else { return }
         // Light blue tint for selected rows.
         NSColor.systemBlue.withAlphaComponent(0.16).setFill()
         bounds.fill()

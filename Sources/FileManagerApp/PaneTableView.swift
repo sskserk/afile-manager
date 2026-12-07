@@ -39,6 +39,14 @@ final class PaneTableView: NSTableView {
     /// `+` (`true`) / `-` (`false`).
     var onSelectFiles: ((_ adding: Bool) -> Void)?
     var onPlainClick: ((Int) -> Void)?
+    /// 001 FR-C01: false in the pane without the keyboard: its rows draw no cursor bar (Far shows the cursor only in
+    /// the active panel).
+    var showsCursor = true {
+        didSet {
+            guard showsCursor != oldValue else { return }
+            enumerateAvailableRowViews { rowView, _ in rowView.needsDisplay = true }
+        }
+    }
     /// 035 FR-D02/D03: a click in a tree folder row's disclosure slot (the row, ⌥ held). Returns whether it toggled.
     var onDisclosureClick: ((Int, Bool) -> Bool)?
     var onCommandClick: ((Int) -> Void)?
