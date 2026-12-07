@@ -125,6 +125,8 @@ final class PaneTableView: NSTableView {
             onMoveCursor?(max(selectedRow, 0) + pageSize)
         case 115: // Home
             onMoveCursor?(0)
+        case 123 where !event.modifierFlags.contains(.shift): // ← : to the top, like Home (001 FR-L01)
+            onMoveCursor?(0)
         case 119: // End
             onMoveCursor?(numberOfRows - 1)
         default:

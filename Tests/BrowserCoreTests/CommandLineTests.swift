@@ -590,3 +590,16 @@ import Testing
         #expect(CommandLineText.terminalRows(1) == "1 row" && CommandLineText.terminalRows(12) == "12 rows")
     }
 }
+
+/// 001 FR-L02: the command line keeps ← while it has text; an empty line leaves it to the list.
+@Suite struct LeftArrowCommandLineTests {
+    @Test func leftBelongsToALineWithText() {
+        let left = KeyPress(keyCode: 123, characters: "\u{F702}", modifiers: [])
+        guard case .send(let bytes, _) = CommandLineKeys.action(for: left, lineHasText: true) else {
+            Issue.record("← with text should edit the line")
+            return
+        }
+        #expect(bytes == [0x1B, 0x5B, 0x44])
+        #expect(CommandLineKeys.action(for: left, lineHasText: false) == nil)
+    }
+}

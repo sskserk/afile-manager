@@ -339,8 +339,8 @@ public enum TreeRules {
     public static func leftKey(rows: [Row], info: [TreeRowInfo], cursor: Int) -> TreeKeyAction {
         guard rows.indices.contains(cursor), info.indices.contains(cursor), rows[cursor].entry != nil else { return .none }
         let row = info[cursor]
-        if row.canOpen, row.isOpen, let path = row.path { return .close(path) }
-        guard row.depth > 0 else { return .none }
+        // FR-P01: never closes; climbs to the parent row, and from the root level to the first row.
+        guard row.depth > 0 else { return cursor > 0 ? .moveTo(0) : .none }
         var index = cursor - 1
         while index >= 0 {
             if info[index].depth == row.depth - 1 { return .moveTo(index) }
@@ -372,6 +372,15 @@ public enum TreeRules {
     public static func relativeFolder(of identity: String) -> String {
         guard let slash = identity.lastIndex(of: "/") else { return "" }
         return String(identity[..<slash])
+    }
+
+    /// The folder text before an item in the delete dialog (029's form, ending in "/"): "src/core/" for an item in
+    /// root/src/core, nil for one directly in the root (the dialog's From line says the root).
+    public static func deletePrefix(of url: URL, root: URL) -> String? {
+        let rootPath = FolderTree.key(root)
+        let parent = FolderTree.key(url.deletingLastPathComponent())
+        guard parent != rootPath, FolderTree.isInside(parent, rootPath) else { return nil }
+        return String(parent.dropFirst(rootPath == "/" ? 1 : rootPath.count + 1)) + "/"
     }
 
     /// Rule 7 (FR-014): the one folder a copy into the tree goes to, or nil.

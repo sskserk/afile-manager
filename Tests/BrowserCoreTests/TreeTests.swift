@@ -197,9 +197,11 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
     @Test func leftKey() {
         #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("src/core/lexer.swift"))
             == .moveTo(index("src/core")))
-        #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("src/core")) == .close("/p/src/core"))
+        #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("src/core")) == .moveTo(index("src")),
+                "an open folder: to its parent, it stays open (FR-P01)")
         #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("src/ui")) == .moveTo(index("src")))
-        #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("docs")) == .none, "root level")
+        #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: index("docs")) == .moveTo(0),
+                "root level: the first row")
         #expect(TreeRules.leftKey(rows: built.rows, info: built.info, cursor: 0) == .none)
     }
 
@@ -633,20 +635,20 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
         model.treeRightKey()
         try await waitUntil(timeout: .seconds(15)) { row(model, "src/core/parser.swift") != nil }
         model.moveCursor(to: try #require(row(model, "src/core/parser.swift")))
+        // FR-P01: every ← climbs one folder; nothing closes; from the root level to the top.
         model.treeLeftKey()
-        #expect(cursorIdentity(model) == "src/core")
-        model.treeLeftKey()
-        #expect(row(model, "src/core/parser.swift") == nil, "closed")
         #expect(cursorIdentity(model) == "src/core")
         model.treeLeftKey()
         #expect(cursorIdentity(model) == "src")
+        #expect(row(model, "src/core/parser.swift") != nil, "src/core stays open")
+        model.treeLeftKey()
+        #expect(model.cursor == 0, "the top")
+        #expect(!model.treeLeftKey(), "already at the top")
         // Marks inside a folder that closes go with it.
-        model.treeRightKey()
         model.moveCursor(to: try #require(row(model, "src/main.swift")))
         model.toggleSelection(advance: false)
         #expect(model.selection.count == 1)
-        model.moveCursor(to: try #require(row(model, "src")))
-        model.treeLeftKey()
+        #expect(model.toggleTreeRow(try #require(row(model, "src"))))
         #expect(model.selection.isEmpty)
     }
 
@@ -759,5 +761,20 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
         model.setTree(nil)
         #expect(!model.showsTree && model.treeInfo.isEmpty)
         #expect(model.rows.names == ["..", "docs", "src", "README.md"])
+    }
+}
+
+/// The delete dialog's folder text for tree items (035 bug fix 2026-12-07: the slash before the name was missing).
+@Suite struct TreeDeletePrefixTests {
+    @Test func endsWithASlash() {
+        let root = URL(filePath: "/Users/u/dev")
+        #expect(TreeRules.deletePrefix(of: URL(filePath: "/Users/u/dev/labs/tensor/sources/node_modules"), root: root)
+            == "labs/tensor/sources/")
+        #expect(TreeRules.deletePrefix(of: URL(filePath: "/Users/u/dev/a/x.txt"), root: root) == "a/")
+        #expect(TreeRules.deletePrefix(of: URL(filePath: "/Users/u/dev/x.txt"), root: root) == nil, "in the root")
+        #expect(TreeRules.deletePrefix(of: URL(filePath: "/etc/x"), root: URL(filePath: "/")) == "etc/")
+        #expect(DeleteText.listLines([DeleteItem(url: URL(filePath: "/Users/u/dev/a/b"), kind: .folder)],
+                                     relativeFolder: { TreeRules.deletePrefix(of: $0, root: root) })
+            .first?.hasPrefix("a/b") == true)
     }
 }

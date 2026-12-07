@@ -760,10 +760,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let remaining = items.filter { kept.contains($0.url) }
         guard !remaining.isEmpty else { return }
         let identities = pane.model.identities(of: remaining.map(\.url))
-        let rootPath = FolderTree.key(root)
         deleter.start(items: remaining, mode: mode, folder: root, relativeFolder: { url in
-            let parent = FolderTree.key(url.deletingLastPathComponent())
-            return parent == rootPath ? nil : String(parent.dropFirst(rootPath == "/" ? 1 : rootPath.count + 1))
+            TreeRules.deletePrefix(of: url, root: root)
         }, window: window, refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
             guard let pane else { return }
             pane.model.deselect(names: identities)

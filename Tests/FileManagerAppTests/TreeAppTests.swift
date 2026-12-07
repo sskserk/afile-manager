@@ -186,7 +186,9 @@ struct TreeAppTests {
         pane.table.keyDown(with: try arrow(false))
         #expect(pane.model.cursorRow?.entry?.identity == "src")
         pane.table.keyDown(with: try arrow(false))
-        #expect(row(pane, "src/core") == nil, "← closes")
+        #expect(pane.model.cursor == 0 && row(pane, "src/core") != nil, "← climbs to the top, nothing closes (FR-P01)")
+        pane.model.collapseAll()
+        try cursor(pane, on: "src")
         // ⌥→ everything inside, ⌥← everything closed.
         pane.table.keyDown(with: try arrow(true, option: true))
         await rig.wait { row(pane, "src/core/parser.swift") != nil }
