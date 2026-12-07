@@ -13,7 +13,8 @@ yourself, no background polling.
 | Panes | Two side-by-side panes with Name, Ext, Size and Modified columns; sort by any column; column widths and the divider are remembered | Click a header, **View › Sort by…**, header right-click menu |
 | Panes | Tabs in each pane (Finder-style strip): new, close, reorder, move to the other pane, pin, overflow menu, drop files onto a tab | **⌘T**, **⌘W**, tab right-click menu, **» N** |
 | Panes | Hidden files, optional file extensions in names (the Ext column hides itself) | **View** menu |
-| Panes | Show as Tree, per tab: open folders in place with drawn guide lines and item counts, mark items in any open folder, copy them out side by side or keeping their folders, copy into the one folder chosen in the tree; open folders are remembered | **⌃⇧⌘L** (View, tab and empty-space right-click menus); **→** / **←** open and close, **⌥→** / **⌥←** everything |
+| Panes | Zebra rows like Finder's list view, in the plain list and in tree mode | Always on |
+| Panes | Show as Tree, per tab: open folders in place with drawn guide lines and item counts, mark items in any open folder, copy them out side by side or keeping their folders, copy into the one folder chosen in the tree; open folders are remembered | **⌃⇧⌘L** (View, tab and empty-space right-click menus); **→** opens, **←** goes up to the parent folder, a click on the arrow opens or closes; **⌥→** / **⌥←** everything |
 | Navigation | Editable path field with shell-like completion | Click the path, **⇧⌘G** or **⌘L**; **Tab** completes |
 | Navigation | Quick search (Far's Fast Find) with `*` and `?` wildcards | Hold **⌥** and type; **⌃↩** / **⌘G** next match |
 | Navigation | Find File (Far's Alt+F7): files and folders by name masks and text, results you can open, view or turn into a panel tab | **⌘F** or **⌥F7** (fn ⌥F7 on a Mac keyboard), Edit › Find File… |

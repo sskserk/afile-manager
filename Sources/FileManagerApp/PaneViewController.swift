@@ -254,7 +254,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     private func configureTable() {
         table.style = .fullWidth
-        table.usesAlternatingRowBackgroundColors = false
+        table.usesAlternatingRowBackgroundColors = true // 036: Finder's zebra rows, in every mode
         table.allowsMultipleSelection = false
         table.allowsEmptySelection = false
         table.allowsColumnReordering = false
