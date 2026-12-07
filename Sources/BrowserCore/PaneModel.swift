@@ -933,11 +933,35 @@ public final class PaneModel {
     /// Whether ⌥→ has a folder to open from (the cursor row).
     public var canExpandAll: Bool { cursorTreeInfo?.canOpen ?? false }
 
+    /// A click on a folder row's disclosure arrow (FR-D02, FR-D03): opens or closes that folder without moving the
+    /// cursor; with `all`, a closed folder opens with everything inside it. Returns whether the row could toggle.
+    @discardableResult
+    public func toggleTreeRow(_ index: Int, all: Bool = false) -> Bool {
+        guard showsTree, treeInfo.indices.contains(index), rows.indices.contains(index) else { return false }
+        let info = treeInfo[index]
+        guard info.canOpen, let entry = rows[index].entry else { return false }
+        if info.isOpen, let path = info.path {
+            closeFolder(path)
+        } else if all {
+            expandAll(from: entry)
+        } else {
+            openFolder(entry.url)
+        }
+        return true
+    }
+
     /// ⌥→ (FR-005, research R4): the cursor folder and everything inside it, read breadth first off the main thread
     /// within the bounds; one rebuild when it lands; a notice when a bound stopped it.
     @discardableResult
     public func expandAllInside() -> Task<Void, Never>? {
-        guard showsTree, canExpandAll, let entry = cursorRow?.entry, let tree else { return nil }
+        guard showsTree, canExpandAll, let entry = cursorRow?.entry else { return nil }
+        return expandAll(from: entry)
+    }
+
+    /// ⌥→'s work from any openable row's entry (the cursor's, or a ⌥-clicked arrow's).
+    @discardableResult
+    func expandAll(from entry: Entry) -> Task<Void, Never>? {
+        guard showsTree, let tree else { return nil }
         let known = tree.children
         let showHidden = showHidden
         let gen = treeGeneration

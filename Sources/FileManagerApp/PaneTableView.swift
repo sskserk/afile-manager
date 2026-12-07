@@ -39,6 +39,8 @@ final class PaneTableView: NSTableView {
     /// `+` (`true`) / `-` (`false`).
     var onSelectFiles: ((_ adding: Bool) -> Void)?
     var onPlainClick: ((Int) -> Void)?
+    /// 035 FR-D02/D03: a click in a tree folder row's disclosure slot (the row, ⌥ held). Returns whether it toggled.
+    var onDisclosureClick: ((Int, Bool) -> Bool)?
     var onCommandClick: ((Int) -> Void)?
     var onShiftClick: ((Int) -> Void)?
     /// ⇧ released: the ⇧-click range ends.
@@ -225,6 +227,10 @@ final class PaneTableView: NSTableView {
         // Control-click is the context menu (macOS); AppKit handles it.
         guard !flags.contains(.control) else { return super.mouseDown(with: event) }
         let row = self.row(at: convert(event.locationInWindow, from: nil))
+        if row >= 0, !flags.contains(.shift), !flags.contains(.command), disclosureHit(event, row: row),
+           onDisclosureClick?(row, flags.contains(.option)) == true {
+            return
+        }
         if flags.contains(.shift) || flags.contains(.command) {
             window?.makeFirstResponder(self)
             guard row >= 0 else { return }
@@ -237,6 +243,16 @@ final class PaneTableView: NSTableView {
             return
         }
         super.mouseDown(with: event)
+    }
+
+    /// Whether the click lands in the disclosure slot of an openable tree row (FR-D02).
+    func disclosureHit(_ event: NSEvent, row: Int) -> Bool {
+        let point = convert(event.locationInWindow, from: nil)
+        let column = self.column(at: point)
+        guard column >= 0,
+              let cell = view(atColumn: column, row: row, makeIfNecessary: false) as? EntryCellView,
+              let zone = cell.disclosureZone else { return false }
+        return zone.contains(cell.convert(point, from: self).x)
     }
 
     /// A press on a selected row: a move of a few points drags every selected item; a release is

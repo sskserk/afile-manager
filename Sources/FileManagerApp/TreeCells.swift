@@ -128,9 +128,32 @@ extension EntryCells {
         cell.guidesView?.guides = info?.guides ?? TreeGuides()
         cell.guidesView?.iconSide = side
         cell.iconLeading?.constant = CGFloat(TreeGuideLayout.iconX(depth: depth))
+        fillDisclosure(cell, info: info)
         fillCount(cell, row: row, info: info, showHidden: showHidden)
         cell.applyStyle()
         return cell
+    }
+
+    static let closedArrow = arrow("chevron.right")
+    static let openArrow = arrow("chevron.down")
+
+    private static func arrow(_ name: String) -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
+        return NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+    }
+
+    /// FR-D01, FR-D02: › or ⌄ right of the row's line on a row that can open; the click zone is the row's own slot.
+    private static func fillDisclosure(_ cell: EntryCellView, info: TreeRowInfo?) {
+        guard let info, info.canOpen, info.depth >= 0 else {
+            cell.disclosureView?.isHidden = true
+            cell.disclosureZone = nil
+            return
+        }
+        cell.disclosureView?.image = info.isOpen ? openArrow : closedArrow
+        cell.disclosureView?.isHidden = false
+        cell.disclosureLeading?.constant = CGFloat(TreeGuideLayout.disclosureX(depth: info.depth))
+        let zone = TreeGuideLayout.disclosureZone(depth: info.depth)
+        cell.disclosureZone = CGFloat(zone.lowerBound)...CGFloat(zone.upperBound)
     }
 
     /// The accessibility label of a tree row: 001's phrase, then expanded / collapsed and the count for a folder.
@@ -182,6 +205,16 @@ extension EntryCells {
         image.imageAlignment = .alignCenter
         cell.addSubview(image)
         cell.imageView = image
+        let arrow = NSImageView()
+        arrow.translatesAutoresizingMaskIntoConstraints = false
+        arrow.imageScaling = .scaleNone
+        arrow.contentTintColor = .secondaryLabelColor
+        arrow.isHidden = true
+        arrow.setAccessibilityElement(false)
+        cell.addSubview(arrow)
+        cell.disclosureView = arrow
+        let arrowLeading = arrow.leadingAnchor.constraint(equalTo: cell.leadingAnchor)
+        cell.disclosureLeading = arrowLeading
         let text = NSTextField(labelWithString: "")
         let count = NSTextField(labelWithString: "")
         for field in [text, count] {
@@ -206,6 +239,10 @@ extension EntryCells {
             guides.topAnchor.constraint(equalTo: cell.topAnchor),
             guides.bottomAnchor.constraint(equalTo: cell.bottomAnchor),
             leading,
+            arrowLeading,
+            arrow.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+            arrow.widthAnchor.constraint(equalToConstant: CGFloat(TreeGuideLayout.disclosureSide)),
+            arrow.heightAnchor.constraint(equalToConstant: CGFloat(TreeGuideLayout.disclosureSide)),
             image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             image.widthAnchor.constraint(equalToConstant: side),
             image.heightAnchor.constraint(equalToConstant: side),

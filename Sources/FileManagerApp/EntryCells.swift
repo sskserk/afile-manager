@@ -255,6 +255,11 @@ final class EntryCellView: NSTableCellView {
     var iconLeading: NSLayoutConstraint?
     var countField: NSTextField?
     var countKey: String?
+    /// 035 FR-D01: the disclosure arrow, its leading constraint, and the slot a click toggles (cell coordinates;
+    /// nil when the row can't open).
+    var disclosureView: NSImageView?
+    var disclosureLeading: NSLayoutConstraint?
+    var disclosureZone: ClosedRange<CGFloat>?
     /// Size and Modified: drawn in a quieter colour so names stand out (user request, 2026-12-02).
     var isAttributeColumn = false
     var marked = false

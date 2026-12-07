@@ -118,9 +118,9 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
             built.info[built.rows.firstIndex { $0.entry?.identity == identity }!].guides
         }
         // ├ docs (open, children below: stub).
-        #expect(guides("docs") == TreeGuides(continues: [], isLast: false, stub: true))
+        #expect(guides("docs") == TreeGuides(continues: [], isLast: false, stub: true, disclosure: true))
         // │ ├ images: docs has more siblings, images is not last.
-        #expect(guides("docs/images") == TreeGuides(continues: [true], isLast: false, stub: false))
+        #expect(guides("docs/images") == TreeGuides(continues: [true], isLast: false, stub: false, disclosure: true))
         #expect(guides("docs/notes.md").isLast)
         // │ │ └ tokens.swift
         #expect(guides("src/core/tokens.swift") == TreeGuides(continues: [true, true], isLast: true))
@@ -131,15 +131,35 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
     @Test func segmentsForEachShape() {
         let tee = TreeGuideLayout.lines(TreeGuides(continues: [true], isLast: false), rowHeight: 20, iconSide: 16)
         #expect(tee.contains(GuideLine(x1: 8, y1: 0, x2: 8, y2: 20)), "│ for the continuing ancestor")
-        #expect(tee.contains(GuideLine(x1: 24, y1: 0, x2: 24, y2: 20)), "├ full height")
-        #expect(tee.contains(GuideLine(x1: 24, y1: 10, x2: 32, y2: 10)), "the branch to the icon")
+        #expect(tee.contains(GuideLine(x1: 30, y1: 0, x2: 30, y2: 20)), "├ full height")
+        #expect(tee.contains(GuideLine(x1: 30, y1: 10, x2: 44, y2: 10)), "the branch to the icon")
         let elbow = TreeGuideLayout.lines(TreeGuides(continues: [false], isLast: true), rowHeight: 20, iconSide: 16)
-        #expect(elbow == [GuideLine(x1: 24, y1: 0, x2: 24, y2: 10), GuideLine(x1: 24, y1: 10, x2: 32, y2: 10)])
+        #expect(elbow == [GuideLine(x1: 30, y1: 0, x2: 30, y2: 10), GuideLine(x1: 30, y1: 10, x2: 44, y2: 10)])
         let open = TreeGuideLayout.lines(TreeGuides(continues: [], isLast: false, stub: true), rowHeight: 20, iconSide: 16)
-        #expect(open.contains(GuideLine(x1: 24, y1: 18, x2: 24, y2: 20)), "the stub under the icon to its first child")
+        #expect(open.contains(GuideLine(x1: 30, y1: 18, x2: 30, y2: 20)), "the stub under the icon to its first child")
         let parent = TreeGuideLayout.lines(TreeGuides(stub: true, isParentRow: true), rowHeight: 48, iconSide: 40)
         #expect(parent == [GuideLine(x1: 8, y1: 44, x2: 8, y2: 48)])
-        #expect(TreeGuideLayout.iconX(depth: 2) == 48 && TreeGuideLayout.iconX(depth: -1) == 0)
+        #expect(TreeGuideLayout.iconX(depth: 2) == 66 && TreeGuideLayout.iconX(depth: -1) == 0)
+        // FR-D05: a level's line sits under the centre of its parent's 16 pt icon.
+        #expect(TreeGuideLayout.lineX(level: 2) == TreeGuideLayout.iconX(depth: 1) + 8)
+    }
+
+    /// FR-D01, FR-D02: a folder row has the arrow instead of the branch; the arrow fits between line and icon.
+    @Test func disclosureReplacesTheBranch() {
+        let folder = TreeGuideLayout.lines(TreeGuides(continues: [true], isLast: false, disclosure: true),
+                                           rowHeight: 20, iconSide: 16)
+        #expect(folder == [GuideLine(x1: 8, y1: 0, x2: 8, y2: 20), GuideLine(x1: 30, y1: 0, x2: 30, y2: 20)])
+        let lastFolder = TreeGuideLayout.lines(TreeGuides(continues: [], isLast: true, stub: true, disclosure: true),
+                                               rowHeight: 20, iconSide: 16)
+        #expect(lastFolder == [GuideLine(x1: 8, y1: 0, x2: 8, y2: 10), GuideLine(x1: 30, y1: 18, x2: 30, y2: 20)])
+        for depth in 0..<4 {
+            let x = TreeGuideLayout.disclosureX(depth: depth)
+            #expect(x > TreeGuideLayout.lineX(level: depth))
+            #expect(x + TreeGuideLayout.disclosureSide <= TreeGuideLayout.iconX(depth: depth))
+            let zone = TreeGuideLayout.disclosureZone(depth: depth)
+            #expect(zone.contains(x) && zone.upperBound == TreeGuideLayout.iconX(depth: depth))
+            #expect(zone.lowerBound == Double(depth) * TreeGuideLayout.indent)
+        }
     }
 
     /// FR-010: consecutive rows' lines meet at the row boundary, at the list's and at thumbnail height.
@@ -628,6 +648,25 @@ private func layout(_ tree: FolderTree, showHidden: Bool = false, sort: SortOrde
         model.moveCursor(to: try #require(row(model, "src")))
         model.treeLeftKey()
         #expect(model.selection.isEmpty)
+    }
+
+    /// FR-D02, FR-D03: the arrow opens and closes a folder without moving the cursor; ⌥ opens everything inside.
+    @Test func disclosureClicksKeepTheCursor() async throws {
+        let temp = try temp()
+        let model = await make(temp)
+        model.moveCursor(to: try #require(row(model, "README.md")))
+        #expect(model.toggleTreeRow(try #require(row(model, "src"))))
+        try await waitUntil(timeout: .seconds(15)) { row(model, "src/core") != nil }
+        #expect(cursorIdentity(model) == "README.md")
+        #expect(!model.toggleTreeRow(try #require(row(model, "README.md"))), "a file does not toggle")
+        #expect(!model.toggleTreeRow(0), "nor does ..")
+        #expect(model.toggleTreeRow(try #require(row(model, "src"))))
+        #expect(row(model, "src/core") == nil, "closed again")
+        #expect(cursorIdentity(model) == "README.md")
+        #expect(model.toggleTreeRow(try #require(row(model, "src")), all: true))
+        try await waitUntil(timeout: .seconds(15)) { row(model, "src/core/parser.swift") != nil }
+        #expect(row(model, "src/ui") != nil && row(model, "docs/guide.md") == nil)
+        #expect(cursorIdentity(model) == "README.md")
     }
 
     @Test func expandAllAndCollapseAll() async throws {

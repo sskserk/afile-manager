@@ -215,10 +215,16 @@ struct TreeAppTests {
         let core = try nameCell(pane, "src/core")
         await rig.wait { core.countField?.stringValue == "2 items" }
         #expect(core.countField?.stringValue == "2 items", "a closed folder's count is read lazily")
-        #expect(core.guidesView?.guides == TreeGuides(continues: [true], isLast: false))
-        #expect(core.iconLeading?.constant == 32)
+        #expect(core.guidesView?.guides == TreeGuides(continues: [true], isLast: false, disclosure: true))
+        #expect(core.iconLeading?.constant == 44)
+        // FR-D01: › on a closed folder, ⌄ on an open one, none on a file; the slot is the click zone.
+        #expect(core.disclosureView?.isHidden == false && core.disclosureView?.image === EntryCells.closedArrow)
+        #expect(core.disclosureLeading?.constant == CGFloat(TreeGuideLayout.disclosureX(depth: 1)))
+        #expect(core.disclosureZone == 22...44)
+        #expect(src.disclosureView?.image === EntryCells.openArrow)
         let readme = try nameCell(pane, "README.md")
         #expect(readme.countField?.stringValue == "", "files show nothing")
+        #expect(readme.disclosureView?.isHidden == true && readme.disclosureZone == nil)
         // With thumbnails too: 48 pt rows, the 40 pt square, the same guides.
         rig.controller.toggleThumbnailsCommand(nil)
         #expect(pane.table.rowHeight == 48)
@@ -226,8 +232,48 @@ struct TreeAppTests {
         #expect(thumb.identifier == EntryCells.treeThumbnailNameID)
         #expect(thumb.guidesView?.iconSide == 40)
         let lines = TreeGuideLayout.lines(thumb.guidesView!.guides, rowHeight: 48, iconSide: 40)
-        #expect(lines.contains(GuideLine(x1: 24, y1: 0, x2: 24, y2: 48)), "├ runs the full 48 pt")
+        #expect(lines.contains(GuideLine(x1: 30, y1: 0, x2: 30, y2: 48)), "├ runs the full 48 pt")
         rig.controller.toggleThumbnailsCommand(nil)
+    }
+
+    /// A mouse-down at `x` in the Name cell of `identity` (in-process, never posted to the system).
+    func press(_ pane: PaneViewController, _ identity: String, x: CGFloat, option: Bool = false) throws -> NSEvent {
+        let name = try #require(pane.table.tableColumns.firstIndex { $0.identifier == ColumnID.name.identifier })
+        let rect = pane.table.frameOfCell(atColumn: name, row: try #require(row(pane, identity)))
+        let point = pane.table.convert(NSPoint(x: rect.minX + x, y: rect.midY), to: nil)
+        return try #require(NSEvent.mouseEvent(with: .leftMouseDown, location: point,
+                                               modifierFlags: option ? [.option] : [], timestamp: 0,
+                                               windowNumber: pane.table.window?.windowNumber ?? 0, context: nil,
+                                               eventNumber: 0, clickCount: 1, pressure: 1))
+    }
+
+    /// FR-D02, FR-D04: a click in a folder's slot toggles it through the list; the name and file rows don't.
+    @Test func aClickOnTheArrowTogglesTheFolder() async throws {
+        let rig = try await projectRig()
+        defer { rig.close() }
+        let pane = rig.controller.left
+        rig.controller.toggleTreeCommand(nil)
+        try cursor(pane, on: "README.md")
+        pane.table.layoutSubtreeIfNeeded()
+        _ = try nameCell(pane, "src")
+        let src = try #require(row(pane, "src"))
+        #expect(pane.table.disclosureHit(try press(pane, "src", x: 12), row: src))
+        #expect(!pane.table.disclosureHit(try press(pane, "src", x: 60), row: src), "the name is an ordinary click")
+        _ = try nameCell(pane, "README.md")
+        #expect(!pane.table.disclosureHit(try press(pane, "README.md", x: 12), row: try #require(row(pane, "README.md"))))
+        // The whole mouse-down path: it toggles and returns before AppKit's own click handling.
+        pane.table.mouseDown(with: try press(pane, "src", x: 12))
+        await rig.wait { row(pane, "src/core") != nil }
+        #expect(pane.model.cursorRow?.entry?.identity == "README.md", "the cursor stays")
+        pane.table.layoutSubtreeIfNeeded()
+        _ = try nameCell(pane, "src")
+        pane.table.mouseDown(with: try press(pane, "src", x: 12))
+        #expect(row(pane, "src/core") == nil)
+        pane.table.layoutSubtreeIfNeeded()
+        _ = try nameCell(pane, "src")
+        pane.table.mouseDown(with: try press(pane, "src", x: 12, option: true))
+        await rig.wait { row(pane, "src/core/parser.swift") != nil }
+        #expect(row(pane, "src/core/parser.swift") != nil, "⌥-click opens everything inside")
     }
 
     @Test func theFolderRowMenuHasTheTreeGroup() async throws {

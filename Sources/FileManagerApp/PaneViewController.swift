@@ -362,6 +362,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         table.onSelectSameKind = { [weak self] in self?.model.selectSameKind() }
         table.onSelectFiles = { [weak self] adding in self?.openPatternDialog(adding: adding) }
         table.onPlainClick = { [weak self] row in self?.model.plainClick(row: row) }
+        table.onDisclosureClick = { [weak self] row, all in self?.model.toggleTreeRow(row, all: all) ?? false }
         table.onCommandClick = { [weak self] row in self?.model.commandClick(row: row) }
         table.onShiftClick = { [weak self] row in self?.model.shiftClick(row: row) }
         table.onShiftReleased = { [weak self] in self?.model.endSelectionRange() }

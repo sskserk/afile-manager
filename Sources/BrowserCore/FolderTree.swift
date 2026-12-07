@@ -16,12 +16,16 @@ public struct TreeGuides: Sendable, Equatable {
     public var stub: Bool
     /// The `..` row: no levels, only the stub at the first level's position.
     public var isParentRow: Bool
+    /// A row that can open (FR-D01): the disclosure arrow takes the place of the branch.
+    public var disclosure: Bool
 
-    public init(continues: [Bool] = [], isLast: Bool = false, stub: Bool = false, isParentRow: Bool = false) {
+    public init(continues: [Bool] = [], isLast: Bool = false, stub: Bool = false, isParentRow: Bool = false,
+                disclosure: Bool = false) {
         self.continues = continues
         self.isLast = isLast
         self.stub = stub
         self.isParentRow = isParentRow
+        self.disclosure = disclosure
     }
 
     /// The row's level: 0 for the root's entries; −1 for `..`.
@@ -45,10 +49,15 @@ public struct GuideLine: Sendable, Equatable {
     public var isVertical: Bool { x1 == x2 }
 }
 
-/// Turns a row's guide flags into segments (research R7): 16 pt per level, the level's line in the middle of its
-/// slot, the branch at mid-row, the icon right after the row's own slot.
+/// Turns a row's guide flags into segments (research R7, FR-D05): 22 pt per level, the level's line under the centre
+/// of the parent's 16 pt icon, the branch (files) or the disclosure arrow (folders) at mid-row, the icon right after
+/// the row's own slot.
 public enum TreeGuideLayout {
-    public static let indent = 16.0
+    public static let indent = 22.0
+    /// The line's offset into its slot: the centre of a 16 pt icon that starts at the slot's left edge.
+    static let lineOffset = 8.0
+    /// The disclosure arrow's box (FR-D01): right of the line, ending before the icon.
+    public static let disclosureSide = 10.0
 
     /// Where the row's icon starts: after its own level's slot; `..` at the left edge.
     public static func iconX(depth: Int) -> Double {
@@ -57,7 +66,17 @@ public enum TreeGuideLayout {
 
     /// The x of level `level`'s vertical line.
     public static func lineX(level: Int) -> Double {
-        Double(level) * indent + indent / 2
+        Double(level) * indent + lineOffset
+    }
+
+    /// The left edge of the disclosure arrow's box on a row of `depth` (FR-D01).
+    public static func disclosureX(depth: Int) -> Double {
+        lineX(level: depth) + 3
+    }
+
+    /// The x range that toggles a folder row on a click (FR-D02): the row's whole own slot, up to its icon.
+    public static func disclosureZone(depth: Int) -> ClosedRange<Double> {
+        Double(max(depth, 0)) * indent ... iconX(depth: depth)
     }
 
     public static func lines(_ guides: TreeGuides, rowHeight: Double, iconSide: Double) -> [GuideLine] {
@@ -75,7 +94,9 @@ public enum TreeGuideLayout {
         let depth = guides.depth
         let x = lineX(level: depth)
         out.append(GuideLine(x1: x, y1: 0, x2: x, y2: guides.isLast ? mid : height))
-        out.append(GuideLine(x1: x, y1: mid, x2: iconX(depth: depth), y2: mid))
+        if !guides.disclosure {
+            out.append(GuideLine(x1: x, y1: mid, x2: iconX(depth: depth), y2: mid))
+        }
         if guides.stub, stubTop < height {
             let child = lineX(level: depth + 1)
             out.append(GuideLine(x1: child, y1: stubTop, x2: child, y2: height))
@@ -235,7 +256,7 @@ public struct FolderTree: Sendable, Equatable {
             layout.rows.append(.entry(entry))
             layout.info.append(TreeRowInfo(depth: continues.count,
                                            guides: TreeGuides(continues: continues, isLast: last,
-                                                              stub: !(kids?.isEmpty ?? true)),
+                                                              stub: !(kids?.isEmpty ?? true), disclosure: canOpen),
                                            canOpen: canOpen, isOpen: isOpen, count: kids?.count, path: path))
             guard isOpen else { continue }
             if let kids {
