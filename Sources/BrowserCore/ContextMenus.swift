@@ -9,6 +9,8 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
     case copy
     /// 007: move the row to the other pane (F6).
     case move
+    /// 002 follow-up: ⇧F6 Rename… for the one right-clicked item (008 FR-013's dialog).
+    case rename
     /// 022: the row (or the selection) to the Trash (F8), or deleted for good (⇧F8).
     case moveToTrash
     case deletePermanently
@@ -54,6 +56,7 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .openWith: L10n.tr("ctx.openWith")
         case .copy: L10n.tr("ctx.copy")
         case .move: L10n.tr("ctx.move")
+        case .rename: L10n.tr("menu.renameEllipsis")
         case .moveToTrash: DeleteText.moveToTrashMenu
         case .deletePermanently: DeleteText.deletePermanentlyMenu
         case .showInFinder: L10n.tr("ctx.showInFinder")
@@ -89,6 +92,7 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         switch (kind, self) {
         case (.row, .copy): Shortcut.copy
         case (.row, .move): Shortcut.move
+        case (.row, .rename): Shortcut.rename
         case (.row, .moveToTrash): Shortcut.moveToTrash
         case (.row, .deletePermanently): Shortcut.deletePermanently
         case (.row, .showInFinder): Shortcut.showInFinder
@@ -282,7 +286,7 @@ public enum ContextMenus {
         let groups: [[MenuItem]] = [
             [.open, .openWith],
             [],
-            [.copy, .move, .moveToTrash, .deletePermanently],
+            [.copy, .move] + (targets.count > 1 ? [] : [.rename]) + [.moveToTrash, .deletePermanently],
             [.showInFinder, .openTerminalHere, .share, .copyName, .copyPath],
             [.openInOtherPane] + favoriteItem(favorite),
             [.getInfo, .quickLook],

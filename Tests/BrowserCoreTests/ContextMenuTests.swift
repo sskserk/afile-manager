@@ -13,7 +13,7 @@ import Testing
             .header("report.pdf · 1.24 MB"), .separator,
             .item(.open), .item(.openWith), .separator,
             .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
-            .item(.copy), .item(.move), .item(.moveToTrash), .item(.deletePermanently), .separator,
+            .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
             .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
             .separator,
             .item(.getInfo), .item(.quickLook),
@@ -27,7 +27,7 @@ import Testing
                 .header("Docs"), .separator,
                 .item(.openWith), .separator,
                 .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
-                .item(.copy), .item(.move), .item(.moveToTrash), .item(.deletePermanently), .separator,
+                .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
                 .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
                 .separator, .item(.openInOtherPane),
                 .separator, .item(.getInfo), .item(.quickLook),
@@ -46,10 +46,18 @@ import Testing
         #expect(rows == [
             .header("broken"), .separator,
             .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
-            .item(.copy), .item(.move), .item(.moveToTrash), .item(.deletePermanently), .separator,
+            .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
             .item(.showInFinder), .item(.openTerminalHere), .item(.copyName), .item(.copyPath),
             .separator, .item(.getInfo),
         ])
+    }
+
+    /// 002 follow-up FR-R01: Rename… acts on one item, so a menu for several leaves it out.
+    @Test func renameOnlyForOneItem() {
+        let a = entry("a.txt", .file, size: 1), b = entry("b.txt", .file, size: 1)
+        #expect(items(ContextMenus.rowMenu(for: a, targets: [a])).contains(.rename))
+        #expect(!items(ContextMenus.rowMenu(for: a, targets: [a, b])).contains(.rename))
+        #expect(items(ContextMenus.rowMenu(for: a, targets: [a, b])).contains(.move))
     }
 
     @Test func folderMenuMatchesFileManager() {
@@ -98,6 +106,9 @@ import Testing
         #expect(MenuItem.getInfo.label() == "Get info")
         #expect(MenuItem.move.label() == "Move…")
         #expect(MenuItem.move.shortcutHint(in: .row) == Shortcut(.f6))
+        // 002 follow-up: Rename… after Move…, with ⇧F6.
+        #expect(MenuItem.rename.label() == "Rename…")
+        #expect(MenuItem.rename.shortcutHint(in: .row) == Shortcut(.f6, shift: true))
         // 022: after Move…, with Far's keys as hints.
         #expect(MenuItem.moveToTrash.label() == "Move to Trash")
         #expect(MenuItem.moveToTrash.shortcutHint(in: .row) == Shortcut(.f8))
@@ -108,7 +119,7 @@ import Testing
 
     @Test func shortcutHintsOnlyWhereFileManagerPrintsThem() {
         let row = MenuItem.allCases.filter { $0.shortcutHint(in: .row) != nil }
-        let expectedRow: Set<MenuItem> = [.copy, .move, .moveToTrash, .deletePermanently, .showInFinder, .openTerminalHere, .copyPath, .getInfo,
+        let expectedRow: Set<MenuItem> = [.copy, .move, .rename, .moveToTrash, .deletePermanently, .showInFinder, .openTerminalHere, .copyPath, .getInfo,
                                            .toggleSelection, .selectAll, .deselectAll, .selectSameKind,
                                            .invertSelection, .selectFiles, .deselectFiles]
         #expect(Set(row) == expectedRow)

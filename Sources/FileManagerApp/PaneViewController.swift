@@ -1071,6 +1071,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             onCopyItems?(targets)
         case .move:
             onMoveItems?(targets)
+        case .rename:
+            // The right-clicked item, wherever the cursor is (002 FR-R02).
+            onRename?(target)
         case .moveToTrash:
             deleteItems(targets, .trash)
         case .deletePermanently:
