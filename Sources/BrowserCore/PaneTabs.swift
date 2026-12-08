@@ -273,8 +273,8 @@ public final class PaneTabs {
     /// 033: Show Thumbnails on / off for `id` (any tab of the pane, shown or not). Nothing happens where the
     /// option doesn't apply (server tabs, the Connections tab).
     public func toggleThumbnails(_ id: TabID) {
-        // 039 FR-004: not while the ribbon is shown.
-        guard let tab = list.tab(id), ThumbnailRules.applies(to: tab), !RibbonRules.isShown(tab) else { return }
+        // 041 FR-010: from Ribbon Mode too (turning it on leaves the ribbon).
+        guard let tab = list.tab(id), ThumbnailRules.applies(to: tab) else { return }
         if list.setThumbnails(id, !tab.showsThumbnails) { changed() }
     }
 
@@ -282,8 +282,8 @@ public final class PaneTabs {
     /// (server, Connections and Found tabs). The shown tab's list changes at once; its open folders are kept with
     /// the tab when the option goes off, so turning it on again opens them again.
     public func toggleTree(_ id: TabID) {
-        // 039 FR-004: not while the ribbon is shown.
-        guard let tab = list.tab(id), TreeRules.applies(to: tab), !RibbonRules.isShown(tab) else { return }
+        // 041 FR-010: from Ribbon Mode too (turning it on leaves the ribbon).
+        guard let tab = list.tab(id), TreeRules.applies(to: tab) else { return }
         let on = !tab.showsTree
         let shown = id == list.activeID
         if shown, !on, model.tree != nil { list.setTreeOpen(id, model.treeOpenPaths) }

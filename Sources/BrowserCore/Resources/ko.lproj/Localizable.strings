@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "리본 전체 화면";
 "ribbon.tabMark" = "리본으로 표시됨";
 "tab.ribbonLabel" = "%@, 리본으로 표시됨";
-"ribbon.offInRibbon" = "리본 모드에서는 꺼짐";
 "ribbon.marked" = "선택됨";
 "ribbon.exit" = "나가기";
 "ribbon.fit" = "맞춤";

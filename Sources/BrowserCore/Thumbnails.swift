@@ -66,8 +66,6 @@ public enum ThumbnailRules {
     public static func menuState(for tab: TabState) -> ThumbnailMenuState {
         if tab.isConnections { return ThumbnailMenuState(enabled: false, checked: false, note: ThumbnailText.notOnConnections) }
         if tab.remote != nil { return ThumbnailMenuState(enabled: false, checked: false, note: ThumbnailText.notOnServer) }
-        // 039 FR-004: dimmed while the ribbon is shown.
-        if RibbonRules.dimsOtherViews(tab) { return RibbonRules.dimmedByRibbon }
         return ThumbnailMenuState(enabled: true, checked: tab.showsThumbnails)
     }
 }

@@ -275,18 +275,24 @@ public struct TabList: Sendable, Equatable {
     /// the tab changed.
     @discardableResult
     public mutating func setThumbnails(_ id: TabID, _ on: Bool) -> Bool {
-        guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on,
-              !(on && RibbonRules.isShown(tab)) else { return false }
-        update(id) { $0.showsThumbnails = on }
+        guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on else { return false }
+        // 041 FR-010: turning it on leaves Ribbon Mode.
+        update(id) {
+            $0.showsThumbnails = on
+            if on { $0.showsRibbon = false }
+        }
         return true
     }
 
     /// 035: Show as Tree on or off; refused where the option doesn't apply. Returns whether the tab changed.
     @discardableResult
     public mutating func setTree(_ id: TabID, _ on: Bool) -> Bool {
-        guard let tab = tab(id), TreeRules.applies(to: tab), tab.showsTree != on,
-              !(on && RibbonRules.isShown(tab)) else { return false }
-        update(id) { $0.showsTree = on }
+        guard let tab = tab(id), TreeRules.applies(to: tab), tab.showsTree != on else { return false }
+        // 041 FR-010: turning it on leaves Ribbon Mode.
+        update(id) {
+            $0.showsTree = on
+            if on { $0.showsRibbon = false }
+        }
         return true
     }
 

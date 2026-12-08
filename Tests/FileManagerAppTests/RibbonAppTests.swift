@@ -123,12 +123,13 @@ struct RibbonAppTests {
         #expect(left.showsRibbon && !left.ribbon.isHidden && left.table.enclosingScrollView?.isHidden == true)
         #expect(rig.window.firstResponder === left.ribbon, "the keyboard moved to the ribbon")
         #expect(bar.ribbonButton.state == .on)
-        #expect(!bar.treeButton.isEnabled && !bar.thumbnailsButton.isEnabled)
-        #expect(bar.treeButton.toolTip == "Show as Tree ⌃⇧⌘L — Off in Ribbon Mode")
+        // 041 FR-010, FR-012: tree and thumbnails stay usable, with their plain tooltips.
+        #expect(bar.treeButton.isEnabled && bar.thumbnailsButton.isEnabled)
+        #expect(bar.treeButton.toolTip == "Show as Tree ⌃⇧⌘L")
         #expect(rig.controller.validateMenuItem(item) && item.state == .on)
         #expect(rig.controller.validateMenuItem(full))
         let tree = try menuItem(#selector(WindowCommands.toggleTreeCommand(_:)))
-        #expect(!rig.controller.validateMenuItem(tree) && tree.toolTip == "Off in Ribbon Mode")
+        #expect(rig.controller.validateMenuItem(tree) && tree.state == .off)
         // The tab's mark and label.
         let tab = try #require(SheetDriver.views(TabItemView.self, in: left.tabBar).first { $0.tab.id == left.tabs.active.id })
         #expect(!tab.ribbonMark.isHidden && tab.ribbonMark.toolTip == "Shown as a ribbon" && tab.treeMark.isHidden)
@@ -400,6 +401,41 @@ struct RibbonAppTests {
         #expect(pane.ribbonFullScreen != nil)
         pane.toggleRibbonHere()
         #expect(pane.ribbonFullScreen == nil)
+        ScreenGuard.expectNothingOnScreen()
+    }
+
+    // MARK: 041: from the ribbon straight to the tree or thumbnails
+
+    /// 041 SC-003: in ribbon mode the tree button, the View menu's Show Thumbnails and ⌃⇧⌘L-style commands switch
+    /// straight to that view: the ribbon goes, the list shows in that mode, the keyboard stays in the pane.
+    @Test func treeAndThumbnailsSwitchStraightFromTheRibbon() async throws {
+        let rig = try await rig()
+        defer { rig.close() }
+        let pane = rig.controller.left
+        let bar = pane.pathBar
+        pane.toggleRibbonHere()
+        pane.activate()
+        #expect(pane.showsRibbon && rig.window.firstResponder === pane.ribbon)
+        // The tree button.
+        bar.treeButton.performClick(nil)
+        #expect(pane.tabs.active.showsTree && pane.model.showsTree && !pane.tabs.active.showsRibbon)
+        #expect(!pane.showsRibbon && pane.ribbon.isHidden && pane.table.enclosingScrollView?.isHidden == false)
+        #expect(bar.treeButton.isOn && !bar.ribbonButton.isOn)
+        #expect(bar.treeButton.contentTintColor == .controlAccentColor && bar.ribbonButton.contentTintColor != .controlAccentColor)
+        #expect(rig.window.firstResponder === pane.table, "the keyboard follows the list")
+        // Back to the ribbon (the tree goes), then the View menu's Show Thumbnails.
+        bar.ribbonButton.performClick(nil)
+        #expect(pane.showsRibbon && !pane.tabs.active.showsTree && !pane.model.showsTree)
+        let thumbnails = try menuItem(#selector(WindowCommands.toggleThumbnailsCommand(_:)))
+        #expect(rig.controller.validateMenuItem(thumbnails))
+        rig.controller.toggleThumbnailsCommand(thumbnails)
+        #expect(pane.tabs.active.showsThumbnails && !pane.tabs.active.showsRibbon && !pane.showsRibbon)
+        #expect(bar.thumbnailsButton.isOn && !bar.ribbonButton.isOn)
+        // The window's tree command from the ribbon too.
+        rig.controller.toggleRibbonCommand(nil)
+        #expect(pane.showsRibbon && !pane.tabs.active.showsThumbnails)
+        rig.controller.toggleTreeCommand(nil)
+        #expect(pane.tabs.active.showsTree && !pane.showsRibbon)
         ScreenGuard.expectNothingOnScreen()
     }
 

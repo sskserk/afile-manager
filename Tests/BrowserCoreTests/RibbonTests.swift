@@ -65,23 +65,29 @@ import Testing
         #expect(RibbonRules.menuState(for: found) == ThumbnailMenuState(enabled: false, checked: false, note: "Not on Found tabs"))
     }
 
-    @Test func ribbonTurnsTreeAndThumbnailsOffAndDimsThem() {
+    /// 039 FR-004 (first half) and 041 FR-010: the ribbon turns tree and thumbnails off; turning either on leaves the
+    /// ribbon. Nothing is dimmed.
+    @Test func ribbonTurnsTreeAndThumbnailsOffAndTheyTurnItOff() {
         let tab = TabState(folder: folder, showsThumbnails: true, showsTree: true)
         var list = TabList(first: tab)
         let turnedOn = list.setRibbon(tab.id, true)
         #expect(turnedOn)
         let on = list.active
         #expect(on.showsRibbon && !on.showsTree && !on.showsThumbnails)
-        #expect(TreeRules.menuState(for: on) == ThumbnailMenuState(enabled: false, checked: false, note: "Off in Ribbon Mode"))
-        #expect(ThumbnailRules.menuState(for: on) == ThumbnailMenuState(enabled: false, checked: false, note: "Off in Ribbon Mode"))
-        let treeRefused = !list.setTree(tab.id, true)
-        let thumbsRefused = !list.setThumbnails(tab.id, true)
-        #expect(treeRefused && thumbsRefused, "refused while the ribbon is on")
+        #expect(TreeRules.menuState(for: on) == ThumbnailMenuState(enabled: true, checked: false))
+        #expect(ThumbnailRules.menuState(for: on) == ThumbnailMenuState(enabled: true, checked: false))
+        let treeOn = list.setTree(tab.id, true)
+        #expect(treeOn && list.active.showsTree && !list.active.showsRibbon, "the tree leaves the ribbon (041)")
+        _ = list.setRibbon(tab.id, true)
+        let thumbsOn = list.setThumbnails(tab.id, true)
+        #expect(thumbsOn && list.active.showsThumbnails && !list.active.showsRibbon, "thumbnails leave the ribbon (041)")
+        _ = list.setRibbon(tab.id, true)
         let turnedOff = list.setRibbon(tab.id, false)
         #expect(turnedOff)
         #expect(!list.active.showsTree && !list.active.showsThumbnails, "turning it off leaves them off")
-        let treeOn = list.setTree(tab.id, true)
-        #expect(treeOn)
+        // Turning tree or thumbnails off never touches the ribbon.
+        _ = list.setRibbon(tab.id, true)
+        #expect(!list.setTree(tab.id, false) && list.active.showsRibbon)
         // A hand-made tab with both: the ribbon wins.
         let both = TabState(folder: folder, showsThumbnails: true, showsTree: true, showsRibbon: true)
         #expect(both.showsRibbon && !both.showsTree && !both.showsThumbnails)
@@ -99,10 +105,10 @@ import Testing
     @Test func commandsStateFollowsTheTab() {
         var tab = TabState(folder: folder)
         var state = PaneCommandsState.make(for: tab, infoEnabled: true)
-        #expect(state.ribbonEnabled && !state.ribbonOn && !state.offInRibbon && state.treeEnabled && state.thumbnailsEnabled)
+        #expect(state.ribbonEnabled && !state.ribbonOn && state.treeEnabled && state.thumbnailsEnabled)
         tab.showsRibbon = true
         state = PaneCommandsState.make(for: tab, infoEnabled: true)
-        #expect(state.ribbonOn && state.offInRibbon && !state.treeEnabled && !state.thumbnailsEnabled)
+        #expect(state.ribbonOn && state.treeEnabled && state.thumbnailsEnabled, "041 FR-010: not dimmed")
         state = PaneCommandsState.make(for: remoteTab, infoEnabled: true)
         #expect(!state.ribbonEnabled && state.ribbonNote == "Not on server tabs")
         #expect(PaneCommandText.ribbonTooltip == "Ribbon Mode ⌃⇧⌘P")
@@ -141,12 +147,14 @@ import Testing
         #expect(!tabs.model.showsTree, "the list is flat at once")
         #expect(tabs.active.treeOpen == open, "the open folders stay with the tab")
         #expect(changes == 1)
+        // 041 FR-010: the tree leaves the ribbon and opens its folders again.
         tabs.toggleTree(id)
-        #expect(!tabs.active.showsTree, "refused while the ribbon is on")
-        tabs.toggleThumbnails(id)
-        #expect(!tabs.active.showsThumbnails)
+        #expect(tabs.active.showsTree && !tabs.active.showsRibbon)
+        #expect(tabs.model.showsTree && tabs.model.treeOpenPaths == open)
         tabs.toggleRibbon(id)
-        #expect(!tabs.active.showsRibbon && !tabs.active.showsTree)
+        #expect(tabs.active.showsRibbon && !tabs.active.showsTree)
+        tabs.toggleThumbnails(id)
+        #expect(tabs.active.showsThumbnails && !tabs.active.showsRibbon)
     }
 
     @Test func aPinnedTabsForkKeepsTheRibbon() async throws {
@@ -301,7 +309,7 @@ import Testing
 
     @Test(arguments: LanguageSettings.ids)
     func textsResolveInEveryLanguage(_ lang: String) {
-        for key in ["ribbon.menu", "ribbon.fullScreenMenu", "ribbon.tabMark", "ribbon.offInRibbon", "ribbon.exit",
+        for key in ["ribbon.menu", "ribbon.fullScreenMenu", "ribbon.tabMark", "ribbon.exit",
                     "tip.ribbon.fullScreen", "tip.ribbon.strip"] {
             #expect(L10n.tr(key, language: lang) != key, "\(lang): \(key)")
         }

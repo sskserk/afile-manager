@@ -26,6 +26,44 @@ struct PaneCommandsAppTests {
         try #require(allItems(MainMenu.make()).map(\.item).first { $0.action == #selector(WindowCommands.toggleHiddenFiles(_:)) })
     }
 
+    // MARK: 041: the icon colour follows the state
+
+    /// 041 SC-001, SC-002: real clicks (`performClick`, the cell's own state change) and the app's sets keep each
+    /// toggle's icon blue when on and grey when off.
+    @Test func clickedTogglesRecolourTheirIcons() async throws {
+        let rig = try await rig()
+        defer { rig.close() }
+        let pane = rig.controller.left
+        let bar = pane.pathBar
+        func blue(_ button: PaneCommandButton) -> Bool { button.contentTintColor == .controlAccentColor }
+        func expectColour(_ button: PaneCommandButton, on: Bool, _ when: String) {
+            #expect(button.isOn == on && blue(button) == on, "\(when): on \(button.isOn), blue \(blue(button))")
+        }
+        // SC-001: on by the menu / key, then clicked off.
+        pane.toggleRibbonHere()
+        expectColour(bar.ribbonButton, on: true, "ribbon on by the menu")
+        bar.ribbonButton.performClick(nil)
+        #expect(!pane.showsRibbon && !pane.tabs.active.showsRibbon)
+        expectColour(bar.ribbonButton, on: false, "ribbon clicked off")
+        // SC-002: each toggle clicked on and off.
+        for (button, isOn) in [(bar.ribbonButton, { pane.tabs.active.showsRibbon }),
+                               (bar.treeButton, { pane.tabs.active.showsTree }),
+                               (bar.thumbnailsButton, { pane.tabs.active.showsThumbnails })] {
+            button.performClick(nil)
+            #expect(isOn())
+            expectColour(button, on: true, "\(button.accessibilityLabel() ?? "") clicked on")
+            button.performClick(nil)
+            #expect(!isOn())
+            expectColour(button, on: false, "\(button.accessibilityLabel() ?? "") clicked off")
+        }
+        // A click on the ribbon while the tree is on: tree off (grey), ribbon on (blue).
+        bar.treeButton.performClick(nil)
+        bar.ribbonButton.performClick(nil)
+        expectColour(bar.treeButton, on: false, "tree after the ribbon")
+        expectColour(bar.ribbonButton, on: true, "ribbon over the tree")
+        ScreenGuard.expectNothingOnScreen()
+    }
+
     // MARK: SC-001, SC-002
 
     @Test func eachPanesButtonsShowAndChangeOnlyItsTab() async throws {

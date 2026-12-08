@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "膠卷全螢幕";
 "ribbon.tabMark" = "以膠卷顯示";
 "tab.ribbonLabel" = "%@，以膠卷顯示";
-"ribbon.offInRibbon" = "在膠卷模式下無法使用";
 "ribbon.marked" = "已標記";
 "ribbon.exit" = "結束";
 "ribbon.fit" = "符合";

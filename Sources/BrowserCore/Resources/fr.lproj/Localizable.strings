@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "Pellicule en plein écran";
 "ribbon.tabMark" = "Affiché en pellicule";
 "tab.ribbonLabel" = "%@, en pellicule";
-"ribbon.offInRibbon" = "Désactivé en mode pellicule";
 "ribbon.marked" = "marqué";
 "ribbon.exit" = "Quitter";
 "ribbon.fit" = "Ajuster";
