@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "胶片全屏";
 "ribbon.tabMark" = "以胶片显示";
 "tab.ribbonLabel" = "%@，以胶片显示";
-"ribbon.offInRibbon" = "在胶片模式下不可用";
 "ribbon.marked" = "已标记";
 "ribbon.exit" = "退出";
 "ribbon.fit" = "适合";

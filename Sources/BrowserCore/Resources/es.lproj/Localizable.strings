@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "Tira a pantalla completa";
 "ribbon.tabMark" = "Mostrado como tira";
 "tab.ribbonLabel" = "%@, como tira";
-"ribbon.offInRibbon" = "Desactivado en el modo tira";
 "ribbon.marked" = "marcado";
 "ribbon.exit" = "Salir";
 "ribbon.fit" = "Ajustar";

@@ -44,12 +44,6 @@ public enum RibbonRules {
         return ThumbnailMenuState(enabled: true, checked: tab.showsRibbon)
     }
 
-    /// Show as Tree and Show Thumbnails are dimmed while the ribbon is shown (FR-004).
-    public static func dimsOtherViews(_ tab: TabState) -> Bool { isShown(tab) }
-
-    /// The dimmed state of Show as Tree / Show Thumbnails while the ribbon is shown (FR-004).
-    public static var dimmedByRibbon: ThumbnailMenuState { ThumbnailMenuState(enabled: false, checked: false, note: RibbonText.offInRibbon) }
-
     /// The page a Page Up / Page Down moves: the tiles that fit in `width`, at least 1.
     public static func page(width: Double) -> Int {
         max(Int(width / tileWidth), 1)
@@ -412,7 +406,6 @@ public enum RibbonText {
     public static var menuTitle: String { L10n.tr("ribbon.menu") }
     public static var fullScreenMenuTitle: String { L10n.tr("ribbon.fullScreenMenu") }
     public static var tabMarkTooltip: String { L10n.tr("ribbon.tabMark") }
-    public static var offInRibbon: String { L10n.tr("ribbon.offInRibbon") }
     public static var marked: String { L10n.tr("ribbon.marked") }
     public static var exit: String { L10n.tr("ribbon.exit") }
     public static var fit: String { L10n.tr("ribbon.fit") }

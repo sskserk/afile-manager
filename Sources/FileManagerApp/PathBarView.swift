@@ -203,10 +203,9 @@ final class PathBarView: NSView, NSTextFieldDelegate {
         thumbnailsButton.isEnabled = state.thumbnailsEnabled
         treeButton.state = state.treeOn ? .on : .off
         treeButton.isEnabled = state.treeEnabled
-        // 039: a dimmed button says why (FR-003, FR-004).
-        let ribbonNote = state.offInRibbon ? RibbonText.offInRibbon : nil
-        thumbnailsButton.toolTip = PaneCommandText.tooltip(PaneCommandText.thumbnailsTooltip, note: ribbonNote)
-        treeButton.toolTip = PaneCommandText.tooltip(PaneCommandText.treeTooltip, note: ribbonNote)
+        // 041 FR-012: no "Off in Ribbon Mode" note: they switch from the ribbon now.
+        thumbnailsButton.toolTip = PaneCommandText.thumbnailsTooltip
+        treeButton.toolTip = PaneCommandText.treeTooltip
         ribbonButton.state = state.ribbonOn ? .on : .off
         ribbonButton.isEnabled = state.ribbonEnabled
         ribbonButton.toolTip = PaneCommandText.tooltip(PaneCommandText.ribbonTooltip, note: state.ribbonEnabled ? nil : state.ribbonNote)
@@ -440,8 +439,16 @@ final class PaneCommandButton: NSButton {
     override var acceptsFirstResponder: Bool { false }
     override var isFlipped: Bool { true }
 
+    /// 041: recoloured on every set, even to the same value: a click changes the state through the cell (below), so
+    /// an equal value doesn't mean the colour matches.
     override var state: NSControl.StateValue {
-        didSet { if state != oldValue { refreshImage() } }
+        didSet { refreshImage() }
+    }
+
+    /// 041: a click's own state change goes through the cell, not `state`'s setter.
+    override func setNextState() {
+        super.setNextState()
+        refreshImage()
     }
 
     override var isHighlighted: Bool {

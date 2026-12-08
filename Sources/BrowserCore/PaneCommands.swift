@@ -46,12 +46,10 @@ public struct PaneCommandsState: Sendable, Equatable {
     public var ribbonOn: Bool
     public var ribbonEnabled: Bool
     public var ribbonNote: String?
-    /// 039 FR-004: the thumbnails and tree buttons are dimmed because the ribbon is shown.
-    public var offInRibbon: Bool
 
     public init(visible: Bool, thumbnailsOn: Bool = false, thumbnailsEnabled: Bool = false, treeOn: Bool,
                 treeEnabled: Bool, infoEnabled: Bool, onServer: Bool, ribbonOn: Bool = false,
-                ribbonEnabled: Bool = false, ribbonNote: String? = nil, offInRibbon: Bool = false) {
+                ribbonEnabled: Bool = false, ribbonNote: String? = nil) {
         self.visible = visible
         self.thumbnailsOn = thumbnailsOn
         self.thumbnailsEnabled = thumbnailsEnabled
@@ -62,7 +60,6 @@ public struct PaneCommandsState: Sendable, Equatable {
         self.ribbonOn = ribbonOn
         self.ribbonEnabled = ribbonEnabled
         self.ribbonNote = ribbonNote
-        self.offInRibbon = offInRibbon
     }
 
     /// The buttons for `tab`; `infoEnabled`: whether Get Info (⌘I) can act in that pane now.
@@ -73,8 +70,7 @@ public struct PaneCommandsState: Sendable, Equatable {
         return PaneCommandsState(visible: !tab.isConnections, thumbnailsOn: thumbnails.checked,
                                  thumbnailsEnabled: thumbnails.enabled, treeOn: tree.checked, treeEnabled: tree.enabled,
                                  infoEnabled: infoEnabled && !tab.isConnections, onServer: tab.remote != nil,
-                                 ribbonOn: ribbon.checked, ribbonEnabled: ribbon.enabled, ribbonNote: ribbon.note,
-                                 offInRibbon: RibbonRules.dimsOtherViews(tab))
+                                 ribbonOn: ribbon.checked, ribbonEnabled: ribbon.enabled, ribbonNote: ribbon.note)
     }
 }
 

@@ -1352,7 +1352,6 @@
 "ribbon.fullScreenMenu" = "Лента на весь экран";
 "ribbon.tabMark" = "Показано лентой";
 "tab.ribbonLabel" = "%@, лентой";
-"ribbon.offInRibbon" = "Недоступно в режиме ленты";
 "ribbon.marked" = "отмечен";
 "ribbon.exit" = "Выйти";
 "ribbon.fit" = "Вписать";
