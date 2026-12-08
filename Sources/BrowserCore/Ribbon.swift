@@ -21,6 +21,10 @@ public enum RibbonRules {
     public static let previewPixelStep = 512
     /// The longest side a preview is ever decoded to (a 100% full-screen picture is clipped beyond it).
     public static let maxPreviewPixels = 16_384
+    /// 040 FR-013: a document's preview is never made larger than this on its longer side (memory).
+    public static let maxDocumentPixels = 6_144
+    /// 040 FR-017: a document that isn't a PDF counts an A4 page's long side (points) as its size at 100%.
+    public static let documentLongSide = 842.0
 
     /// The option can apply to the tab: a local folder (not a server, the Connections list or a Found list, FR-003).
     public static func applies(to tab: TabState) -> Bool {
@@ -110,6 +114,126 @@ public enum RibbonRules {
     }
 }
 
+// MARK: - 040: zoom
+
+/// How the full screen sizes its picture (040).
+public enum RibbonZoomMode: Sendable, Equatable {
+    /// Fitted in the area (039 FR-011: never past 100% for a picture).
+    case fit
+    /// One picture pixel per point (039 "1").
+    case actualSize
+    /// A zoom the user chose with the slider, the steps or the trackpad.
+    case zoom(Double)
+
+    /// FR-014: the mode the next item opens in: a chosen zoom doesn't carry over, Fit and 100% do.
+    public var afterMove: RibbonZoomMode {
+        if case .zoom = self { return .fit }
+        return self
+    }
+
+    /// The zoom in use for a picture whose fitted zoom is `fit`.
+    public func zoom(fit: Double) -> Double {
+        switch self {
+        case .fit: fit
+        case .actualSize: 1
+        case .zoom(let zoom): RibbonZoom.clamped(zoom)
+        }
+    }
+}
+
+/// The zoom's limits, steps and the slider's scale (040 FR-002, FR-010).
+public enum RibbonZoom {
+    public static let minimum = 0.25
+    public static let maximum = 8.0
+    public static let steps: [Double] = [0.25, 1.0 / 3, 0.5, 2.0 / 3, 0.75, 1, 1.5, 2, 3, 4, 6, 8]
+
+    public static func clamped(_ zoom: Double) -> Double {
+        guard zoom.isFinite else { return 1 }
+        return min(max(zoom, minimum), maximum)
+    }
+
+    /// The next step above (`up`) or below `zoom`; at the ends, the end.
+    public static func step(from zoom: Double, up: Bool) -> Double {
+        let zoom = clamped(zoom)
+        let tolerance = 0.001
+        if up { return steps.first { $0 > zoom + tolerance } ?? maximum }
+        return steps.last { $0 < zoom - tolerance } ?? minimum
+    }
+
+    /// The slider's place (0…1) for `zoom`, on a log scale so 100% is always in the same place.
+    public static func sliderValue(for zoom: Double) -> Double {
+        log(clamped(zoom) / minimum) / log(maximum / minimum)
+    }
+
+    /// The zoom at slider place `value` (0…1).
+    public static func zoom(forSlider value: Double) -> Double {
+        let value = value.isFinite ? min(max(value, 0), 1) : 0
+        return clamped(minimum * pow(maximum / minimum, value))
+    }
+
+    /// The zoom that fits `natural` (its size at 100%) into `area`, never past `limit` (100% for pictures, 039 FR-011).
+    /// Zero sizes give 1.
+    public static func fit(natural: (width: Double, height: Double), area: (width: Double, height: Double),
+                           limit: Double = 1) -> Double {
+        guard natural.width > 0, natural.height > 0, area.width > 0, area.height > 0 else { return 1 }
+        return min(area.width / natural.width, area.height / natural.height, limit)
+    }
+}
+
+/// Where a zoomed picture lies in its area (040 FR-012): `origin` is the drawn picture's top-left corner in the area's
+/// coordinates (y down). On an axis where the picture is smaller than the area it is centred; where it is larger it
+/// covers the area, never showing past its edges.
+public struct RibbonViewport: Sendable {
+    public var natural: (width: Double, height: Double)
+    public var area: (width: Double, height: Double)
+    public var zoom: Double
+    public var origin: (x: Double, y: Double)
+
+    /// A viewport at `zoom`, centred.
+    public init(natural: (width: Double, height: Double), area: (width: Double, height: Double), zoom: Double) {
+        self.natural = natural
+        self.area = area
+        self.zoom = zoom
+        origin = (0, 0)
+        origin = clampedOrigin((area.width - size.width) / 2, (area.height - size.height) / 2)
+    }
+
+    /// The drawn size.
+    public var size: (width: Double, height: Double) { (natural.width * zoom, natural.height * zoom) }
+
+    /// The drawn rect, whole points.
+    public var rect: (x: Double, y: Double, width: Double, height: Double) {
+        (origin.x.rounded(), origin.y.rounded(), size.width.rounded(), size.height.rounded())
+    }
+
+    /// Whether the picture can move on either axis.
+    public var canPan: Bool { size.width > area.width + 0.5 || size.height > area.height + 0.5 }
+
+    /// The same picture at `zoom`, the point under `anchor` (area coordinates) staying put.
+    public func zoomed(to zoom: Double, anchor: (x: Double, y: Double)) -> RibbonViewport {
+        var next = self
+        let ratio = self.zoom > 0 ? zoom / self.zoom : 1
+        next.zoom = zoom
+        next.origin = next.clampedOrigin(anchor.x - (anchor.x - origin.x) * ratio, anchor.y - (anchor.y - origin.y) * ratio)
+        return next
+    }
+
+    /// Moved by `dx`, `dy` points (a drag's direction: the picture follows the pointer), within its edges.
+    public func panned(dx: Double, dy: Double) -> RibbonViewport {
+        var next = self
+        next.origin = clampedOrigin(origin.x + dx, origin.y + dy)
+        return next
+    }
+
+    private func clampedOrigin(_ x: Double, _ y: Double) -> (x: Double, y: Double) {
+        func axis(_ value: Double, drawn: Double, room: Double) -> Double {
+            if drawn <= room || !value.isFinite { return (room - drawn) / 2 }
+            return min(max(value, room - drawn), 0)
+        }
+        return (axis(x, drawn: size.width, room: area.width), axis(y, drawn: size.height, room: area.height))
+    }
+}
+
 /// A key that moves the ribbon's cursor.
 public enum RibbonKey: Sendable, Equatable {
     case previous, next, home, end, pageBack, pageOn
@@ -137,10 +261,22 @@ public enum RibbonFullScreenAction: Sendable, Equatable {
     case fit
     case actualSize
     case toggleRibbon
+    /// 040 FR-010: one zoom step in or out.
+    case zoomIn
+    case zoomOut
 
-    /// Esc and ⌥⌘F leave; ← → (↑ ↓) Home End move; Space marks; 0 / 1 Fit / 100%; R the ribbon.
+    /// Esc and ⌥⌘F leave; ← → (↑ ↓) Home End move; Space marks; 0 / 1 Fit / 100%; R the ribbon; + = − and ⌘+ ⌘= ⌘−
+    /// zoom, ⌘0 fits (040 FR-010).
     public static func action(for key: KeyPress) -> RibbonFullScreenAction? {
         if key.modifiers == [.command, .option], key.baseCharacters.lowercased() == "f" || key.keyCode == 3 { return .exit }
+        if key.modifiers == [.command] || key.modifiers == [.command, .shift] {
+            switch key.baseCharacters.isEmpty ? key.characters : key.baseCharacters {
+            case "+", "=": return .zoomIn
+            case "-", "_": return .zoomOut
+            case "0": return key.modifiers == [.command] ? .fit : nil
+            default: return nil
+            }
+        }
         guard key.modifiers.isDisjoint(with: [.command, .option, .control]) else { return nil }
         if key.keyCode == 53 { return .exit }
         if key.modifiers.isEmpty, let move = RibbonKey.pane(key) { return .move(move) }
@@ -150,6 +286,8 @@ public enum RibbonFullScreenAction: Sendable, Equatable {
         case "0": return key.modifiers.isEmpty ? .fit : nil
         case "1": return key.modifiers.isEmpty ? .actualSize : nil
         case "r": return .toggleRibbon
+        case "+", "=": return .zoomIn
+        case "-": return .zoomOut
         default: return nil
         }
     }
@@ -167,10 +305,15 @@ public struct RibbonImageFacts: Sendable, Equatable {
     public var aperture: Double?
     /// 039 FR-R03: a PDF's pages.
     public var pageCount: Int?
+    /// 040 FR-017: a PDF's first page in points, its rotation applied.
+    public var pageWidth: Double?
+    public var pageHeight: Double?
 
     public init(pixelWidth: Int? = nil, pixelHeight: Int? = nil, cameraModel: String? = nil, focalLength: Double? = nil,
-                aperture: Double? = nil, pageCount: Int? = nil) {
+                aperture: Double? = nil, pageCount: Int? = nil, pageWidth: Double? = nil, pageHeight: Double? = nil) {
         self.pageCount = pageCount
+        self.pageWidth = pageWidth
+        self.pageHeight = pageHeight
         self.pixelWidth = pixelWidth
         self.pixelHeight = pixelHeight
         self.cameraModel = cameraModel
@@ -308,6 +451,18 @@ public enum RibbonText {
         TooltipText.with(L10n.tr(hidden ? "tip.ribbon.showRibbon" : "tip.ribbon.hideRibbon"), key: "R")
     }
     public static var previewTip: String { L10n.tr("tip.ribbon.preview") }
+
+    // 040: the full screen's zoom.
+    public static var zoomLabel: String { L10n.tr("ribbon.ax.zoom") }
+    public static var zoomIn: String { L10n.tr("ribbon.zoomIn") }
+    public static var zoomOut: String { L10n.tr("ribbon.zoomOut") }
+    public static var zoomTip: String { TooltipText.with(L10n.tr("tip.ribbon.zoom"), key: "+ −") }
+    public static var zoomInTip: String { TooltipText.with(L10n.tr("tip.ribbon.zoomIn"), key: "+") }
+    public static var zoomOutTip: String { TooltipText.with(L10n.tr("tip.ribbon.zoomOut"), key: "−") }
+    /// "250 %", "250 %" or "250%" as the language writes a percent.
+    public static func percent(_ zoom: Double) -> String {
+        (zoom.isFinite ? zoom : 1).formatted(.percent.precision(.fractionLength(0)).locale(L10n.locale))
+    }
     public static var stripTip: String { L10n.tr("tip.ribbon.strip") }
 }
 

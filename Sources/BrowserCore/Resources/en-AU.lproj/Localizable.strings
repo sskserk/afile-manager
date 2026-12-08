@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "Show the row of thumbnails";
 "tip.ribbon.preview" = "Double-click to show the picture on the whole screen";
 "tip.ribbon.strip" = "Click an item to move the cursor to it; double-click to open it";
+"ribbon.ax.zoom" = "Zoom";
+"ribbon.zoomIn" = "Zoom In";
+"ribbon.zoomOut" = "Zoom Out";
+"tip.ribbon.zoom" = "Zoom the picture; drag or scroll it to move it, pinch to zoom";
+"tip.ribbon.zoomIn" = "Make the picture larger";
+"tip.ribbon.zoomOut" = "Make the picture smaller";

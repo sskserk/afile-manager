@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "Die Reihe der Miniaturen einblenden";
 "tip.ribbon.preview" = "Doppelklicken, um das Bild auf dem ganzen Bildschirm zu zeigen";
 "tip.ribbon.strip" = "Auf ein Objekt klicken, um den Cursor dorthin zu setzen; doppelklicken, um es zu öffnen";
+"ribbon.ax.zoom" = "Zoom";
+"ribbon.zoomIn" = "Vergrößern";
+"ribbon.zoomOut" = "Verkleinern";
+"tip.ribbon.zoom" = "Das Bild zoomen; zum Verschieben ziehen oder scrollen, zum Zoomen zusammenziehen";
+"tip.ribbon.zoomIn" = "Das Bild vergrößern";
+"tip.ribbon.zoomOut" = "Das Bild verkleinern";

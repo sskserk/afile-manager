@@ -149,7 +149,18 @@ final class RibbonImageLoader {
         } onCancel: {
             QLThumbnailGenerator.shared.cancel(request)
         }
-        return Decoded(image: image, facts: RibbonImageFacts(pageCount: pages))
+        let page = ThumbnailLoader.withoutDownloads { pdfPageSize(url) }
+        return Decoded(image: image, facts: RibbonImageFacts(pageCount: pages, pageWidth: page?.width, pageHeight: page?.height))
+    }
+
+    /// 040 FR-017: a PDF's first page in points (its crop box, its rotation applied); nil for anything else.
+    nonisolated static func pdfPageSize(_ url: URL) -> (width: Double, height: Double)? {
+        guard url.pathExtension.lowercased() == "pdf", !CloudFileState.isOnlineOnly(url, followLinks: true),
+              let document = CGPDFDocument(url as CFURL), let page = document.page(at: 1) else { return nil }
+        let box = page.getBoxRect(.cropBox)
+        guard box.width > 0, box.height > 0 else { return nil }
+        let turned = abs(page.rotationAngle) % 180 == 90
+        return turned ? (Double(box.height), Double(box.width)) : (Double(box.width), Double(box.height))
     }
 
     /// The image's facts and a downsampled image, the EXIF turn applied. Reads with downloads off, so an online-only
@@ -181,40 +192,50 @@ final class RibbonImageLoader {
 @MainActor
 final class RibbonCanvas: NSView {
     var background = NSColor(srgbRed: 0x1f / 255.0, green: 0x1f / 255.0, blue: 0x22 / 255.0, alpha: 1)
-    /// The full screen's 100%: one picture pixel per point, centred, clipped.
-    var actualSize = false {
-        didSet {
-            guard actualSize != oldValue else { return }
-            requestIfNeeded()
-            needsDisplay = true
-        }
+    /// 040: Fit, 100% (one picture pixel per point) or a chosen zoom. The tab's preview stays at Fit.
+    private(set) var zoomMode: RibbonZoomMode = .fit
+    /// 039's 100% switch, kept for its callers: on is `.actualSize`, off is `.fit`.
+    var actualSize: Bool {
+        get { zoomMode == .actualSize }
+        set { setZoomMode(newValue ? .actualSize : .fit) }
     }
+    /// 040: the full screen zooms and pans (slider, keys, pinch, ⌘-scroll, drag, scroll); the tab's preview doesn't.
+    var allowsZoom = false
     var margin: CGFloat = 12
     var onFacts: (() -> Void)?
     var onClick: (() -> Void)?
     var onDoubleClick: (() -> Void)?
+    /// 040: the zoom or the mode changed (the full screen's slider follows).
+    var onZoom: (() -> Void)?
 
     private(set) var row: Row?
     private(set) var picture: RibbonImageLoader.Picture?
     private var ticket: Int?
     private var ticketPixels = 0
+    /// 040 FR-012: the drawn picture's top-left corner in the box (nil: centred).
+    private var panOrigin: (x: Double, y: Double)?
+    private var lastDrag: NSPoint?
 
     var facts: RibbonImageFacts? { picture?.facts }
     var hasImage: Bool { picture?.image != nil }
 
     override var isFlipped: Bool { true }
 
-    /// Shows `row`: its cached preview at once, a sharper one when it arrives.
+    /// Shows `row`: its cached preview at once, a sharper one when it arrives. Another item opens fitted, or at 100%
+    /// when that was chosen (040 FR-014).
     func show(_ row: Row?) {
         let key = row?.entry.map(ThumbnailKey.init)
         let same = key != nil && key == self.row?.entry.map(ThumbnailKey.init)
         self.row = row
         if !same {
             cancel()
+            zoomMode = zoomMode.afterMove
+            panOrigin = nil
             picture = row?.entry.flatMap {
                 RibbonImageLoader.isPicture(row) || RibbonImageLoader.isDocument(row) ? RibbonImageLoader.shared.cachedPreview($0) : nil
             }
             onFacts?()
+            onZoom?()
             needsDisplay = true
         }
         requestIfNeeded()
@@ -229,6 +250,79 @@ final class RibbonCanvas: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
         requestIfNeeded()
+        onZoom?()
+    }
+
+    // MARK: 040: zoom
+
+    /// Fit or 100%, centred.
+    func setZoomMode(_ mode: RibbonZoomMode) {
+        zoomMode = mode
+        panOrigin = nil
+        zoomChanged()
+    }
+
+    /// The zoom in use (1 when nothing is drawn to scale).
+    var zoom: Double { viewport?.zoom ?? zoomMode.zoom(fit: 1) }
+
+    /// Zooms to `zoom` keeping the point under `anchor` (view coordinates; nil: the box's centre) still (FR-003, FR-011).
+    func zoom(to zoom: Double, anchor: NSPoint? = nil) {
+        guard allowsZoom else { return }
+        guard let current = viewport else {
+            // Nothing drawn to scale yet (loading, or an icon): the zoom applies once the picture shows, centred.
+            zoomMode = .zoom(RibbonZoom.clamped(zoom))
+            panOrigin = nil
+            return zoomChanged()
+        }
+        let box = self.box
+        let point = anchor.map { (x: Double($0.x - box.minX), y: Double($0.y - box.minY)) }
+            ?? (x: Double(box.width / 2), y: Double(box.height / 2))
+        let target = RibbonZoom.clamped(zoom)
+        panOrigin = current.zoomed(to: target, anchor: point).origin
+        zoomMode = .zoom(target)
+        zoomChanged()
+    }
+
+    /// One step in or out (FR-010).
+    func step(up: Bool) {
+        zoom(to: RibbonZoom.step(from: zoom, up: up))
+    }
+
+    /// Moves the picture by `dx`, `dy` points, within its edges (FR-012).
+    func pan(dx: Double, dy: Double) {
+        guard allowsZoom, let current = viewport, current.canPan else { return }
+        panOrigin = current.panned(dx: dx, dy: dy).origin
+        needsDisplay = true
+    }
+
+    /// Whether the picture is larger than the box (it can be panned).
+    var canPan: Bool { viewport?.canPan ?? false }
+
+    private func zoomChanged() {
+        requestIfNeeded()
+        needsDisplay = true
+        onZoom?()
+    }
+
+    private var box: NSRect { bounds.insetBy(dx: margin, dy: margin) }
+
+    /// Where the picture lies in the box at the current zoom (nil: no picture, or no room).
+    var viewport: RibbonViewport? {
+        let box = self.box
+        guard box.width > 0, box.height > 0, let image = picture?.image else { return nil }
+        let natural = naturalSize(of: image)
+        guard natural.width > 0, natural.height > 0 else { return nil }
+        let area = (width: Double(box.width), height: Double(box.height))
+        let size = (width: Double(natural.width), height: Double(natural.height))
+        let fit = RibbonZoom.fit(natural: size, area: area, limit: fitLimit)
+        var place = RibbonViewport(natural: size, area: area, zoom: zoomMode.zoom(fit: fit))
+        if let panOrigin { place = place.panned(dx: panOrigin.x - place.origin.x, dy: panOrigin.y - place.origin.y) }
+        return place
+    }
+
+    /// Fit never enlarges a picture past 100% (039 FR-011); a document's page fills the full screen (040 FR-017).
+    private var fitLimit: Double {
+        allowsZoom && RibbonImageLoader.isDocument(row) ? .infinity : 1
     }
 
     /// The pixels the shown box needs; a request when the picture has fewer.
@@ -236,10 +330,13 @@ final class RibbonCanvas: NSView {
         let document = RibbonImageLoader.isDocument(row)
         guard let row, RibbonImageLoader.isPicture(row) || document, let entry = row.entry, bounds.width > 0,
               bounds.height > 0 else { return }
-        let known = picture.flatMap { facts in facts.facts.pixelWidth.flatMap { w in facts.facts.pixelHeight.map { max(w, $0) } } }
-        let side = actualSize ? Double(known ?? RibbonRules.maxPreviewPixels) : Double(max(bounds.width, bounds.height))
-        let scale = actualSize ? 1 : Double(window?.backingScaleFactor ?? 2)
-        let wanted = RibbonRules.previewPixels(side: side, scale: scale, imagePixels: known)
+        let known = document ? nil : picture.flatMap { facts in
+            facts.facts.pixelWidth.flatMap { w in facts.facts.pixelHeight.map { max(w, $0) } }
+        }
+        let side = viewport.map { max($0.size.width, $0.size.height) } ?? Double(max(bounds.width, bounds.height))
+        let scale = Double(window?.backingScaleFactor ?? 2)
+        var wanted = RibbonRules.previewPixels(side: side, scale: scale, imagePixels: known)
+        if document { wanted = min(wanted, RibbonRules.maxDocumentPixels) }
         if let picture, picture.pixels >= wanted || picture.image == nil { return }
         if ticket != nil, ticketPixels >= wanted { return }
         cancel()
@@ -252,30 +349,35 @@ final class RibbonCanvas: NSView {
             self.picture = picture
             self.onFacts?()
             self.needsDisplay = true
+            self.onZoom?()
             self.requestIfNeeded()
         }
     }
 
     /// Where the picture (or icon) is drawn.
     var contentRect: NSRect {
-        let box = bounds.insetBy(dx: margin, dy: margin)
+        let box = self.box
         guard box.width > 0, box.height > 0 else { return .zero }
-        if let image = picture?.image {
-            let natural = naturalSize(of: image)
-            let size: (width: Double, height: Double) = actualSize
-                ? (natural.width, natural.height)
-                : RibbonRules.fitted(width: natural.width, height: natural.height, box: (box.width, box.height))
-            return NSRect(x: (bounds.midX - size.width / 2).rounded(), y: (bounds.midY - size.height / 2).rounded(),
-                          width: size.width, height: size.height)
+        if let place = viewport {
+            let rect = place.rect
+            return NSRect(x: box.minX + rect.x, y: box.minY + rect.y, width: rect.width, height: rect.height)
         }
         guard row != nil else { return .zero }
         let side = min(128, box.width, box.height)
         return NSRect(x: (bounds.midX - side / 2).rounded(), y: (bounds.midY - side / 2).rounded(), width: side, height: side)
     }
 
-    /// The picture's size at 100% (one pixel per point): its own pixel size when known.
+    /// The picture's size at 100%: a picture's own pixels (one per point); in the full screen a PDF's page in points and
+    /// another document an A4 page's long side (040 FR-017); else the decoded image's size.
     private func naturalSize(of image: NSImage) -> NSSize {
         if let w = picture?.facts.pixelWidth, let h = picture?.facts.pixelHeight { return NSSize(width: w, height: h) }
+        if allowsZoom, RibbonImageLoader.isDocument(row), image.size.width > 0, image.size.height > 0 {
+            if let w = picture?.facts.pageWidth, let h = picture?.facts.pageHeight, w > 0, h > 0 {
+                return NSSize(width: w, height: h)
+            }
+            let scale = RibbonRules.documentLongSide / Double(max(image.size.width, image.size.height))
+            return NSSize(width: Double(image.size.width) * scale, height: Double(image.size.height) * scale)
+        }
         return image.size
     }
 
@@ -295,8 +397,41 @@ final class RibbonCanvas: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        lastDrag = convert(event.locationInWindow, from: nil)
         onClick?()
         if event.clickCount == 2, contentRect.contains(convert(event.locationInWindow, from: nil)) { onDoubleClick?() }
+    }
+
+    /// 040 FR-012: a drag moves a picture larger than the screen.
+    override func mouseDragged(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        defer { lastDrag = point }
+        guard allowsZoom, let last = lastDrag else { return super.mouseDragged(with: event) }
+        pan(dx: Double(point.x - last.x), dy: Double(point.y - last.y))
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        lastDrag = nil
+        super.mouseUp(with: event)
+    }
+
+    /// 040 FR-011, FR-012: ⌘-scroll zooms at the pointer; a scroll moves a picture larger than the screen.
+    override func scrollWheel(with event: NSEvent) {
+        guard allowsZoom, viewport != nil else { return super.scrollWheel(with: event) }
+        let precise = event.hasPreciseScrollingDeltas
+        if event.modifierFlags.contains(.command) {
+            let delta = Double(event.scrollingDeltaY) * (precise ? 0.01 : 0.1)
+            zoom(to: zoom * exp(delta), anchor: convert(event.locationInWindow, from: nil))
+        } else {
+            let factor = precise ? 1.0 : 12.0
+            pan(dx: Double(event.scrollingDeltaX) * factor, dy: Double(event.scrollingDeltaY) * factor)
+        }
+    }
+
+    /// 040 FR-011: pinch zooms at the pointer.
+    override func magnify(with event: NSEvent) {
+        guard allowsZoom, viewport != nil else { return super.magnify(with: event) }
+        zoom(to: zoom * (1 + Double(event.magnification)), anchor: convert(event.locationInWindow, from: nil))
     }
 }
 

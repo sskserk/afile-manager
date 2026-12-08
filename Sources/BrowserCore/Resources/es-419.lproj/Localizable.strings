@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "Mostrar la fila de miniaturas";
 "tip.ribbon.preview" = "Haz doble clic para ver la imagen en toda la pantalla";
 "tip.ribbon.strip" = "Haz clic en un elemento para llevar el cursor a él; doble clic para abrirlo";
+"ribbon.ax.zoom" = "Zoom";
+"ribbon.zoomIn" = "Acercar";
+"ribbon.zoomOut" = "Alejar";
+"tip.ribbon.zoom" = "Hacer zoom en la imagen; arrástrala o desplázala para moverla, pellizca para hacer zoom";
+"tip.ribbon.zoomIn" = "Agrandar la imagen";
+"tip.ribbon.zoomOut" = "Reducir la imagen";

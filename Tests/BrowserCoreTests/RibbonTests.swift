@@ -307,12 +307,6 @@ import Testing
         }
         #expect(L10n.tr("ribbon.position", language: lang, "6", "16").contains("16"))
     }
-}
-
-private extension KeyPress {
-    func withBase(_ base: String) -> KeyPress {
-        KeyPress(keyCode: keyCode, characters: characters, modifiers: modifiers, baseCharacters: base)
-    }
 
     /// FR-R03: a PDF's page count in the info line (033's text), no pixel size.
     @Test func aDocumentsInfoHasItsPageCount() {
@@ -320,5 +314,11 @@ private extension KeyPress {
         let label = RibbonInfo.label(for: book, facts: RibbonImageFacts(pageCount: 412), index: 7, count: 15)
         #expect(label.contains("412 pages") && label.hasPrefix("book.pdf") && label.hasSuffix("8 / 15"))
         #expect(!RibbonInfo.label(for: book, facts: RibbonImageFacts(pageCount: 0), index: 7, count: 15).contains("pages"))
+    }
+}
+
+private extension KeyPress {
+    func withBase(_ base: String) -> KeyPress {
+        KeyPress(keyCode: keyCode, characters: characters, modifiers: modifiers, baseCharacters: base)
     }
 }
