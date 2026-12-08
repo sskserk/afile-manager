@@ -91,19 +91,21 @@ struct TreeAppTests {
         #expect(collapse.keyEquivalent == String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!)))
     }
 
-    @Test func toggleHidesTheColumnsAndRestoresTheirWidths() async throws {
+    @Test func toggleKeepsTheListsColumnsAndWidths() async throws {
         let rig = try await projectRig()
         defer { rig.close() }
         let pane = rig.controller.left
         let widths = Dictionary(uniqueKeysWithValues: pane.table.tableColumns.map { ($0.identifier.rawValue, $0.width) })
+        let visible = { pane.table.tableColumns.filter { !$0.isHidden }.map(\.identifier.rawValue) }
+        let flat = visible()
         let item = try menuItem(#selector(WindowCommands.toggleTreeCommand(_:)))
         #expect(rig.controller.validateMenuItem(item) && item.state == .off)
         rig.controller.toggleTreeCommand(nil)
         #expect(pane.tabs.active.showsTree && pane.model.showsTree)
-        #expect(column(pane, .size)?.isHidden == true && column(pane, .modified)?.isHidden == true)
-        #expect(column(pane, .ext)?.isHidden == true)
-        #expect(column(pane, .name)?.isHidden == false)
-        #expect(!pane.table.autosaveTableColumns, "the tree's layout is never saved as the user's")
+        // 035 FR-K01: the same columns as the list, at the same widths, autosave on.
+        #expect(visible() == flat)
+        #expect(column(pane, .size)?.isHidden == false && column(pane, .modified)?.isHidden == false)
+        #expect(pane.table.autosaveTableColumns)
         #expect(rig.controller.validateMenuItem(item) && item.state == .on)
         // The tab's mark and label.
         let tab = try #require(SheetDriver.views(TabItemView.self, in: pane.tabBar).first { $0.tab.id == pane.tabs.active.id })
@@ -113,8 +115,7 @@ struct TreeAppTests {
         #expect(column(rig.controller.right, .size)?.isHidden == false)
         rig.controller.toggleTreeCommand(nil)
         #expect(!pane.model.showsTree)
-        #expect(column(pane, .size)?.isHidden == false && column(pane, .modified)?.isHidden == false)
-        #expect(column(pane, .ext)?.isHidden == false)
+        #expect(visible() == flat)
         #expect(pane.table.autosaveTableColumns)
         for id in [ColumnID.name, .ext, .size, .modified] {
             #expect(column(pane, id)?.width == widths[id.rawValue], "\(id) keeps its width")
@@ -200,6 +201,24 @@ struct TreeAppTests {
         #expect(pane.model.treeOpenPaths.isEmpty)
         #expect(!pane.validateMenuItem(collapse), "nothing open")
         #expect(pane.model.rows.compactMap(\.entry).allSatisfy { !$0.identity.contains("/") })
+    }
+
+    /// 035 FR-K01: a row inside an open folder fills Size and Modified as the list does.
+    @Test func nestedRowsShowSizeAndDate() async throws {
+        let rig = try await projectRig()
+        defer { rig.close() }
+        let pane = rig.controller.left
+        rig.controller.toggleTreeCommand(nil)
+        try cursor(pane, on: "src")
+        pane.model.treeRightKey()
+        await rig.wait { row(pane, "src/main.swift") != nil }
+        let index = try #require(row(pane, "src/main.swift"))
+        for id in [ColumnID.size, .modified] {
+            let col = try #require(pane.table.tableColumns.firstIndex { $0.identifier == id.identifier })
+            let cell = pane.table.view(atColumn: col, row: index, makeIfNecessary: true) as? NSTableCellView
+            #expect(cell?.textField?.stringValue.isEmpty == false, "\(id) is filled")
+        }
+        ScreenGuard.expectNothingOnScreen()
     }
 
     @Test func cellsDrawGuidesAndCounts() async throws {
@@ -436,7 +455,7 @@ struct TreeAppTests {
         #expect(row(restored, "src/ui") != nil)
         #expect(restored.model.cursorRow?.entry?.identity == "src/core/lexer.swift", "the cursor waits for its folder")
         #expect(!restored.model.treeOpenPaths.contains { $0.hasSuffix("/docs") })
-        #expect(column(restored, .size)?.isHidden == true)
+        #expect(column(restored, .size)?.isHidden == false)
         #expect(!again.controller.right.model.showsTree)
     }
 }

@@ -74,6 +74,7 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
             let button = NSButton(title: L10n.tr("srv.perm.calculate"), target: nil, action: nil)
             button.bezelStyle = .inline
             button.controlSize = .small
+            button.toolTip = TooltipText.with(L10n.tr("tip.perm.calculate"), key: "⌥F3")
             calculateButton = button
             let row = NSStackView(views: [button, sizeValue])
             fact(L10n.tr("srv.perm.size"), row)
@@ -104,6 +105,7 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
                 box.allowsMixedState = original.grid(who, what) == .mixed
                 box.tag = who * 3 + what
                 box.setAccessibilityLabel(L10n.tr(whoKeys[who]) + " " + L10n.tr(whatKeys[what]))
+                box.toolTip = TooltipText.permissionBox(who: who, what: what)
                 buttons.append(box)
                 row.append(box)
             }
@@ -119,6 +121,9 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
         octal.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         octal.delegate = self
         octal.setAccessibilityLabel(L10n.tr("srv.perm.octal"))
+        octal.toolTip = L10n.tr("tip.perm.octal")
+        recursive.toolTip = L10n.tr("tip.perm.recursive")
+        onlyX.toolTip = L10n.tr("tip.perm.onlyX")
         octal.widthAnchor.constraint(equalToConstant: 70).isActive = true
         octalNote.textColor = .secondaryLabelColor
         octalNote.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular)
@@ -146,6 +151,8 @@ final class PermissionsSheet: NSObject, NSTextFieldDelegate {
         applyButton.target = self
         applyButton.action = #selector(applyPressed(_:))
         applyButton.keyEquivalent = "\r"
+        cancel.setStandardTip()
+        applyButton.setTip(L10n.tr("tip.perm.apply"))
         views.append(NSStackView(views: [NSView(), cancel, applyButton]))
 
         let stack = NSStackView(views: views)

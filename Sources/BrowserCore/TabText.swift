@@ -59,7 +59,9 @@ public enum TabText {
         }
         let thumbnails = ThumbnailRules.isShown(tab) ? ThumbnailText.tabLabel(label) : label
         // 035 FR-020: ", shown as a tree".
-        return TreeRules.isShown(tab) ? TreeText.tabLabel(thumbnails) : thumbnails
+        let tree = TreeRules.isShown(tab) ? TreeText.tabLabel(thumbnails) : thumbnails
+        // 039 FR-005: ", shown as a ribbon".
+        return RibbonRules.isShown(tab) ? RibbonText.tabLabel(tree) : tree
     }
 
     /// 028: the tooltip with the working copy's branch and root; the plain path outside one.

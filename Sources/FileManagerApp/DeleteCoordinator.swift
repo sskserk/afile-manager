@@ -98,6 +98,7 @@ final class DeleteCoordinator {
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: L10n.tr("common.ok"))
+        alert.setTips()
         alert.beginSheetModal(for: window) { [weak self] _ in
             MainActor.assumeIsolated { self?.stopped() }
         }
@@ -189,6 +190,7 @@ final class DeleteProgressSheet: NSObject {
         cancelButton.target = self
         cancelButton.action = #selector(cancel(_:))
         cancelButton.keyEquivalent = "\u{1b}"
+        cancelButton.setStandardTip()
         let buttons = NSStackView(views: [NSView(), cancelButton])
 
         let stack = NSStackView(views: [titleLabel, current, bar, countLabel, buttons])

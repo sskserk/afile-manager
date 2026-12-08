@@ -66,10 +66,12 @@ final class ConnectionPrompts: PromptPresenter {
                              (L10n.tr("sftp.hostKey.fingerprint"), question.fingerprint)])
         let remember = NSButton(checkboxWithTitle: L10n.tr("sftp.hostKey.remember"), target: nil, action: nil)
         remember.state = .on
+        remember.toolTip = L10n.tr("tip.hostKey.remember")
         alert.accessoryView = stack([rows, remember], width: 380)
         alert.addButton(withTitle: L10n.tr("sftp.hostKey.trust"))
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.hostKey.trust"))
         alert.beginSheetModal(for: host) { response in
             finish((response == .alertFirstButtonReturn, remember.state == .on))
         }
@@ -97,11 +99,13 @@ final class ConnectionPrompts: PromptPresenter {
         if prompt.kind != .question { views.append(NSTextField(labelWithString: prompt.kind == .passphrase
             ? L10n.tr("sftp.sheet.passphrase") : L10n.tr("sftp.sheet.password"))) }
         field.setAccessibilityLabel(prompt.kind == .question ? (prompt.detail ?? prompt.title) : prompt.title)
+        field.toolTip = L10n.tr("tip.secret.field")
         views.append(field)
         var box: NSButton?
         if let kind = prompt.box {
             let button = NSButton(checkboxWithTitle: kind.title, target: nil, action: nil)
             button.state = kind.startsOn ? .on : .off
+            button.toolTip = L10n.tr("tip.secret.save")
             box = button
             views.append(button)
         }
@@ -109,6 +113,7 @@ final class ConnectionPrompts: PromptPresenter {
         alert.addButton(withTitle: prompt.okTitle)
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.secret.ok"))
         alert.layout()
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: host) { response in
@@ -151,6 +156,7 @@ final class ConnectionPrompts: PromptPresenter {
         ok.keyEquivalent = "\r"
         let copy = alert.addButton(withTitle: L10n.tr("sftp.hostKeyChanged.copyFix"))
         copy.keyEquivalent = ""
+        alert.setTips(nil, L10n.tr("tip.hostKeyChanged.copy"))
         alert.beginSheetModal(for: host) { response in
             guard response == .alertSecondButtonReturn else { return }
             Clipboard.board.clearContents()
@@ -241,6 +247,7 @@ final class ConnectionNameSheet: NSObject, NSTextFieldDelegate {
                 popUp.selectItem(at: index + 1)
             }
             popUp.setAccessibilityLabel(RemoteText.groupLabel)
+            popUp.toolTip = L10n.tr("tip.connName.group")
             groupPopUp = popUp
         } else {
             groupPopUp = nil
@@ -250,6 +257,7 @@ final class ConnectionNameSheet: NSObject, NSTextFieldDelegate {
         field.stringValue = name
         field.delegate = self
         field.setAccessibilityLabel(L10n.tr("sftp.sheet.name"))
+        field.toolTip = L10n.tr("tip.connName.field")
         issueLabel.textColor = .systemRed
         issueLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         var views: [NSView] = [field, issueLabel]
@@ -269,6 +277,7 @@ final class ConnectionNameSheet: NSObject, NSTextFieldDelegate {
         alert.addButton(withTitle: okTitle)
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.connName.ok"))
         validate()
     }
 

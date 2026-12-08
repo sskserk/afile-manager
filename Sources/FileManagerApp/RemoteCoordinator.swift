@@ -126,6 +126,7 @@ final class DownloadSheet: NSObject {
         bytes.stringValue = CopyText.bytesOf(done: 0, total: total)
         let stop = NSButton(title: L10n.tr("common.stop"), target: self, action: #selector(stop(_:)))
         stop.keyEquivalent = "\u{1b}"
+        stop.setTip(L10n.tr("tip.stop"))
         let buttons = NSStackView(views: [NSView(), stop])
         let stack = NSStackView(views: [title, bar, bytes, buttons])
         stack.orientation = .vertical

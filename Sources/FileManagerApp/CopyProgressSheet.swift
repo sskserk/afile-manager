@@ -50,6 +50,7 @@ final class CopyProgressSheet: NSObject {
         cancelButton.target = self
         cancelButton.action = #selector(cancel(_:))
         cancelButton.keyEquivalent = "\u{1b}"
+        cancelButton.setStandardTip()
         let buttons = NSStackView(views: [NSView(), cancelButton])
 
         let stack = NSStackView(views: [titleLabel, route, current, sizeBar, sizeLabel, filesBar, filesLabel, detail, buttons])
@@ -208,6 +209,7 @@ final class ClashPrompt: NSObject {
         } else {
             button.setAccessibilityHelp(L10n.tr("progress.keyEscape"))
         }
+        button.toolTip = TooltipText.conflict(answer)
         return button
     }
 

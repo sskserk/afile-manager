@@ -42,6 +42,7 @@ final class SelectPatternDialog: NSObject, NSTextFieldDelegate {
         field.target = self
         field.action = #selector(apply(_:))
         field.setAccessibilityLabel(L10n.tr("sel.patternLabel"))
+        field.toolTip = L10n.tr("tip.sel.field")
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         countLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -53,6 +54,8 @@ final class SelectPatternDialog: NSObject, NSTextFieldDelegate {
         applyButton.target = self
         applyButton.action = #selector(apply(_:))
         applyButton.keyEquivalent = "\r"
+        cancelButton.setStandardTip()
+        applyButton.setTip(adding ? L10n.tr("tip.sel.select") : L10n.tr("tip.sel.deselect"))
         let buttons = NSStackView(views: [NSView(), cancelButton, applyButton])
         buttons.spacing = 8
 

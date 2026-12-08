@@ -30,8 +30,8 @@ enum ChipClick {
     }
 }
 
-/// 018's window-wide favourites bar (contracts/header-ui.md): the chips (no leading ★ glyph since 2026-12-02), a hint and
-/// the ★▾ button. Laid out by hand with `FavoritesBarLayout`, so a chip is never partly shown. It never
+/// 018's window-wide favourites bar (contracts/header-ui.md): the chips (no leading ★ glyph since 2026-12-02), a hint
+/// (037: only while there are no chips) and the ★▾ button. Laid out by hand with `FavoritesBarLayout`, so a chip is never partly shown. It never
 /// takes the keyboard: clicking it leaves the focused pane focused.
 ///
 /// 034: a chip dragged sideways reorders the favourites (specs/034-favorite-chip-drag). The chip's tracking loop
@@ -98,8 +98,8 @@ final class FavoritesBarView: NSView {
             }
         }
         for (chip, item) in zip(chips, items) { chip.item = item }
-        let text = items.isEmpty ? FavoriteText.barEmptyHint : FavoriteText.barHint
-        if hint.stringValue != text { hint.stringValue = text }
+        // 037 FR-020: only the empty bar has a hint; the chips' tooltips keep the clicks' help.
+        if hint.stringValue != FavoriteText.barEmptyHint { hint.stringValue = FavoriteText.barEmptyHint }
         needsLayout = true
     }
 
@@ -108,10 +108,12 @@ final class FavoritesBarView: NSView {
         let pad = CGFloat(FavoritesBarLayout.padding), gap = CGFloat(FavoritesBarLayout.gap)
         let control = CGFloat(FavoritesBarLayout.controlHeight)
         let y = ((bounds.height - 1 - control) / 2).rounded() // above the bottom hairline
-        let hintWidth = hint.intrinsicContentSize.width.rounded(.up) + gap
+        // 037 FR-020: no hint while the bar has chips; they use the room.
+        let hintWidth = chips.isEmpty ? hint.intrinsicContentSize.width.rounded(.up) + gap : 0
         let widths = chips.map(\.preferredWidth)
         fit = FavoritesBarLayout.fit(barWidth: Double(bounds.width), chipWidths: widths.map(Double.init),
                                      hintWidth: Double(hintWidth))
+        if !chips.isEmpty { fit = FavoritesBarFit(visibleChips: fit.visibleChips, showsHint: false) }
 
         let starWidth = CGFloat(FavoritesBarLayout.starButtonWidth)
         star.frame = NSRect(x: bounds.width - pad - starWidth, y: y, width: starWidth, height: control)

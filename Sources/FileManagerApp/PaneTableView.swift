@@ -85,6 +85,12 @@ final class PaneTableView: NSTableView {
     override func keyDown(with event: NSEvent) {
         if onQuickSearchKey?(event) == true { return }
         if onCommandLineKey?(event) == true { return }
+        keyAfterQuickSearchAndCommandLine(event)
+    }
+
+    /// The list's own keys, after quick search and the command line had their turn. 039: the ribbon, which stands
+    /// in for the hidden list, sends its keys here once it has given those two their turn and taken its arrows.
+    func keyAfterQuickSearchAndCommandLine(_ event: NSEvent) {
         if onTreeKey?(event) == true { return }
         if handleSelectionKey(event) { return }
         let keys = event.modifierFlags.intersection([.command, .option, .control, .shift])

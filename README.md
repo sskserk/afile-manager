@@ -12,9 +12,11 @@ yourself, no background polling.
 |---|---|---|
 | Panes | Two side-by-side panes with Name, Ext, Size and Modified columns; sort by any column; column widths and the divider are remembered | Click a header, **View › Sort by…**, header right-click menu |
 | Panes | Tabs in each pane (Finder-style strip): new, close, reorder, move to the other pane, pin, overflow menu, drop files onto a tab | **⌘T**, **⌘W**, tab right-click menu, **» N** |
-| Panes | Hidden files, optional file extensions in names (the Ext column hides itself) | **View** menu |
+| Panes | Hidden files, per tab (a new tab starts with the setting of the tab it came from); optional file extensions in names (the Ext column hides itself) | **⇧⌘.**; **View** menu |
+| Panes | Pane commands in each pane's address row, for that pane's tab: Show Thumbnails, Show as Tree, Ribbon Mode, Get Info; a click never moves the keyboard | The thumbnails, tree, ribbon and ⓘ buttons next to **☆** |
 | Panes | Zebra rows like Finder's list view, in the plain list and in tree mode | Always on |
-| Panes | Show as Tree, per tab: open folders in place with drawn guide lines and item counts, mark items in any open folder, copy them out side by side or keeping their folders, copy into the one folder chosen in the tree; open folders are remembered | **⌃⇧⌘L** (View, tab and empty-space right-click menus); **→** opens, **←** goes up to the parent folder, a click on the arrow opens or closes; **⌥→** / **⌥←** everything |
+| Panes | Show as Tree, per tab: open folders in place with drawn guide lines and item counts, keeping the Size and Modified columns, mark items in any open folder, copy them out side by side or keeping their folders, copy into the one folder chosen in the tree; open folders are remembered | **⌃⇧⌘L** (View, tab and empty-space right-click menus); **→** opens, **←** goes up to the parent folder, a click on the arrow opens or closes; **⌥→** / **⌥←** everything |
+| Panes | Ribbon Mode, per tab: a large preview of the cursor item over a row of thumbnails of the whole folder; marks, F-keys, Return, quick search, drag and drop work as in the list; a full screen with the picture's details, Fit / 100% and the row of thumbnails | **⌃⇧⌘P** (View and tab menus, the ribbon button in the address row); **←** / **→** move; **⌥⌘F**, **⤢** or a double-click for full screen, **Esc** to leave, **0** / **1** Fit / 100%, **R** hides the row |
 | Navigation | Editable path field with shell-like completion | Click the path, **⇧⌘G** or **⌘L**; **Tab** completes |
 | Navigation | Quick search (Far's Fast Find) with `*` and `?` wildcards | Hold **⌥** and type; **⌃↩** / **⌘G** next match |
 | Navigation | Find File (Far's Alt+F7): files and folders by name masks and text, results you can open, view or turn into a panel tab | **⌘F** or **⌥F7** (fn ⌥F7 on a Mac keyboard), Edit › Find File… |
@@ -39,6 +41,8 @@ yourself, no background polling.
 | Command line | Terminal themes | **Settings › Terminal** |
 | Interface | Per-pane status bar: the item under the cursor (name, size, date, permissions) and the totals or selection | Bottom of each pane |
 | Interface | Function key bar with a **⇧** layer, in native macOS colours | Bottom of the window |
+| Interface | Settings from the window's title bar | The gear at the title bar's right end, or **⌘,** |
+| Interface | Tooltips on every button, field and key: what it does and its shortcut | Hover |
 | Interface | Session restore: tabs, paths, sizes and other UI state survive restarts | **Settings › General** |
 | Interface | 13 languages: English (US, UK, Australia), Deutsch, Español (Spain, Latin America), Français, 한국어, Nederlands, Português (Brasil), Русский, 简体中文, 繁體中文 | **Settings › General › Language** |
 

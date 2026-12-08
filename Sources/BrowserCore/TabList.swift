@@ -29,10 +29,17 @@ public struct TabState: Sendable, Equatable {
     public var showsTree: Bool
     /// 035: the tree's open folders, absolute standardised paths, sorted (FR-022 saves them relative).
     public var treeOpen: [String]
+    /// 037: Show Hidden Files (FR-010). A new tab takes it from the tab it came from (FR-012); always off for the
+    /// Connections list (FR-014).
+    public var showsHidden: Bool
+    /// 039: Ribbon Mode (FR-001). Off for a new tab; applied only while the tab shows a local folder
+    /// (`RibbonRules.isShown`). While on, Show as Tree and Show Thumbnails are off (FR-004).
+    public var showsRibbon: Bool
 
     public init(id: TabID = TabID(), folder: URL, sort: SortOrder = .default, cursorName: String? = nil,
                 pinned: Bool = false, found: FoundList? = nil, isConnections: Bool = false,
-                showsThumbnails: Bool = false, showsTree: Bool = false, treeOpen: [String] = []) {
+                showsThumbnails: Bool = false, showsTree: Bool = false, treeOpen: [String] = [],
+                showsHidden: Bool = false, showsRibbon: Bool = false) {
         self.id = id
         self.folder = folder
         self.sort = sort
@@ -43,6 +50,14 @@ public struct TabState: Sendable, Equatable {
         self.showsThumbnails = isConnections ? false : showsThumbnails
         self.showsTree = isConnections || found != nil ? false : showsTree
         self.treeOpen = isConnections || found != nil ? [] : treeOpen
+        self.showsHidden = isConnections ? false : showsHidden
+        let ribbon = isConnections || found != nil ? false : showsRibbon
+        self.showsRibbon = ribbon
+        // 039 FR-004: never with the tree or thumbnails (a hand-edited session may say both).
+        if ribbon {
+            self.showsTree = false
+            self.showsThumbnails = false
+        }
     }
 
     public var isFound: Bool { found != nil }
@@ -53,10 +68,29 @@ public struct TabState: Sendable, Equatable {
     /// The same place as a new, unpinned tab (New tab, FR-014). A Found tab gives a normal tab of its
     /// search root; 030: a remote tab a remote tab of the same place (not connected until shown); the
     /// Connections list (one per pane) a tab of home. 033: a new tab starts with Show Thumbnails off (FR-015).
-    /// 035: and flat (FR-021).
-    public func copy(home: URL? = nil) -> TabState {
-        if isConnections { return TabState(folder: home ?? folder, sort: sort) }
-        return TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false)
+    /// 035: and flat (FR-021). 037: with this tab's Show Hidden Files (FR-012); a copy of the Connections list (which
+    /// has none) takes `defaultHidden`, the window's last-used value.
+    public func copy(home: URL? = nil, defaultHidden: Bool = false) -> TabState {
+        if isConnections { return TabState(folder: home ?? folder, sort: sort, showsHidden: defaultHidden) }
+        // 039 FR-001: and its Ribbon Mode.
+        return TabState(folder: folder, sort: sort, cursorName: found == nil ? cursorName : nil, pinned: false,
+                        showsHidden: showsHidden, showsRibbon: showsRibbon)
+    }
+}
+
+/// 037: Show Hidden Files per tab (spec FR-010 – FR-014).
+public enum HiddenRules {
+    /// The option can apply to the tab: anything but the Connections list (FR-014) and a Found tab, whose results
+    /// don't follow it (FR-005).
+    public static func applies(to tab: TabState) -> Bool {
+        !tab.isConnections && !tab.isFound
+    }
+
+    /// The menu items' and the eye button's state for `tab`.
+    public static func menuState(for tab: TabState) -> ThumbnailMenuState {
+        if tab.isConnections { return ThumbnailMenuState(enabled: false, checked: false, note: ThumbnailText.notOnConnections) }
+        if tab.isFound { return ThumbnailMenuState(enabled: false, checked: false) }
+        return ThumbnailMenuState(enabled: true, checked: tab.showsHidden)
     }
 }
 
@@ -153,7 +187,7 @@ public struct TabList: Sendable, Equatable {
     /// 029 Panel: shows `list` in the pane's Found tab, replacing an existing one in place, else in a new
     /// tab right after the active one; either becomes active. `false` at the limit.
     @discardableResult
-    public mutating func showFound(_ list: FoundList, sort: SortOrder) -> Bool {
+    public mutating func showFound(_ list: FoundList, sort: SortOrder, showsHidden: Bool = false) -> Bool {
         if let index = tabs.firstIndex(where: \.isFound) {
             tabs[index].found = list
             tabs[index].folder = list.roots.searchRoot
@@ -161,7 +195,7 @@ public struct TabList: Sendable, Equatable {
             activeID = tabs[index].id
             return true
         }
-        return insertAfterActive(TabState(folder: list.roots.searchRoot, sort: sort, found: list))
+        return insertAfterActive(TabState(folder: list.roots.searchRoot, sort: sort, found: list, showsHidden: showsHidden))
     }
 
     /// 030: the pane's Connections tab becomes active: the existing one, else a new one right after the
@@ -241,7 +275,8 @@ public struct TabList: Sendable, Equatable {
     /// the tab changed.
     @discardableResult
     public mutating func setThumbnails(_ id: TabID, _ on: Bool) -> Bool {
-        guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on else { return false }
+        guard let tab = tab(id), ThumbnailRules.applies(to: tab), tab.showsThumbnails != on,
+              !(on && RibbonRules.isShown(tab)) else { return false }
         update(id) { $0.showsThumbnails = on }
         return true
     }
@@ -249,8 +284,33 @@ public struct TabList: Sendable, Equatable {
     /// 035: Show as Tree on or off; refused where the option doesn't apply. Returns whether the tab changed.
     @discardableResult
     public mutating func setTree(_ id: TabID, _ on: Bool) -> Bool {
-        guard let tab = tab(id), TreeRules.applies(to: tab), tab.showsTree != on else { return false }
+        guard let tab = tab(id), TreeRules.applies(to: tab), tab.showsTree != on,
+              !(on && RibbonRules.isShown(tab)) else { return false }
         update(id) { $0.showsTree = on }
+        return true
+    }
+
+    /// 039: Ribbon Mode on or off; refused where the option doesn't apply. Turning it on turns Show as Tree and Show
+    /// Thumbnails off (FR-004); turning it off leaves them off. Returns whether the tab changed.
+    @discardableResult
+    public mutating func setRibbon(_ id: TabID, _ on: Bool) -> Bool {
+        guard let tab = tab(id), RibbonRules.applies(to: tab), tab.showsRibbon != on else { return false }
+        update(id) {
+            $0.showsRibbon = on
+            if on {
+                $0.showsTree = false
+                $0.showsThumbnails = false
+            }
+        }
+        return true
+    }
+
+    /// 037: Show Hidden Files on or off; refused where the option doesn't apply (the Connections list). Returns
+    /// whether the tab changed.
+    @discardableResult
+    public mutating func setHidden(_ id: TabID, _ on: Bool) -> Bool {
+        guard let tab = tab(id), HiddenRules.applies(to: tab), tab.showsHidden != on else { return false }
+        update(id) { $0.showsHidden = on }
         return true
     }
 

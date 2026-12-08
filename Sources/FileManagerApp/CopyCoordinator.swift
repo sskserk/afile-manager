@@ -148,6 +148,7 @@ final class CopyCoordinator {
         alert.informativeText = CopyText.lowSpaceMessage(needed: needed, available: available) + "\n\n" + CopyText.lowSpaceSuggestion
         alert.addButton(withTitle: L10n.tr("copy.lowSpace.anyway"))
         alert.addButton(withTitle: L10n.tr("common.close"))
+        alert.setTips(L10n.tr("tip.lowSpace.anyway"))
         lowSpaceAnswer = handoff
         lowSpaceAlert = alert
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -229,6 +230,7 @@ final class CopyCoordinator {
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: button)
+        alert.setTips()
         alert.beginSheetModal(for: window) { [weak self] _ in
             MainActor.assumeIsolated { self?.stopped(panes) }
         }

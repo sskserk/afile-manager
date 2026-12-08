@@ -303,6 +303,7 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         ("showHiddenFiles", showHiddenFiles), ("paste", paste), ("insertPath", insertPath),
         ("showThumbnails", showThumbnails), ("showTree", showTree), ("treeExpand", treeExpand),
         ("treeCollapse", treeCollapse), ("treeExpandAll", treeExpandAll), ("treeCollapseAll", treeCollapseAll),
+        ("ribbonMode", ribbonMode), ("ribbonFullScreen", ribbonFullScreen),
     ]
 }
 

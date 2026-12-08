@@ -61,6 +61,10 @@ import BrowserCore
     func toggleThumbnailsCommand(_ sender: Any?)
     /// View › Show as Tree (035): the active pane's shown tab.
     func toggleTreeCommand(_ sender: Any?)
+    /// View › Ribbon Mode (039): the active pane's shown tab.
+    func toggleRibbonCommand(_ sender: Any?)
+    /// View › Ribbon Full Screen (039): the active pane's ribbon on the whole screen.
+    func ribbonFullScreenCommand(_ sender: Any?)
 }
 
 /// 035: a tree's commands on the pane whose list has the keyboard (View › Expand All Inside / Collapse All).
@@ -354,6 +358,10 @@ enum MainMenu {
         menu.addItem(shortcutItem(TreeText.expandAllInside, #selector(TreeCommands.expandAllInsideCommand(_:)),
                                   .treeExpandAll))
         menu.addItem(shortcutItem(TreeText.collapseAll, #selector(TreeCommands.collapseAllCommand(_:)), .treeCollapseAll))
+        // 039: per tab, after Show as Tree and its commands; its full screen only in ribbon mode.
+        menu.addItem(shortcutItem(RibbonText.menuTitle, #selector(WindowCommands.toggleRibbonCommand(_:)), .ribbonMode))
+        menu.addItem(shortcutItem(RibbonText.fullScreenMenuTitle, #selector(WindowCommands.ribbonFullScreenCommand(_:)),
+                                  .ribbonFullScreen))
         menu.addItem(item(L10n.tr("menu.showFileExtensions"), #selector(WindowCommands.toggleFileExtensions(_:)), ""))
         menu.addItem(item(L10n.tr("menu.showFunctionKeyBar"), #selector(WindowCommands.toggleFunctionKeyBar(_:)), ""))
         menu.addItem(item(L10n.tr("menu.wrapLines"), #selector(ViewerCommands.toggleWrapCommand(_:)), "w", [.command, .option]))

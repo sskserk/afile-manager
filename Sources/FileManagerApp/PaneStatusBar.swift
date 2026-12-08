@@ -62,6 +62,7 @@ final class PaneStatusBar: NSView {
             ])
             connectionButton.isEnabled = status.isAction
             connectionButton.setAccessibilityLabel(status.text)
+            connectionButton.toolTip = TooltipText.connection(status)
         }
         needsLayout = true
         updateAccessibility()

@@ -73,13 +73,13 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var canSearchAgain: (() -> Bool)?
     /// 031: a server command on these items of this server tab (the window runs it).
     var onServerCommand: ((ServerCommand, [Entry]) -> Void)?
-    /// 033: the empty-space menu's Show Hidden Files (the window's View › Show Hidden Files).
-    var onToggleHiddenFiles: (() -> Void)?
     /// 033: whether the list shows thumbnail rows now (the shown tab's option, where it applies).
     private(set) var showsThumbnails = false
-    /// 035: the list's columns are in tree form (Ext, Size, Modified hidden) and the widths they had before.
-    private(set) var showsTreeColumns = false
-    private var flatColumnWidths: [String: CGFloat] = [:]
+    /// 039: the shown tab is in ribbon mode: the ribbon stands in for the list (internal for the app tests).
+    let ribbon = RibbonPaneView()
+    private(set) var showsRibbon = false
+    /// 039: the ribbon's full screen, while open.
+    private(set) var ribbonFullScreen: RibbonFullScreenController?
     /// 035 FR-014: the other pane shows a tree with no single target folder (F5 / F6 towards it are off).
     var otherTreeNeedsFolder: (() -> Bool)?
     /// 035 FR-016: Copy Here / Move Here from Other Panel into `folder` of this tree.
@@ -111,7 +111,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private let foundBar = FoundInfoBar()
     private var foundBarHeight: NSLayoutConstraint?
     /// 023: the commander info line (replaces 006's status text).
-    private let statusBar = PaneStatusBar()
+    let statusBar = PaneStatusBar() // internal for the app tests (039 FR-R01)
     /// 027: the quick search box over the status bar, and its state (nil: closed) with the folder it searches.
     private let quickSearchBar = QuickSearchBar()
     private(set) var quickSearch: QuickSearch?
@@ -127,7 +127,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             reloadTable { table.reloadData() }
         }
     }
-    private let scrollView = NSScrollView()
+    let scrollView = NSScrollView() // internal for the app tests (039 FR-R01)
     /// The open Select files / Deselect files sheet.
     private var patternDialog: SelectPatternDialog?
     private var syncingSelection = false
@@ -187,7 +187,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         foundBar.onSearchAgain = { [weak self] in self?.searchAgain() }
         root.addSubview(foundBar)
         root.addSubview(scrollView)
-        for overlay in [connectionsList as NSView, placeholder] {
+        configureRibbon()
+        for overlay in [connectionsList as NSView, ribbon, placeholder] {
             overlay.translatesAutoresizingMaskIntoConstraints = false
             overlay.isHidden = true
             root.addSubview(overlay)
@@ -280,6 +281,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             column.resizingMask = [.autoresizingMask, .userResizingMask]
             column.sortDescriptorPrototype = NSSortDescriptor(key: id.rawValue, ascending: id.sortColumn.defaultAscending)
             if id == .size { column.headerCell.alignment = .right }
+            column.headerToolTip = L10n.tr("tip.column.sort", id.title)
             table.addTableColumn(column)
         }
         // 015 extension: AppKit saves and restores the widths itself, per pane, in the app's defaults
@@ -398,6 +400,85 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         table.onFileDragLeft = { [weak self] in self?.fileDragLeft?() }
     }
 
+    /// 039: the ribbon's callbacks: the hidden list's handlers and the model's clicks.
+    private func configureRibbon() {
+        ribbon.model = model
+        ribbon.table = table
+        ribbon.onFocusChange = { [weak self] focused in
+            if !focused { self?.closeQuickSearch() }
+            self?.setActive(focused)
+        }
+        ribbon.onFullScreen = { [weak self] in self?.toggleRibbonFullScreen() }
+        ribbon.onClickTile = { [weak self] index, flags in
+            guard let self else { return }
+            self.closeQuickSearch()
+            if flags.contains(.shift) {
+                self.model.shiftClick(row: index)
+            } else if flags.contains(.command) {
+                self.model.commandClick(row: index)
+            } else {
+                self.model.plainClick(row: index)
+            }
+        }
+        ribbon.onOpenTile = { [weak self] index in
+            guard let self else { return }
+            self.model.moveCursor(to: index)
+            self.table.onOpen?()
+        }
+        ribbon.onMenu = { [weak self] index in
+            self?.closeQuickSearch()
+            return self?.contextMenu(forRow: index)
+        }
+    }
+
+    /// 039: the shown tab's Ribbon Mode decides whether the ribbon stands in for the list (local folders only). Leaving
+    /// it closes its full screen; the keyboard moves with the view that shows.
+    private func applyRibbonMode() {
+        guard isViewLoaded else { return }
+        let shown = RibbonRules.isShown(tabs.active) && !model.showsRemote && !model.showsConnections && !model.showsFound
+        guard shown != showsRibbon else { return }
+        let focused = view.window.map { ownsList($0.firstResponder) } ?? false
+        showsRibbon = shown
+        ribbon.isHidden = !shown
+        scrollView.isHidden = shown || model.showsConnections
+        if shown {
+            ribbon.needsLayout = true
+            ribbon.layoutSubtreeIfNeeded()
+            ribbon.reload()
+            ribbon.setActive(isActive)
+        } else {
+            ribbonFullScreen?.close()
+        }
+        if focused { activate() }
+    }
+
+    /// View › Ribbon Mode for this pane's shown tab, and its button (no sheet, as the tree button).
+    func toggleRibbonHere() {
+        guard view.window?.attachedSheet == nil else { return }
+        tabs.toggleRibbon(tabs.active.id)
+    }
+
+    /// ⌥⌘F, ⤢ or a double-click on the preview: opens (or closes) the full screen (FR-030).
+    func toggleRibbonFullScreen() {
+        if let ribbonFullScreen {
+            ribbonFullScreen.close()
+            return
+        }
+        guard canOpenRibbonFullScreen else { return }
+        ribbonFullScreen = RibbonFullScreenController(model: model, over: view.window, sourceTable: table) { [weak self] in
+            guard let self else { return }
+            self.ribbonFullScreen = nil
+            // FR-035: back in the pane, the keyboard in its ribbon.
+            self.view.window?.makeKeyAndOrderFront(nil)
+            self.activate()
+        }
+    }
+
+    /// The full screen can open: the ribbon shows something and no sheet is up.
+    var canOpenRibbonFullScreen: Bool {
+        showsRibbon && !model.rows.isEmpty && view.window?.attachedSheet == nil
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         model.onChange = { [weak self] change in self?.render(change) }
@@ -479,12 +560,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// Redraws the tab bar (004).
     func renderTabs() {
         applyThumbnailMode(reload: true)
+        applyRibbonMode()
         // 028: check tab folders not seen yet (a new tab, a new folder, the restored session).
         // 030: never a server folder or the Connections list (their `folder` is no local folder).
         let folders = tabs.list.tabs.filter(TabBarView.hasGit).map(\.folder)
         gitBranches.retain(folders)
         gitBranches.check(folders, force: false)
         tabBar.update(tabs.list, paneActive: isActive)
+        renderCommands()
         renderLocation()
     }
 
@@ -506,7 +589,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             applyFoundMode()
             applyRemoteMode()
             applyThumbnailMode(reload: false)
-            applyTreeMode()
+            let ribbonWasShown = showsRibbon
+            applyRibbonMode()
+            if showsRibbon, ribbonWasShown { ribbon.reload() }
             renderHeader()
             table.setAccessibilityLabel(model.found.map { FindText.tabLabel(FileMask(parsing: $0.query.masks).displayText) }
                 ?? AccessibilityText.pane(model.side, folder: model.folder))
@@ -520,13 +605,18 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             syncSelection()
             renderStatusItem()
             quickLook.cursorMoved()
+            if showsRibbon { ribbon.cursorChanged() }
         case .notice:
             renderNotice()
             applyRemoteMode()
             renderStatusItem()
         case .selection(let announce):
             renderSelection(announce: announce)
+            if showsRibbon { ribbon.marksChanged() }
         }
+        ribbonFullScreen?.render(change)
+        // 037: Get Info follows the cursor and the marks.
+        renderCommands()
         onModelChange?(change)
         onStateChange?()
     }
@@ -634,7 +724,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         let focused = view.window.map { ownsList($0.firstResponder) } ?? false
         if connectionsList.isHidden == connections {
             connectionsList.isHidden = !connections
-            scrollView.isHidden = connections
+            scrollView.isHidden = connections || showsRibbon
             if focused { activate() }
         }
         if connections, let list = remoteHost?.connectionList { connectionsList.show(list) }
@@ -721,8 +811,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// available from View › Sort by Ext (⌘2) and the column header's right-click menu.
     private func applyExtColumnVisibility() {
         guard let ext = table.tableColumn(withIdentifier: ColumnID.ext.identifier) else { return }
-        // 035: a tree hides it too.
-        let hidden = showsExtensions || showsTreeColumns
+        let hidden = showsExtensions
         if ext.isHidden != hidden { ext.isHidden = hidden }
         syncSortIndicator()
     }
@@ -882,12 +971,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     // MARK: - Active pane
 
     func activate() {
-        view.window?.makeFirstResponder(model.showsConnections ? connectionsList.table : table)
+        view.window?.makeFirstResponder(model.showsConnections ? connectionsList.table : showsRibbon ? ribbon : table)
     }
 
     /// 030: whether `responder` is this pane's list (the file list or the Connections list).
     func ownsList(_ responder: NSResponder?) -> Bool {
-        responder === table || responder === connectionsList.table
+        responder === table || responder === connectionsList.table || responder === ribbon
     }
 
     private func setActive(_ active: Bool) {
@@ -895,6 +984,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         let active = active || pathBar.isEditing
         isActive = active
         table.showsCursor = active
+        ribbon.setActive(active)
         if active { onBecameActive?() }
         renderHeader()
         view.setAccessibilityLabel(L10n.tr(model.side == .left ? (active ? "ax.leftPaneActive" : "ax.leftPane") : (active ? "ax.rightPaneActive" : "ax.rightPane")))
@@ -1072,7 +1162,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private func folderMenu() -> NSMenu? {
         guard let folder = model.folder else { return nil }
         // 033 FR-012: the view group at the end (Show Hidden Files, Show Thumbnails), ticked when on.
-        let view = FolderMenuView(showsHidden: model.showHidden, thumbnails: ThumbnailRules.menuState(for: tabs.active),
+        let view = FolderMenuView(showsHidden: tabs.active.showsHidden, thumbnails: ThumbnailRules.menuState(for: tabs.active),
                                   tree: TreeRules.menuState(for: tabs.active))
         return ContextMenuBuilder.menu(ContextMenus.folderMenu(favorite: favorites.contains(folder), view: view),
                                        kind: .folder, target: folder,
@@ -1164,7 +1254,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         case .removeFromFavorites:
             removeFavorite(target)
         case .showHiddenFiles:
-            onToggleHiddenFiles?()
+            toggleHiddenHere()
         case .showThumbnails:
             tabs.toggleThumbnails(tabs.active.id)
         case .showTree:
@@ -1220,6 +1310,54 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             guard let self, let folder = self.model.folder else { return }
             self.toggleFavorite(folder)
         }
+        // 037 FR-004: the pane commands act on this pane's shown tab and leave the keyboard where it is.
+        pathBar.onToggleThumbnails = { [weak self] in self?.toggleThumbnailsHere() }
+        pathBar.onToggleTree = { [weak self] in self?.toggleTreeHere() }
+        pathBar.onToggleRibbon = { [weak self] in self?.toggleRibbonHere() }
+        pathBar.onGetInfo = { [weak self] in self?.getInfoHere() }
+    }
+
+    // MARK: - Pane commands (037)
+
+    /// Show Hidden Files for this pane's shown tab: its menus and (for the active pane) ⇧⌘.
+    func toggleHiddenHere() {
+        tabs.toggleHidden(tabs.active.id)
+    }
+
+    /// FR-H03: the thumbnails button: Show Thumbnails for this pane's shown tab (no sheet, as the tree button).
+    func toggleThumbnailsHere() {
+        guard view.window?.attachedSheet == nil else { return }
+        tabs.toggleThumbnails(tabs.active.id)
+    }
+
+    /// The tree button: Show as Tree for this pane's shown tab, with the window command's guards (no sheet; the
+    /// viewer / editor covers the panes, so the button can't be reached then).
+    func toggleTreeHere() {
+        guard view.window?.attachedSheet == nil else { return }
+        tabs.toggleTree(tabs.active.id)
+    }
+
+    /// The ⓘ button: ⌘I in this pane (Permissions and Info on a server tab), only when it is enabled.
+    func getInfoHere() {
+        guard commandsState.infoEnabled else { return }
+        getInfoCommand(nil)
+    }
+
+    /// The address row's buttons for the shown tab now (FR-003, FR-005).
+    var commandsState: PaneCommandsState {
+        // ⌘I's rule (FR-005): `..` too, as the menu item (it shows the folder's info). Not `commandEntries`, which
+        // walks every row: this runs on each cursor move.
+        // On a server `..` has no Permissions and Info.
+        let hasTargets = !model.selection.isEmpty
+            || (model.showsRemote ? model.cursorRow?.entry != nil : model.cursorRow != nil)
+        let info = hasTargets && (model.showsRemote ? canChangeOnServer : shownFolder != nil)
+        return PaneCommandsState.make(for: tabs.active, infoEnabled: info && !model.showsConnections)
+    }
+
+    /// Redraws the three buttons (cheap when nothing changed).
+    func renderCommands() {
+        guard isViewLoaded else { return }
+        pathBar.update(commands: commandsState)
     }
 
     /// Redraws the path row (folder, ☆ / ★) and tells the window, whose favourites bar highlights the
@@ -1243,6 +1381,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             pathBar.update(folder: shownFolder, home: home, active: isActive,
                            isFavorite: shownFolder.map(favorites.contains))
         }
+        renderCommands()
         renderLocation()
         onHeaderChange?()
     }
@@ -1602,6 +1741,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         field.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
         field.placeholderString = Favorite.folderName(path)
         field.setAccessibilityLabel(L10n.tr("fav.nameField"))
+        field.toolTip = L10n.tr("tip.fav.nameField")
+        alert.setTips(L10n.tr("tip.fav.rename"))
         alert.accessoryView = field
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
@@ -1622,6 +1763,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         alert.informativeText = FavoriteText.missingDetail(path: favorite.path, status: status)
         alert.addButton(withTitle: FavoriteText.keep)
         alert.addButton(withTitle: FavoriteText.remove)
+        alert.setTips(L10n.tr("tip.fav.keep"), L10n.tr("tip.fav.remove"))
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -1659,7 +1801,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// is up, so those characters still reach a dialog's text field (research R5).
     private var listHasKeyboard: Bool {
         guard let window = view.window else { return false }
-        return window.attachedSheet == nil && window.firstResponder === table && commandLineHasText?() != true
+        return window.attachedSheet == nil && (window.firstResponder === table || window.firstResponder === ribbon)
+            && commandLineHasText?() != true
     }
 
     // MARK: - Quick Look panel control (responder chain)
@@ -1938,40 +2081,6 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         model.showsTree ? model.treeCopyTarget : shownFolder
     }
 
-    /// 035 FR-008: a tree shows the Name column only; leaving it brings Ext, Size and Modified back at the widths
-    /// they had. The column autosave is off meanwhile, so the saved widths are never the tree's (research R8).
-    private func applyTreeMode() {
-        guard isViewLoaded, model.showsTree != showsTreeColumns else { return }
-        let tree = model.showsTree
-        let style = table.columnAutoresizingStyle
-        table.columnAutoresizingStyle = .noColumnAutoresizing
-        if tree {
-            flatColumnWidths = Dictionary(table.tableColumns.map { ($0.identifier.rawValue, $0.width) },
-                                          uniquingKeysWith: { a, _ in a })
-            syncingSort = true
-            table.autosaveTableColumns = false
-            syncingSort = false
-            showsTreeColumns = true
-            for id in [ColumnID.size, .modified] { table.tableColumn(withIdentifier: id.identifier)?.isHidden = true }
-            applyExtColumnVisibility()
-            table.columnAutoresizingStyle = style
-            table.sizeLastColumnToFit()
-        } else {
-            showsTreeColumns = false
-            for id in [ColumnID.size, .modified] { table.tableColumn(withIdentifier: id.identifier)?.isHidden = false }
-            applyExtColumnVisibility()
-            for column in table.tableColumns {
-                if let width = flatColumnWidths[column.identifier.rawValue] { column.width = width }
-            }
-            table.columnAutoresizingStyle = style
-            syncingSort = true
-            table.autosaveTableColumns = true
-            syncingSort = false
-            applyExtColumnVisibility()
-            applyFoundMode()
-            applyRemoteMode()
-        }
-    }
     @objc func switchPane(_ sender: Any?) { onSwitchPane?(false) }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -2194,20 +2303,24 @@ final class RemotePlaceholderView: NSView {
             title.stringValue = L10n.tr("sftp.state.notConnected")
             detail.stringValue = place
             primary.title = RemoteText.connectButton
+            primary.toolTip = TooltipText.with(L10n.tr("tip.conn.connect"), key: TooltipText.returnKey)
             hint.stringValue = "↩"
             secondary.isHidden = true
         case .connecting(let text, let line):
             title.stringValue = text
             detail.stringValue = line
             primary.title = L10n.tr("common.cancel")
+            primary.toolTip = TooltipText.with(primary.title, key: TooltipText.escapeKey)
             hint.stringValue = "esc"
             secondary.isHidden = true
         case .failed(let message, let place):
             title.stringValue = message
             detail.stringValue = place
             primary.title = L10n.tr("sftp.edit.tryAgain")
+            primary.toolTip = TooltipText.with(L10n.tr("tip.conn.tryAgain"), key: TooltipText.returnKey)
             hint.stringValue = "↩"
             secondary.title = RemoteText.menuEdit
+            secondary.toolTip = L10n.tr("tip.conn.edit")
             secondary.isHidden = false
         }
         detail.toolTip = detail.stringValue
@@ -2243,6 +2356,7 @@ final class LostConnectionBar: NSView {
         button.bezelStyle = .rounded
         button.target = self
         button.action = #selector(reconnect(_:))
+        button.toolTip = TooltipText.with(L10n.tr("tip.conn.reconnect"), key: TooltipText.reconnectKey)
         let stack = NSStackView(views: [label, NSView(), button, shortcut])
         stack.spacing = 6
         stack.edgeInsets = NSEdgeInsets(top: 3, left: 10, bottom: 3, right: 10)

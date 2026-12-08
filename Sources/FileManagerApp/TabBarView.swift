@@ -459,6 +459,8 @@ final class TabItemView: NSView {
     let thumbnailMark = NSImageView()
     /// 035: the tree mark after it while Show as Tree applies (FR-020).
     let treeMark = NSImageView()
+    /// 039 FR-005: the ribbon mark after the name.
+    let ribbonMark = NSImageView()
     private static let markWidth: CGFloat = 12
     private static let markGap: CGFloat = 2
     private(set) var isActive = false
@@ -502,7 +504,10 @@ final class TabItemView: NSView {
         treeMark.imageScaling = .scaleNone
         treeMark.isHidden = true
         treeMark.setAccessibilityElement(false)
-        for view in [icon, label, thumbnailMark, treeMark, badge, closeButton] as [NSView] { addSubview(view) }
+        ribbonMark.imageScaling = .scaleNone
+        ribbonMark.isHidden = true
+        ribbonMark.setAccessibilityElement(false)
+        for view in [icon, label, thumbnailMark, treeMark, ribbonMark, badge, closeButton] as [NSView] { addSubview(view) }
 
         setAccessibilityElement(true)
         setAccessibilityRole(.radioButton)
@@ -525,6 +530,7 @@ final class TabItemView: NSView {
         self.tab = tab
         self.git = git
         badge.text = git?.head.name ?? ""
+        badge.toolTip = git.map { TooltipText.git($0.head) }
         badge.strong = active
         self.isActive = active
         self.paneActive = paneActive
@@ -562,6 +568,14 @@ final class TabItemView: NSView {
                 .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [tint])))
             treeMark.toolTip = TreeText.tabMarkTooltip
         }
+        // 039: the ribbon mark, the same way.
+        let ribbon = RibbonRules.isShown(tab)
+        ribbonMark.isHidden = !ribbon
+        if ribbon {
+            ribbonMark.image = NSImage(systemSymbolName: PathBarView.ribbonSymbol, accessibilityDescription: RibbonText.tabMarkTooltip)?
+                .withSymbolConfiguration(.init(pointSize: 9, weight: .regular).applying(.init(paletteColors: [tint])))
+            ribbonMark.toolTip = RibbonText.tabMarkTooltip
+        }
         setAccessibilityValue(NSNumber(value: active))
         updateClose()
         needsLayout = true
@@ -598,7 +612,7 @@ final class TabItemView: NSView {
         // The label gets all the room right of the icon slot and centres its own text, so it truncates
         // only when the name really doesn't fit; the icon sits just left of the (measured) text.
         // 033: the thumbnail mark takes its room after the name.
-        let marks = [thumbnailMark, treeMark].filter { !$0.isHidden }.count
+        let marks = [thumbnailMark, treeMark, ribbonMark].filter { !$0.isHidden }.count
         let markSpace = CGFloat(marks) * (Self.markWidth + Self.markGap)
         let room = max(content - iconSpace - markSpace, 0)
         // Measured with the label's current font and its cell's own insets, so a semibold active name
@@ -632,7 +646,7 @@ final class TabItemView: NSView {
     /// 033: the marks just after the name's text (035: thumbnails, then tree).
     private func placeMark(after x: CGFloat, top: CGFloat) {
         var x = x
-        for mark in [thumbnailMark, treeMark] where !mark.isHidden {
+        for mark in [thumbnailMark, treeMark, ribbonMark] where !mark.isHidden {
             mark.frame = NSRect(x: (x + Self.markGap).rounded(), y: (bounds.height - 14) / 2 + top,
                                 width: Self.markWidth, height: 14)
             x += Self.markGap + Self.markWidth

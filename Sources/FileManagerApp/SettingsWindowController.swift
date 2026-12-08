@@ -22,10 +22,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         tabs.canPropagateSelectedChildViewControllerTitle = true
         let general = NSTabViewItem(viewController: GeneralSettingsViewController(saver: saver, favorites: favorites))
         general.label = L10n.tr("settings.general")
+        general.toolTip = L10n.tr("tip.settings.general")
         general.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: L10n.tr("settings.general"))
         tabs.addTabViewItem(general)
         let terminal = NSTabViewItem(viewController: TerminalSettingsViewController())
         terminal.label = L10n.tr("keys.terminal")
+        terminal.toolTip = L10n.tr("tip.settings.terminal")
         terminal.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: L10n.tr("keys.terminal"))
         tabs.addTabViewItem(terminal)
         tabs.selectedTabViewItemIndex = pane == .terminal ? 1 : 0
@@ -113,10 +115,12 @@ final class GeneralSettingsViewController: NSViewController {
         restoreCheckbox.target = self
         restoreCheckbox.action = #selector(restoreToggled(_:))
         restoreCheckbox.setAccessibilityLabel(L10n.tr("settings.restore"))
+        restoreCheckbox.toolTip = L10n.tr("tip.settings.restore")
         clearButton.target = self
         clearButton.action = #selector(clearSession(_:))
         clearButton.bezelStyle = .push
         clearButton.setAccessibilityLabel(L10n.tr("settings.clearSession"))
+        clearButton.toolTip = L10n.tr("tip.settings.clear")
 
         let note = NSTextField(wrappingLabelWithString: L10n.tr("settings.restoreNote"))
         note.textColor = .secondaryLabelColor
@@ -137,6 +141,7 @@ final class GeneralSettingsViewController: NSViewController {
         extensionsCheckbox.target = self
         extensionsCheckbox.action = #selector(extensionsToggled(_:))
         extensionsCheckbox.setAccessibilityLabel(L10n.tr("settings.showExtensions"))
+        extensionsCheckbox.toolTip = L10n.tr("tip.settings.extensions")
         let extensionsNote = NSTextField(wrappingLabelWithString: L10n.tr("settings.showExtensionsNote"))
         extensionsNote.textColor = .secondaryLabelColor
         extensionsNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -159,6 +164,7 @@ final class GeneralSettingsViewController: NSViewController {
         removeFavoritesButton.action = #selector(removeAllFavorites(_:))
         removeFavoritesButton.bezelStyle = .push
         removeFavoritesButton.setAccessibilityLabel(L10n.tr("settings.removeFavoritesLabel"))
+        removeFavoritesButton.toolTip = L10n.tr("tip.fav.removeAll")
         let favoritesDetail = NSStackView(views: [favoritesNote, removeFavoritesButton])
         favoritesDetail.orientation = .vertical
         favoritesDetail.alignment = .leading
@@ -209,12 +215,14 @@ final class GeneralSettingsViewController: NSViewController {
         languagePopup.target = self
         languagePopup.action = #selector(languageChosen(_:))
         languagePopup.setAccessibilityLabel(L10n.tr("settings.language"))
+        languagePopup.toolTip = L10n.tr("tip.settings.language")
         languageNote.textColor = .secondaryLabelColor
         languageNote.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         languageNote.preferredMaxLayoutWidth = 440
         relaunchButton.target = self
         relaunchButton.action = #selector(relaunchNow(_:))
         relaunchButton.bezelStyle = .push
+        relaunchButton.toolTip = L10n.tr("tip.settings.relaunch")
         let detail = NSStackView(views: [languageNote, relaunchButton])
         detail.orientation = .vertical
         detail.alignment = .leading
@@ -279,6 +287,7 @@ final class GeneralSettingsViewController: NSViewController {
         alert.informativeText = FavoriteText.removeAllDetail
         alert.addButton(withTitle: FavoriteText.cancel)
         alert.addButton(withTitle: FavoriteText.removeAllButton)
+        alert.setTips(nil, L10n.tr("tip.fav.removeAll"))
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {
                 guard response == .alertSecondButtonReturn, let self else { return }
@@ -445,6 +454,9 @@ final class TerminalSettingsViewController: NSViewController {
         themePopup.setAccessibilityLabel(L10n.tr("settings.term.themeLabel"))
         darkPopup.setAccessibilityLabel(L10n.tr("settings.term.darkThemeLabel"))
         fontPopup.setAccessibilityLabel(L10n.tr("settings.term.fontLabel"))
+        themePopup.toolTip = L10n.tr("tip.term.theme")
+        darkPopup.toolTip = L10n.tr("tip.term.darkTheme")
+        fontPopup.toolTip = L10n.tr("tip.term.font")
         for (control, action) in [(themePopup, #selector(themeChosen(_:))), (darkPopup, #selector(darkThemeChosen(_:))),
                                   (fontPopup, #selector(fontChosen(_:)))] {
             control.target = self
@@ -452,6 +464,7 @@ final class TerminalSettingsViewController: NSViewController {
         }
         darkCheckbox.target = self
         darkCheckbox.action = #selector(darkToggled(_:))
+        darkCheckbox.toolTip = L10n.tr("tip.term.dark")
 
         let formatter = NumberFormatter()
         formatter.numberStyle = .decimal
@@ -464,6 +477,7 @@ final class TerminalSettingsViewController: NSViewController {
         sizeField.target = self
         sizeField.action = #selector(sizeTyped(_:))
         sizeField.setAccessibilityLabel(L10n.tr("settings.term.fontSizeLabel"))
+        sizeField.toolTip = L10n.tr("tip.term.size")
         sizeStepper.minValue = TerminalSettings.fontSizeRange.lowerBound
         sizeStepper.maxValue = TerminalSettings.fontSizeRange.upperBound
         sizeStepper.increment = 1
@@ -471,18 +485,22 @@ final class TerminalSettingsViewController: NSViewController {
         sizeStepper.target = self
         sizeStepper.action = #selector(sizeStepped(_:))
         sizeStepper.setAccessibilityLabel(L10n.tr("settings.term.fontSizeLabel"))
+        sizeStepper.toolTip = L10n.tr("tip.term.size")
 
         for (index, button) in cursorButtons.enumerated() {
             button.tag = index
             button.target = self
             button.action = #selector(cursorChosen(_:))
             button.setAccessibilityLabel(L10n.tr("settings.term.cursorShapeLabel.\(CursorShape.allCases[index].rawValue)"))
+            button.toolTip = L10n.tr("tip.term.cursor")
         }
         boldCheckbox.target = self
         boldCheckbox.action = #selector(boldToggled(_:))
+        boldCheckbox.toolTip = L10n.tr("tip.term.bold")
         restoreButton.target = self
         restoreButton.action = #selector(restoreDefaults(_:))
         restoreButton.bezelStyle = .push
+        restoreButton.toolTip = L10n.tr("tip.term.restore")
     }
 
     /// System, then the light themes, then the dark ones, with separators (contracts/settings-ui.md).

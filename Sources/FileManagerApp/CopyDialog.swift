@@ -191,6 +191,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         field.action = #selector(confirm(_:))
         field.lineBreakMode = .byTruncatingHead
         field.setAccessibilityLabel(L10n.tr(isSingle ? "dialog.destinationPath" : "dialog.destinationFolder"))
+        field.toolTip = L10n.tr("tip.copy.field")
         field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         message.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -231,6 +232,11 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
         copyButton.target = self
         copyButton.action = #selector(confirm(_:))
         copyButton.keyEquivalent = "\r"
+        cancelButton.setStandardTip()
+        // 021's Move-or-Copy form sets its pair's tooltips as ⌥ changes them (`render`).
+        if !offersCopy {
+            copyButton.setTip(renaming ? L10n.tr("tip.copy.rename") : moving ? L10n.tr("tip.copy.move") : L10n.tr("tip.copy.copy"))
+        }
         otherButton.target = self
         otherButton.action = #selector(confirmOther(_:))
         hintLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -262,6 +268,8 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
                 radio.lineBreakMode = .byTruncatingTail
                 radio.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
             }
+            sideBySideRadio.toolTip = L10n.tr("tip.tree.sideBySide")
+            keepFoldersRadio.toolTip = L10n.tr("tip.tree.keepFolders")
             sideBySideRadio.state = .on
             keepFoldersRadio.state = .off
             choice = [sideBySideRadio, keepFoldersRadio]
@@ -583,6 +591,7 @@ final class CopyDialog: NSObject, NSTextFieldDelegate {
             let radio = NSButton(radioButtonWithTitle: CopyText.policyLabel(policy, merge: merge),
                                  target: self, action: #selector(radioPicked(_:)))
             radio.state = policy == .ask ? .on : .off
+            radio.toolTip = TooltipText.policy(policy)
             radios.append((policy, radio))
             clashBox.addArrangedSubview(radio)
         }

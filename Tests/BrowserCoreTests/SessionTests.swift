@@ -30,7 +30,7 @@ final class MemorySessionStore: SessionStore {
     func full() -> SessionState {
         var state = SessionState(
             left: PaneSession(tabs: [TabSession(folder: "/a", sort: SortOrder(column: .size, ascending: false),
-                                                pinned: true, cursorName: "file.txt"),
+                                                pinned: true, cursorName: "file.txt", hidden: true),
                                      TabSession(folder: "/b c/é")],
                               activeIndex: 1, home: home),
             right: PaneSession(tabs: [TabSession(folder: "/r", cursorName: "x\ny")], activeIndex: 0, home: home))
@@ -124,6 +124,8 @@ final class MemorySessionStore: SessionStore {
 
     @Test func tabsAreValidatedAndCapped() throws {
         var object = try object(full())
+        // 037: tabs without their own `hidden` would take the window-wide value (an old session).
+        object["showHidden"] = false
         let tabs: [Any] = [
             ["folder": "relative"],
             ["folder": ""],

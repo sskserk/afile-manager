@@ -94,6 +94,7 @@ final class DeleteDialog: NSObject {
         cancelButton.target = self
         cancelButton.action = #selector(cancel(_:))
         cancelButton.keyEquivalent = "\u{1b}"
+        cancelButton.setStandardTip()
         confirmButton.target = self
         confirmButton.action = #selector(confirm(_:))
         confirmButton.keyEquivalent = "\r"
@@ -158,6 +159,7 @@ final class DeleteDialog: NSObject {
         confirmButton.hasDestructiveAction = route != .trash
         confirmButton.isEnabled = !routing.isChecking
         confirmButton.setAccessibilityHelp(route == .trash ? nil : DeleteText.permanentWarning(items))
+        confirmButton.toolTip = TooltipText.delete(route)
         fitToContent()
     }
 

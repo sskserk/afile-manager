@@ -42,6 +42,8 @@ enum HeaderColors {
 
 /// 018: each pane's path row: the current folder at full width, then a ☆ / ★ toggle that adds the
 /// folder to the favourites or removes it. The chips live in the window's `FavoritesBarView`.
+/// 037: between the folder and ☆, three pane commands for the pane's shown tab: Show Hidden Files, Show as Tree and
+/// Get Info. They never take the keyboard and never activate the pane (FR-004).
 /// 024: a click (or ⇧⌘G / ⌘L) turns the folder field into a text field: Return goes to the typed path,
 /// Tab completes it, Esc or a click elsewhere cancels.
 @MainActor
@@ -51,6 +53,9 @@ final class PathBarView: NSView, NSTextFieldDelegate {
     private static let gap: CGFloat = 4
     private static let control: CGFloat = 24
     private static let starWidth: CGFloat = 26
+    /// 037 FR-001: each command button's size.
+    static let commandWidth: CGFloat = 28
+    private static let commandGap: CGFloat = 2
 
     /// A click on the row or the field: the pane becomes active.
     var onActivate: (() -> Void)?
@@ -66,6 +71,21 @@ final class PathBarView: NSView, NSTextFieldDelegate {
     var onComplete: ((String) -> PathCompletion.Step)?
     /// 024: the editing ended without going anywhere or after going; `refocus`: give the list the keyboard.
     var onEditingEnd: ((_ refocus: Bool) -> Void)?
+    /// 037: the tree and ⓘ buttons were clicked (the pane acts on its shown tab; it is not activated).
+    var onToggleThumbnails: (() -> Void)?
+    var onToggleTree: (() -> Void)?
+    /// 039: Ribbon Mode for this pane's shown tab.
+    var onToggleRibbon: (() -> Void)?
+    var onGetInfo: (() -> Void)?
+
+    /// 037: the address row's pane commands (internal for the app-level tests).
+    let thumbnailsButton = PaneCommandButton(symbol: "photo", toggle: true)
+    let treeButton = PaneCommandButton(symbol: "list.bullet.indent", toggle: true)
+    /// 039 FR-002: between the tree button and ⓘ; a preview over a strip.
+    let ribbonButton = PaneCommandButton(symbol: PathBarView.ribbonSymbol, toggle: true)
+    let infoButton = PaneCommandButton(symbol: "info.circle", toggle: false)
+    static let ribbonSymbol = "rectangle.bottomthird.inset.filled"
+    private(set) var commands: PaneCommandsState?
 
     private let field = FolderFieldView()
     private let star = FavoriteToggleView()
@@ -87,6 +107,7 @@ final class PathBarView: NSView, NSTextFieldDelegate {
             self?.onToggleFavorite?()
         }
         addSubview(field)
+        configureCommands()
         addSubview(star)
         configureEditor()
         addSubview(editor)
@@ -107,6 +128,7 @@ final class PathBarView: NSView, NSTextFieldDelegate {
     func update(folder: URL?, home: URL, active: Bool, isFavorite: Bool?) {
         field.update(folder: folder, home: home, active: active)
         star.state = isFavorite
+        if star.isHidden { needsLayout = true }
         star.isHidden = false
     }
 
@@ -115,6 +137,7 @@ final class PathBarView: NSView, NSTextFieldDelegate {
     func updateRemote(text: String, tooltip: String, active: Bool, badge: Bool = true) {
         field.updateRemote(text: text, tooltip: tooltip, active: active, badge: badge)
         star.state = nil
+        if !star.isHidden { needsLayout = true }
         star.isHidden = true
     }
 
@@ -123,8 +146,15 @@ final class PathBarView: NSView, NSTextFieldDelegate {
         let y = ((bounds.height - 1 - Self.control) / 2).rounded() // the bottom hairline is not part of the row
         star.frame = NSRect(x: bounds.width - Self.padding + 2 - Self.starWidth, y: y, width: Self.starWidth,
                             height: Self.control)
-        field.frame = NSRect(x: Self.padding, y: y, width: max(star.frame.minX - Self.gap - Self.padding, 0),
-                             height: Self.control)
+        // 037: the buttons right before ☆ (or in its place when it is hidden); FR-007: they and ☆ keep their size,
+        // the folder field shrinks.
+        var right = star.isHidden ? star.frame.maxX : star.frame.minX - Self.commandGap
+        for button in [infoButton, ribbonButton, treeButton, thumbnailsButton] where !button.isHidden {
+            button.frame = NSRect(x: right - Self.commandWidth, y: y, width: Self.commandWidth, height: Self.control)
+            right = button.frame.minX - Self.commandGap
+        }
+        let fieldEnd = right + Self.commandGap - Self.gap
+        field.frame = NSRect(x: Self.padding, y: y, width: max(fieldEnd - Self.padding, 0), height: Self.control)
         layoutEditor()
     }
 
@@ -139,7 +169,65 @@ final class PathBarView: NSView, NSTextFieldDelegate {
         onActivate?()
     }
 
-    override func accessibilityChildren() -> [Any]? { isEditing ? [editor, star] : [field, star] }
+    override func accessibilityChildren() -> [Any]? {
+        let buttons: [Any] = [thumbnailsButton, treeButton, ribbonButton, infoButton].filter { !$0.isHidden }
+        return [isEditing ? editor : field] + buttons + (star.isHidden ? [] : [star])
+    }
+
+    // MARK: 037: pane commands
+
+    private func configureCommands() {
+        for (button, action) in [(thumbnailsButton, #selector(thumbnailsPressed(_:))), (treeButton, #selector(treePressed(_:))),
+                                 (ribbonButton, #selector(ribbonPressed(_:))), (infoButton, #selector(infoPressed(_:)))] {
+            button.target = self
+            button.action = action
+            addSubview(button)
+        }
+        thumbnailsButton.toolTip = PaneCommandText.thumbnailsTooltip
+        thumbnailsButton.setAccessibilityLabel(PaneCommandText.thumbnailsLabel)
+        treeButton.toolTip = PaneCommandText.treeTooltip
+        treeButton.setAccessibilityLabel(PaneCommandText.treeLabel)
+        ribbonButton.toolTip = PaneCommandText.ribbonTooltip
+        ribbonButton.setAccessibilityLabel(PaneCommandText.ribbonLabel)
+        infoButton.toolTip = PaneCommandText.infoTooltip(onServer: false)
+        infoButton.setAccessibilityLabel(PaneCommandText.infoLabel(onServer: false))
+    }
+
+    /// Shows the shown tab's state on the buttons (FR-002, FR-003, FR-005).
+    func update(commands state: PaneCommandsState) {
+        guard state != commands else { return }
+        let relayout = state.visible != commands?.visible
+        commands = state
+        for button in [thumbnailsButton, treeButton, ribbonButton, infoButton] { button.isHidden = !state.visible }
+        thumbnailsButton.state = state.thumbnailsOn ? .on : .off
+        thumbnailsButton.isEnabled = state.thumbnailsEnabled
+        treeButton.state = state.treeOn ? .on : .off
+        treeButton.isEnabled = state.treeEnabled
+        // 039: a dimmed button says why (FR-003, FR-004).
+        let ribbonNote = state.offInRibbon ? RibbonText.offInRibbon : nil
+        thumbnailsButton.toolTip = PaneCommandText.tooltip(PaneCommandText.thumbnailsTooltip, note: ribbonNote)
+        treeButton.toolTip = PaneCommandText.tooltip(PaneCommandText.treeTooltip, note: ribbonNote)
+        ribbonButton.state = state.ribbonOn ? .on : .off
+        ribbonButton.isEnabled = state.ribbonEnabled
+        ribbonButton.toolTip = PaneCommandText.tooltip(PaneCommandText.ribbonTooltip, note: state.ribbonEnabled ? nil : state.ribbonNote)
+        infoButton.isEnabled = state.infoEnabled
+        infoButton.toolTip = PaneCommandText.infoTooltip(onServer: state.onServer)
+        infoButton.setAccessibilityLabel(PaneCommandText.infoLabel(onServer: state.onServer))
+        if relayout { needsLayout = true }
+    }
+
+    @objc private func thumbnailsPressed(_ sender: Any?) { onToggleThumbnails?(); restoreCommandStates() }
+    @objc private func treePressed(_ sender: Any?) { onToggleTree?(); restoreCommandStates() }
+    @objc private func ribbonPressed(_ sender: Any?) { onToggleRibbon?(); restoreCommandStates() }
+    @objc private func infoPressed(_ sender: Any?) { onGetInfo?() }
+
+    /// A toggle flips itself on a click; the tab is the truth (a refused toggle shows its old state again).
+    private func restoreCommandStates() {
+        guard let commands else { return }
+        thumbnailsButton.state = commands.thumbnailsOn ? .on : .off
+        treeButton.state = commands.treeOn ? .on : .off
+        ribbonButton.state = commands.ribbonOn ? .on : .off
+    }
 
     // MARK: From the parts
 
@@ -175,6 +263,7 @@ extension PathBarView {
         editor.delegate = self
         editor.setAccessibilityLabel(PathEditText.label)
         editor.setAccessibilityHelp(PathEditText.help)
+        editor.toolTip = PathEditText.help
     }
 
     private func layoutEditor() {
@@ -313,6 +402,76 @@ extension PathBarView {
     func controlTextDidEndEditing(_ obj: Notification) {
         guard isEditing, !finishing else { return }
         endEditing(refocus: false)
+    }
+}
+
+/// 037: an address-row command (FR-001, FR-002): a borderless 16 pt symbol in secondary label colour; a toggle that is
+/// on gets a soft accent tint (the accent at low opacity and an accent hairline) and the symbol in the accent colour.
+/// Never takes the keyboard.
+@MainActor
+final class PaneCommandButton: NSButton {
+    private let isToggle: Bool
+    var symbol: String {
+        didSet { if symbol != oldValue { refreshImage() } }
+    }
+
+    init(symbol: String, toggle: Bool) {
+        self.symbol = symbol
+        isToggle = toggle
+        super.init(frame: NSRect(x: 0, y: 0, width: PathBarView.commandWidth, height: 24))
+        // A toggle button, so VoiceOver reads its on / off value (FR-006).
+        setButtonType(toggle ? .toggle : .momentaryChange)
+        isBordered = false
+        imagePosition = .imageOnly
+        imageScaling = .scaleNone
+        focusRingType = .none
+        refusesFirstResponder = true
+        if let cell = cell as? NSButtonCell {
+            cell.highlightsBy = []
+            cell.showsStateBy = []
+        }
+        title = ""
+        refreshImage()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var acceptsFirstResponder: Bool { false }
+    override var isFlipped: Bool { true }
+
+    override var state: NSControl.StateValue {
+        didSet { if state != oldValue { refreshImage() } }
+    }
+
+    override var isHighlighted: Bool {
+        didSet { if isHighlighted != oldValue { needsDisplay = true } }
+    }
+
+    var isOn: Bool { isToggle && state == .on }
+
+    private func refreshImage() {
+        image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
+        contentTintColor = isOn ? .controlAccentColor : .secondaryLabelColor
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
+        if isOn {
+            // FR-002: soft, not a solid accent fill; light and dark follow the system accent.
+            NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+            box.fill()
+            NSColor.controlAccentColor.withAlphaComponent(0.35).setStroke()
+            box.lineWidth = 1
+            box.stroke()
+        }
+        if isHighlighted, isEnabled {
+            HeaderColors.pressed.setFill()
+            box.fill()
+        }
+        super.draw(dirtyRect)
     }
 }
 

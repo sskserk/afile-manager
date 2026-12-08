@@ -125,6 +125,7 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         importButton.addItem(withTitle: RemoteText.importTitle)
         importButton.menu?.delegate = self
         importButton.setAccessibilityLabel(RemoteText.importTitle)
+        importButton.toolTip = L10n.tr("tip.conn.import")
         let title = NSStackView(views: [titleLabel, NSView(), importButton])
         title.spacing = 8
         resultLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -222,6 +223,21 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         connectButton.target = self
         connectButton.action = #selector(connect(_:))
         connectButton.keyEquivalent = "\r"
+        let tips: [(NSControl, String)] = [
+            (nameField, L10n.tr("tip.conn.name")), (hostField, L10n.tr("tip.conn.host")), (portField, L10n.tr("tip.conn.port")),
+            (userField, L10n.tr("tip.conn.user")), (method, L10n.tr("tip.conn.method")),
+            (passwordField, L10n.tr("tip.conn.password")), (saveKeychain, L10n.tr("tip.conn.saveKeychain")),
+            (askEveryTime, L10n.tr("tip.conn.askEveryTime")), (keyField, L10n.tr("tip.conn.keyFile")),
+            (chooseButton, L10n.tr("tip.conn.chooseKey")), (passphraseField, L10n.tr("tip.conn.passphrase")),
+            (savePassphrase, L10n.tr("tip.conn.savePassphrase")), (startField, L10n.tr("tip.conn.startIn")),
+            (advancedButton, L10n.tr("tip.conn.advanced")), (keepAlive, L10n.tr("tip.conn.keepAlive")),
+            (compression, L10n.tr("tip.conn.compression")), (timeoutField, L10n.tr("tip.conn.timeout")),
+            (useConfig, L10n.tr("tip.conn.useConfig")), (testButton, L10n.tr("tip.conn.test")),
+            (saveButton, L10n.tr("tip.conn.save")),
+        ]
+        for (control, tip) in tips { control.toolTip = tip }
+        cancelButton.setStandardTip()
+        connectButton.setTip(L10n.tr("tip.conn.saveConnect"))
         let buttons = NSStackView(views: [testButton, NSView(), cancelButton, saveButton, connectButton])
         buttons.spacing = 8
         rows.append(buttons)
@@ -435,6 +451,7 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
         let connection = draft.connection(keeping: editing)
         testing = true
         testButton.title = L10n.tr("common.stop")
+        testButton.toolTip = L10n.tr("tip.conn.stopTest")
         showResult(RemoteText.testing, failed: false)
         validate()
         Task { [weak self] in
@@ -442,6 +459,7 @@ final class ConnectionSheet: NSObject, NSTextFieldDelegate, NSMenuDelegate {
             guard let self else { return }
             self.testing = false
             self.testButton.title = RemoteText.testButton
+            self.testButton.toolTip = L10n.tr("tip.conn.test")
             self.showResult(result.text, failed: !result.ok)
             self.validate()
         }

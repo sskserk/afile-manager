@@ -648,6 +648,7 @@ final class RemoteTransferCoordinator {
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: L10n.tr("common.ok"))
+        alert.setTips()
         alert.beginSheetModal(for: window)
     }
 
@@ -668,6 +669,7 @@ final class RemoteTransferCoordinator {
         alert.addButton(withTitle: L10n.tr("keys.move"))
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.server.move"))
         isBusy = true
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {

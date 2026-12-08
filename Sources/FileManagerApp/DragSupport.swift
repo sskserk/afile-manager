@@ -52,7 +52,8 @@ struct DragPayload {
         // (`PaneTableView.ignoreModifierKeys`); the keys are judged by `DropRules` instead.
         let mask = info.draggingSourceOperationMask
         offer = DragOffer(copy: mask.contains(.copy), move: mask.contains(.move) || mask.contains(.generic))
-        sourceTable = info.draggingSource as? PaneTableView
+        // 039: a drag out of a ribbon counts as one out of its pane's list.
+        sourceTable = info.draggingSource as? PaneTableView ?? (info.draggingSource as? RibbonStripView)?.sourceTable
         remoteItems = (info.draggingPasteboard.pasteboardItems ?? []).compactMap {
             $0.string(forType: DragSupport.remoteItemType).flatMap(URL.init(string:))
         }.filter(RemoteURL.isRemote)

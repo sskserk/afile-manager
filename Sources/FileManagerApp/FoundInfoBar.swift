@@ -24,6 +24,7 @@ final class FoundInfoBar: NSView {
         button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         button.target = self
         button.action = #selector(searchAgain(_:))
+        button.toolTip = L10n.tr("tip.found.searchAgain")
         button.translatesAutoresizingMaskIntoConstraints = false
         button.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(label)

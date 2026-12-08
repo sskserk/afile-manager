@@ -132,6 +132,14 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         unitPopup.selectItem(withTag: FindText.SizeUnit.mb.rawValue)
         unitPopup.target = self
         unitPopup.action = #selector(formChanged(_:))
+        for (control, key) in [(kinds, "tip.find.kinds"), (maskField, "tip.find.mask"), (textField, "tip.find.text"),
+                               (caseBox, "tip.find.case"), (wordsBox, "tip.find.words"), (regexBox, "tip.find.regex"),
+                               (scopePopup, "tip.find.scope"), (hiddenBox, "tip.find.hidden"), (linksBox, "tip.find.links"),
+                               (cloudBox, "tip.find.cloud"), (dateBox, "tip.find.date"), (datePicker, "tip.find.date"),
+                               (sizeBox, "tip.find.size"), (sizeField, "tip.find.size"), (unitPopup, "tip.find.unit")]
+            as [(NSControl, String)] {
+            control.toolTip = L10n.tr(key)
+        }
 
         let hint = NSTextField(wrappingLabelWithString: FindText.hint)
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -148,6 +156,8 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         findButton.target = self
         findButton.action = #selector(findPressed(_:))
         findButton.keyEquivalent = "\r"
+        cancelButton.setStandardTip()
+        findButton.setTip(L10n.tr("tip.find.find"))
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let buttons = NSStackView(views: [spacer, cancelButton, findButton])
@@ -359,10 +369,10 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         newSearchButton.keyEquivalentModifierMask = .command
         viewButton.target = self
         viewButton.action = #selector(viewPressed(_:))
-        viewButton.toolTip = "F3"
+        viewButton.toolTip = TooltipText.with(L10n.tr("tip.find.view"), key: "F3")
         editButton.target = self
         editButton.action = #selector(editPressed(_:))
-        editButton.toolTip = "F4"
+        editButton.toolTip = TooltipText.with(L10n.tr("tip.find.edit"), key: "F4")
         panelButton.target = self
         panelButton.action = #selector(panelPressed(_:))
         panelButton.keyEquivalent = "p"
@@ -373,6 +383,10 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         goToButton.target = self
         goToButton.action = #selector(goToPressed(_:))
         goToButton.keyEquivalent = "\r"
+        newSearchButton.setTip(L10n.tr("tip.find.newSearch"))
+        panelButton.setTip(L10n.tr("tip.find.panel"))
+        goToButton.setTip(L10n.tr("tip.find.goTo"))
+        stopButton.setTip(L10n.tr("tip.find.stop"))
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         let buttons = NSStackView(views: [newSearchButton, viewButton, editButton, panelButton, spacer, stopButton,
@@ -455,6 +469,7 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         running = on
         if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         stopButton.title = on ? FindText.stop : FindText.close
+        if on { stopButton.setTip(L10n.tr("tip.find.stop")) } else { stopButton.setStandardTip() }
     }
 
     /// The cursor row, or -1.

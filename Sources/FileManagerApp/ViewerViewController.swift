@@ -747,9 +747,11 @@ class ViewerViewController: NSViewController, NSMenuItemValidation, ViewerComman
         alert.informativeText = L10n.tr("viewer.goToLine.prompt", L10n.number(highlighter.lineCount))
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
         field.setAccessibilityLabel(L10n.tr("viewer.goToLine.field"))
+        field.toolTip = L10n.tr("tip.goToLine.field")
         alert.accessoryView = field
         alert.addButton(withTitle: L10n.tr("viewer.goToLine.go"))
         alert.addButton(withTitle: L10n.tr("common.cancel"))
+        alert.setTips(L10n.tr("tip.goToLine.go"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             MainActor.assumeIsolated {

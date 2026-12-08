@@ -274,7 +274,8 @@ final class ServerActions {
             return (entry, RemotePath.appending(name, to: place.ref.path))
         }
         confirm(title: L10n.tr("srv.duplicate.several", CopyText.count(entries.count, .item), place.connection.name),
-                text: L10n.tr("srv.duplicate.severalNote"), button: L10n.tr("srv.duplicate.button"), on: window) { [weak self] ok in
+                text: L10n.tr("srv.duplicate.severalNote"), button: L10n.tr("srv.duplicate.button"),
+                tip: L10n.tr("tip.server.duplicate"), on: window) { [weak self] ok in
             guard let self else { return }
             guard ok else {
                 self.end()
@@ -294,7 +295,7 @@ final class ServerActions {
         guard begin() else { return }
         let plan = entries.map { ($0, RemotePath.appending($0.name, to: folder.path)) }
         confirm(title: L10n.tr("srv.copy.confirm", what(entries), folder.path), text: place.connection.name,
-                button: L10n.tr("keys.copy"), on: window) { [weak self] ok in
+                button: L10n.tr("keys.copy"), tip: L10n.tr("tip.server.copy"), on: window) { [weak self] ok in
             guard let self else { return }
             guard ok else {
                 self.end()
@@ -342,7 +343,7 @@ final class ServerActions {
         }
     }
 
-    private func confirm(title: String, text: String, button: String, destructive: Bool = false, on window: NSWindow,
+    private func confirm(title: String, text: String, button: String, tip: String, destructive: Bool = false, on window: NSWindow,
                          done: @escaping (Bool) -> Void) {
         let alert = NSAlert()
         alert.messageText = title
@@ -358,6 +359,7 @@ final class ServerActions {
         } else {
             cancel.keyEquivalent = "\u{1b}"
         }
+        alert.setTips(tip)
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated { done(response == .alertFirstButtonReturn) }
         }
@@ -371,7 +373,7 @@ final class ServerActions {
         let oldRows = pane.model.rows
         let oldCursor = pane.model.cursor
         confirm(title: L10n.tr("srv.delete.title", what(entries), place.connection.name), text: L10n.tr("sftp.delete.noTrash"),
-                button: L10n.tr("srv.delete.button"), destructive: true, on: window) { [weak self] ok in
+                button: L10n.tr("srv.delete.button"), tip: L10n.tr("tip.server.delete"), destructive: true, on: window) { [weak self] ok in
             guard let self else { return }
             guard ok else {
                 self.end()

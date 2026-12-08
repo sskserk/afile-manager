@@ -24,9 +24,11 @@ final class NamePrompt: NSObject, NSTextFieldDelegate {
         alert.addButton(withTitle: button)
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.name.ok"))
         field.stringValue = name
         field.delegate = self
         field.setAccessibilityLabel(label ?? title)
+        field.toolTip = L10n.tr("tip.name.field")
         problemLabel.textColor = .systemRed
         problemLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         var views: [NSView] = []
@@ -98,6 +100,9 @@ final class LinkPrompt: NSObject, NSTextFieldDelegate {
         alert.addButton(withTitle: L10n.tr("srv.link.button"))
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.link.create"))
+        relative.toolTip = L10n.tr("tip.link.relative")
+        replace.toolTip = L10n.tr("tip.link.replace")
         relative.state = .on
         replace.state = .off
         replace.target = self
@@ -106,6 +111,7 @@ final class LinkPrompt: NSObject, NSTextFieldDelegate {
         field.delegate = self
         let label = NSTextField(labelWithString: L10n.tr("srv.link.name", folder))
         field.setAccessibilityLabel(label.stringValue)
+        field.toolTip = L10n.tr("tip.name.field")
         problemLabel.textColor = .systemRed
         problemLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         let note = NSTextField(wrappingLabelWithString: L10n.tr("srv.link.note"))
@@ -160,11 +166,14 @@ final class DownloadToSheet: NSObject, NSTextFieldDelegate {
         alert.addButton(withTitle: L10n.tr("srv.downloadTo.button"))
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.downloadTo.ok"))
         let label = NSTextField(labelWithString: L10n.tr("srv.downloadTo.folder"))
         field.stringValue = start.map { DisplayHome.abbreviate($0) } ?? ""
         field.delegate = self
         field.setAccessibilityLabel(label.stringValue)
+        field.toolTip = L10n.tr("tip.downloadTo.field")
         let choose = NSButton(title: L10n.tr("srv.downloadTo.choose"), target: self, action: #selector(choose(_:)))
+        choose.toolTip = L10n.tr("tip.downloadTo.choose")
         let row = NSStackView(views: [field, choose])
         row.spacing = 6
         field.widthAnchor.constraint(equalToConstant: 280).isActive = true
@@ -183,6 +192,7 @@ final class DownloadToSheet: NSObject, NSTextFieldDelegate {
                 button.contentTintColor = .linkColor
                 button.identifier = NSUserInterfaceItemIdentifier(place)
                 button.setAccessibilityLabel(DisplayHome.abbreviate(place))
+                button.toolTip = L10n.tr("tip.downloadTo.place", place)
                 views.append(button)
             }
         }
@@ -279,6 +289,7 @@ final class OperationProgressSheet: NSObject {
         stopButton.target = self
         stopButton.action = #selector(stop(_:))
         stopButton.keyEquivalent = "\u{1b}"
+        stopButton.setTip(L10n.tr("tip.stop"))
         let buttons = NSStackView(views: [NSView(), stopButton])
         let stack = NSStackView(views: [heading, counts, bar, buttons])
         stack.orientation = .vertical

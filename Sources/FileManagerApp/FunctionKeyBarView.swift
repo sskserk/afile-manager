@@ -141,7 +141,7 @@ final class FunctionKeyCellButton: NSButton {
         }
         isEnabled = cell.enabled
         setAccessibilityLabel(cell.accessibilityLabel)
-        toolTip = cell.note ?? (cell.isPlaceholder || cell.action == nil ? nil : "\(cell.keyText) \(cell.label)")
+        toolTip = cell.tooltip
         if !cell.enabled { hovering = false }
         needsDisplay = true
     }

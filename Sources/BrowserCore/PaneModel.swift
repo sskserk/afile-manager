@@ -251,7 +251,7 @@ public final class PaneModel {
             model.readInFlight = false
             model.needsReread = false
             if let folder = model.listing?.folder { model.watch(folder) } else { model.watcher?.cancel(); model.watcher = nil }
-            // Hidden setting is shared app-wide, but rebuild defensively if the two differed.
+            // 037: each pane keeps its own tab's Show Hidden Files: rebuild when the two differ.
             if let listing = model.listing {
                 let rebuilt = model.layoutRows(listing)
                 if rebuilt != model.rows {
@@ -315,11 +315,12 @@ public final class PaneModel {
         onChange?(.rows)
     }
 
-    /// Shows or hides hidden entries without re-reading the disk (FR-029).
-    public func setShowHidden(_ on: Bool) {
+    /// Shows or hides hidden entries without re-reading the disk (FR-029). 037: `rebuild: false` when another tab is
+    /// about to be shown anyway (its rows are built with the new value when it lands).
+    public func setShowHidden(_ on: Bool, rebuild: Bool = true) {
         guard on != showHidden else { return }
         showHidden = on
-        guard let listing else { return }
+        guard rebuild, let listing else { return }
         let old = rows
         rows = layoutRows(listing)
         cursor = on

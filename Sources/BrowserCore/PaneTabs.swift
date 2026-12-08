@@ -11,6 +11,11 @@ public final class PaneTabs {
     public private(set) var list: TabList
     /// Called whenever the tabs change (the bar redraws).
     public var onChange: (() -> Void)?
+    /// 037: the window's last-used Show Hidden Files: the value of a tab that has no tab to take it from (FR-012).
+    public var defaultShowsHidden: Bool
+    /// 037: a tab's Show Hidden Files was toggled to this value (the window keeps it as the default, FR-013). Called
+    /// before `onChange`.
+    public var onHiddenToggled: ((Bool) -> Void)?
     /// True from asking the model to show the active tab until it lands; meanwhile the model
     /// still shows the previous tab, so its state must not be saved into this one.
     private var restoring = false
@@ -24,9 +29,12 @@ public final class PaneTabs {
         case notFound
     }
 
+    /// `model.showHidden` is the window's default (FR-012) and the first tab's value.
     public init(model: PaneModel) {
         self.model = model
-        list = TabList(first: TabState(folder: model.folder ?? model.homeFolder, sort: model.sort))
+        defaultShowsHidden = model.showHidden
+        list = TabList(first: TabState(folder: model.folder ?? model.homeFolder, sort: model.sort,
+                                       showsHidden: model.showHidden))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
         model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
         model.onLeaveServer = { [weak self] in self?.leaveServer() }
@@ -35,8 +43,9 @@ public final class PaneTabs {
     /// Tabs restored from the session (015). Nothing is read until `showRestored()`.
     public init(model: PaneModel, tabs: [TabState], activeIndex: Int) {
         self.model = model
+        defaultShowsHidden = model.showHidden
         list = TabList(tabs: tabs, activeIndex: activeIndex,
-                       first: TabState(folder: model.homeFolder, sort: model.sort))
+                       first: TabState(folder: model.homeFolder, sort: model.sort, showsHidden: model.showHidden))
         model.onLanding = { [weak self] landing in self?.landed(landing) }
         model.onNavigateFromFound = { [weak self] folder, name in self?.openFromFound(folder, cursorName: name) ?? false }
         model.onLeaveServer = { [weak self] in self?.leaveServer() }
@@ -79,14 +88,18 @@ public final class PaneTabs {
     public func newTab() -> Bool {
         saveActive()
         let fromFound = list.active.isFound || list.active.isConnections
-        guard list.insertAfterActive(list.active.copy(home: model.homeFolder)) else {
+        guard list.insertAfterActive(list.active.copy(home: model.homeFolder, defaultHidden: defaultShowsHidden)) else {
             model.showNotice(TabText.limitReached)
             return false
         }
         // 029: a copy of a Found tab is a normal tab of its search root, so it is read (030: a copy of the
         // Connections tab is a tab of home).
         // 035: the new tab is flat (FR-021); the model shows the same folder, so only its rows change.
-        if fromFound { showActive() } else { model.setTree(nil); changed() }
+        if fromFound { showActive() } else {
+            model.setShowHidden(list.active.showsHidden)
+            model.setTree(nil)
+            changed()
+        }
         return true
     }
 
@@ -146,7 +159,9 @@ public final class PaneTabs {
     @discardableResult
     public func showFound(_ found: FoundList) -> Bool {
         saveActive()
-        guard list.showFound(found, sort: model.sort) else {
+        // 037: the Found tab continues the tab the search started from.
+        let hidden = list.active.isConnections ? defaultShowsHidden : list.active.showsHidden
+        guard list.showFound(found, sort: model.sort, showsHidden: hidden) else {
             model.showNotice(TabText.limitReached)
             return false
         }
@@ -168,8 +183,10 @@ public final class PaneTabs {
         guard list.active.isFound else { return false }
         saveActive()
         // 033 FR-015: the new tab continues the Found tab, so it keeps its Show Thumbnails.
+        // 037 FR-012: and its Show Hidden Files.
         if list.insertAfterActive(TabState(folder: folder, sort: model.sort, cursorName: cursorName,
-                                           showsThumbnails: list.active.showsThumbnails)) {
+                                           showsThumbnails: list.active.showsThumbnails,
+                                           showsHidden: list.active.showsHidden)) {
             showActive()
         } else {
             model.showNotice(TabText.limitReached)
@@ -205,12 +222,16 @@ public final class PaneTabs {
     public func openRemote(_ ref: RemoteRef, newTab: Bool) -> Task<Void, Never>? {
         if newTab {
             saveActive()
-            guard list.insertAfterActive(TabState(folder: RemoteURL.make(ref), sort: model.sort)) else {
+            // 037 FR-012: the tab it was opened from, else (the Connections list) the window's default.
+            let hidden = list.active.isConnections ? defaultShowsHidden : list.active.showsHidden
+            guard list.insertAfterActive(TabState(folder: RemoteURL.make(ref), sort: model.sort,
+                                                  showsHidden: hidden)) else {
                 model.showNotice(TabText.limitReached)
                 return nil
             }
             restoring = true
             model.setTree(nil, rebuild: false)
+            model.setShowHidden(hidden, rebuild: false)
             changed()
             return model.restore(folder: RemoteURL.make(ref), sort: model.sort, cursorName: nil)
         }
@@ -228,7 +249,7 @@ public final class PaneTabs {
         for tab in affected {
             list.update(tab.id) {
                 $0 = TabState(id: $0.id, folder: model.homeFolder, sort: $0.sort, pinned: $0.pinned,
-                              showsThumbnails: $0.showsThumbnails)
+                              showsThumbnails: $0.showsThumbnails, showsHidden: $0.showsHidden)
             }
         }
         if activeAffected { showActive() } else { changed() }
@@ -252,7 +273,8 @@ public final class PaneTabs {
     /// 033: Show Thumbnails on / off for `id` (any tab of the pane, shown or not). Nothing happens where the
     /// option doesn't apply (server tabs, the Connections tab).
     public func toggleThumbnails(_ id: TabID) {
-        guard let tab = list.tab(id), ThumbnailRules.applies(to: tab) else { return }
+        // 039 FR-004: not while the ribbon is shown.
+        guard let tab = list.tab(id), ThumbnailRules.applies(to: tab), !RibbonRules.isShown(tab) else { return }
         if list.setThumbnails(id, !tab.showsThumbnails) { changed() }
     }
 
@@ -260,13 +282,40 @@ public final class PaneTabs {
     /// (server, Connections and Found tabs). The shown tab's list changes at once; its open folders are kept with
     /// the tab when the option goes off, so turning it on again opens them again.
     public func toggleTree(_ id: TabID) {
-        guard let tab = list.tab(id), TreeRules.applies(to: tab) else { return }
+        // 039 FR-004: not while the ribbon is shown.
+        guard let tab = list.tab(id), TreeRules.applies(to: tab), !RibbonRules.isShown(tab) else { return }
         let on = !tab.showsTree
         let shown = id == list.activeID
         if shown, !on, model.tree != nil { list.setTreeOpen(id, model.treeOpenPaths) }
         guard list.setTree(id, on) else { return }
         if shown { model.setTree(on ? list.tab(id)?.treeOpen ?? [] : nil) }
         changed()
+    }
+
+    /// 039: Ribbon Mode on / off for `id` (any tab of the pane). Nothing happens where the option doesn't apply (server,
+    /// Connections and Found tabs, FR-003). Turning it on turns Show as Tree and Show Thumbnails off (FR-004): the shown
+    /// tab's list goes flat at once, its open folders kept with the tab (as Show as Tree off does).
+    public func toggleRibbon(_ id: TabID) {
+        guard let tab = list.tab(id), RibbonRules.applies(to: tab) else { return }
+        let on = !tab.showsRibbon
+        let shown = id == list.activeID
+        if shown, on, model.tree != nil { list.setTreeOpen(id, model.treeOpenPaths) }
+        guard list.setRibbon(id, on) else { return }
+        if shown, on, model.tree != nil { model.setTree(nil) }
+        changed()
+    }
+
+    /// 037: Show Hidden Files on / off for `id` (any tab of the pane). Nothing happens on the Connections list
+    /// (FR-014). The shown tab's list re-filters at once (FR-011). Returns the new value, nil when nothing changed.
+    @discardableResult
+    public func toggleHidden(_ id: TabID) -> Bool? {
+        guard let tab = list.tab(id), HiddenRules.applies(to: tab) else { return nil }
+        let on = !tab.showsHidden
+        guard list.setHidden(id, on) else { return nil }
+        if id == list.activeID { model.setShowHidden(on) }
+        onHiddenToggled?(on)
+        changed()
+        return on
     }
 
     /// Move tab left / right (FR-024): quiet at either end; a pinned tab says why.
@@ -346,6 +395,8 @@ public final class PaneTabs {
         let tab = list.active
         // 035: the model takes the tab's tree (or none) before its folder lands; the rows are built then.
         model.setTree(TreeRules.isShown(tab) ? tab.treeOpen : nil, rebuild: false)
+        // 037: and its Show Hidden Files (the Connections list has none: a connect from it lists with the default).
+        model.setShowHidden(tab.isConnections ? defaultShowsHidden : tab.showsHidden, rebuild: false)
         if tab.isConnections {
             restoring = false
             model.showConnectionsList()
@@ -372,7 +423,11 @@ public final class PaneTabs {
         guard !tab.isFound else { return }
         // 030: a navigation from the Connections list (a connect, a typed path) makes it a normal tab.
         if tab.isConnections {
-            list.update(tab.id) { $0 = TabState(id: $0.id, folder: landing.folder, sort: $0.sort, cursorName: nil) }
+            // 037 FR-012: no tab to take Show Hidden Files from: the window's default (the model listed with it).
+            list.update(tab.id) {
+                $0 = TabState(id: $0.id, folder: landing.folder, sort: $0.sort, cursorName: nil,
+                              showsHidden: model.showHidden)
+            }
             changed()
             return
         }
@@ -386,7 +441,8 @@ public final class PaneTabs {
                 // 035 FR-021: and its tree with the open folders.
                 list.insertAfterActive(TabState(folder: landing.folder, sort: model.sort,
                                                 cursorName: model.cursorName, showsThumbnails: tab.showsThumbnails,
-                                                showsTree: tab.showsTree, treeOpen: model.treeOpenPaths))
+                                                showsTree: tab.showsTree, treeOpen: model.treeOpenPaths,
+                                                showsHidden: tab.showsHidden, showsRibbon: tab.showsRibbon))
                 changed()
                 return
             }

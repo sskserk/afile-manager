@@ -15,6 +15,9 @@ final class TransferDialog {
         for policy in ExistsPolicy.allCases { exists.addItem(withTitle: RemoteText.existsLabel(policy)) }
         exists.selectItem(at: 0)
         exists.setAccessibilityLabel(RemoteText.ifExists)
+        exists.toolTip = L10n.tr("tip.transfer.exists")
+        keepDates.toolTip = L10n.tr("tip.transfer.keepDates")
+        keepPermissions.toolTip = L10n.tr("tip.transfer.keepPermissions")
         keepDates.state = .on
         keepPermissions.state = .on
         let grid = NSGridView(views: [
@@ -32,6 +35,7 @@ final class TransferDialog {
         alert.addButton(withTitle: button)
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(L10n.tr("tip.transfer.start"))
     }
 
     private func label(_ text: String) -> NSTextField {
@@ -105,6 +109,8 @@ final class TransferProgressSheet: NSObject {
         stopButton.keyEquivalent = "\u{1b}"
         backgroundButton.target = self
         backgroundButton.action = #selector(goBackground(_:))
+        stopButton.setTip(L10n.tr("tip.stop"))
+        backgroundButton.toolTip = L10n.tr("tip.transfer.background")
         let buttons = NSStackView(views: [NSView(), backgroundButton, stopButton])
         let stack = NSStackView(views: [heading, counts, name, bar, rate, buttons])
         stack.orientation = .vertical
@@ -202,6 +208,7 @@ final class TransferClashPrompt {
         if others > 0 {
             let box = NSButton(checkboxWithTitle: RemoteText.forOthers(others), target: nil, action: nil)
             box.state = .off
+            box.toolTip = L10n.tr("tip.clash.forOthers")
             forOthers = box
             views.append(box)
         }
@@ -226,6 +233,9 @@ final class TransferClashPrompt {
         choices.append(.skip)
         let stop = alert.addButton(withTitle: L10n.tr("common.stop"))
         stop.keyEquivalent = "\u{1b}"
+        let tips = (clash.canReplace ? [L10n.tr("tip.conflict.overwrite")] : [])
+            + [L10n.tr("tip.conflict.rename"), L10n.tr("tip.conflict.skip"), L10n.tr("tip.stop")]
+        for (button, tip) in zip(alert.buttons, tips) { button.setTip(tip) }
     }
 
     private func column(_ title: String, _ facts: String) -> NSView {

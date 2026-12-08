@@ -3,7 +3,7 @@ import BrowserCore
 import SystemConfiguration
 
 /// The main window: two equal panes side by side (FR-001), each with its own tabs (004). Holds
-/// the one app-wide setting, "show hidden entries" (FR-029). 015: built from the saved session when
+/// the last-used "show hidden entries" (037: each tab has its own; this is a new tab's default). 015: built from the saved session when
 /// there is one, and reports every change that matters to the `SessionSaver`.
 @MainActor
 final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCommands, TabCommands,
@@ -15,7 +15,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     let left: PaneViewController
     let right: PaneViewController
     private let splitView = NSSplitView()
-    private var showHidden = false
+    /// 037: the last-used Show Hidden Files (FR-013): the value of a new tab with no tab to take it from (FR-012).
+    private(set) var showHidden = false
     /// Runs F5 copies, one at a time (003).
     let copier = CopyCoordinator()
     /// 022: F8 / ⇧F8. One file operation at a time: copy, move and delete share the busy gate.
@@ -147,6 +148,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// 030 FR-068: the connect each pane started and still waits for (Esc cancels it).
     fileprivate var pendingConnects: [ObjectIdentifier: ConnectionID] = [:]
     private var connectionsToken: Int?
+    /// 037 FR-030: the title bar's Settings gear.
+    let settingsAccessory = MainWindowController.makeSettingsAccessory()
 
     /// `session`: what to restore (nil: the first-launch state of 001 FR-005 / 004 FR-006).
     /// `window`: the window to use (the app-level tests pass one that is never shown); nil makes the usual one.
@@ -182,6 +185,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         window.tabbingMode = .disallowed
         super.init(window: window)
         window.delegate = self
+        // 037 FR-030: the Settings gear at the title bar's trailing end (also in full screen's title bar).
+        window.addTitlebarAccessoryViewController(settingsAccessory)
 
         splitView.isVertical = true
         splitView.dividerStyle = .thin
@@ -242,7 +247,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             pane.table.onPaste = { [weak self] in self?.pasteIntoCommandLine() }
             pane.onNewTab = { [weak self, unowned pane] in self?.newTab(in: pane) }
-            pane.onToggleHiddenFiles = { [weak self] in self?.toggleHiddenFiles(nil) }
+            // 037: a tab's Show Hidden Files is remembered as the window's default for new tabs (FR-012, FR-013).
+            pane.tabs.onHiddenToggled = { [weak self] on in self?.noteHiddenUsed(on) }
             // 035: the other pane as a tree target (FR-014, FR-016).
             pane.otherTreeNeedsFolder = { [weak self, unowned pane] in
                 guard let self else { return false }
@@ -475,6 +481,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// Recomputes the seven cells from the active pane (FR-012). Cheap: the bar redraws only
     /// when a cell changed.
     private func refreshFunctionKeyBar() {
+        // 037: a server tab's ⓘ follows the same "can start" rule as its keys (busy, sheet).
+        left.renderCommands()
+        right.renderCommands()
         guard showFunctionKeyBar else { return }
         // The viewer's and editor's own keys while they are shown (Norton Commander).
         if let fileView {
@@ -1206,11 +1215,48 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
     }
 
+    /// 037 FR-030: a borderless gear that sends Settings… (⌘,) up the responder chain to the app delegate, as the menu
+    /// item does. Never takes the keyboard; the window title stays centred (a trailing accessory).
+    private static func makeSettingsAccessory() -> NSTitlebarAccessoryViewController {
+        let image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: PaneCommandText.settingsLabel)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .regular))
+        let button = NSButton(frame: NSRect(x: 0, y: 0, width: 28, height: 24))
+        button.image = image
+        button.title = ""
+        button.imagePosition = .imageOnly
+        button.isBordered = false
+        button.contentTintColor = .secondaryLabelColor
+        button.refusesFirstResponder = true
+        button.focusRingType = .none
+        button.target = nil
+        button.action = #selector(AppDelegate.showSettings(_:))
+        button.toolTip = PaneCommandText.settingsTooltip
+        button.setAccessibilityLabel(PaneCommandText.settingsLabel)
+        button.setAccessibilityIdentifier("titlebar.settings")
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 36, height: 24))
+        button.frame.origin = NSPoint(x: 0, y: 0)
+        button.autoresizingMask = [.minYMargin, .maxYMargin]
+        holder.addSubview(button)
+        let accessory = NSTitlebarAccessoryViewController()
+        accessory.view = holder
+        accessory.layoutAttribute = .trailing
+        return accessory
+    }
+
+    /// The title bar's gear button (tests).
+    var settingsButton: NSButton? { settingsAccessory.view.subviews.first as? NSButton }
+
+    /// 037: View › Show Hidden Files (⇧⌘.): the active pane's shown tab (FR-010). The tab change arms the session save.
     @objc func toggleHiddenFiles(_ sender: Any?) {
-        noteSessionChange()
-        showHidden.toggle()
-        left.model.setShowHidden(showHidden)
-        right.model.setShowHidden(showHidden)
+        guard fileView == nil else { return }
+        activePane.toggleHiddenHere()
+    }
+
+    /// 037: the last value used becomes the default of tabs that have no tab to take it from.
+    private func noteHiddenUsed(_ on: Bool) {
+        showHidden = on
+        left.tabs.defaultShowsHidden = on
+        right.tabs.defaultShowsHidden = on
     }
 
     /// 033: View › Show Thumbnails (⌃⇧⌘T): the active pane's shown tab. The tab change arms the session save.
@@ -1225,6 +1271,18 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         guard window?.attachedSheet == nil, fileView == nil else { return }
         let tabs = activePane.tabs
         tabs.toggleTree(tabs.active.id)
+    }
+
+    /// 039: View › Ribbon Mode (⌃⇧⌘P): the active pane's shown tab. The tab change arms the session save.
+    @objc func toggleRibbonCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, fileView == nil else { return }
+        activePane.toggleRibbonHere()
+    }
+
+    /// 039: View › Ribbon Full Screen (⌥⌘F): the active pane's ribbon on the whole screen (FR-030).
+    @objc func ribbonFullScreenCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, fileView == nil else { return }
+        activePane.toggleRibbonFullScreen()
     }
 
     // MARK: - Favorites (017)
@@ -1379,6 +1437,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         alert.informativeText = TabText.closePinnedMessage
         alert.addButton(withTitle: L10n.tr("common.close"))
         alert.addButton(withTitle: L10n.tr("common.cancel"))
+        alert.setTips(L10n.tr("tip.tab.closePinned"))
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated {
                 if response == .alertFirstButtonReturn { close() }
@@ -1407,6 +1466,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         menu.addItem(thumbnailsItem(for: tab, in: pane))
         // 035: right after Show Thumbnails (Menus board).
         menu.addItem(treeItem(for: tab, in: pane))
+        // 039: right after Show as Tree.
+        menu.addItem(ribbonItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(others)
         menu.addItem(close)
@@ -1472,6 +1533,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         // 033: dimmed on a server tab, with its reason (spec: no Pin Tab here, so before Duplicate Tab).
         menu.addItem(thumbnailsItem(for: tab, in: pane))
         menu.addItem(treeItem(for: tab, in: pane))
+        menu.addItem(ribbonItem(for: tab, in: pane))
         menu.addItem(.separator())
         menu.addItem(duplicate)
         menu.addItem(move)
@@ -1503,6 +1565,19 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         item.isEnabled = state.enabled
         item.toolTip = state.note
         item.identifier = NSUserInterfaceItemIdentifier("tab.showTree")
+        return item
+    }
+
+    /// 039: Ribbon Mode for `tab`, ticked when on; dimmed with its reason where it doesn't apply.
+    private func ribbonItem(for tab: TabState, in pane: PaneViewController) -> NSMenuItem {
+        let id = tab.id
+        let state = RibbonRules.menuState(for: tab)
+        let item = TabMenuItem(RibbonText.menuTitle) { [unowned pane] in pane.tabs.toggleRibbon(id) }
+        KeyEquivalents.apply(.ribbonMode, to: item)
+        item.state = state.checked ? .on : .off
+        item.isEnabled = state.enabled
+        item.toolTip = state.note
+        item.identifier = NSUserInterfaceItemIdentifier("tab.ribbonMode")
         return item
     }
 
@@ -1671,12 +1746,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let tabs = activePane.tabs
         // While the viewer or editor covers the panes, the pane and tab commands wait.
         if fileView != nil, menuItem.action != #selector(toggleFunctionKeyBar(_:)) {
-            if menuItem.action == #selector(toggleHiddenFiles(_:)) { menuItem.state = showHidden ? .on : .off }
+            if menuItem.action == #selector(toggleHiddenFiles(_:)) {
+                menuItem.state = HiddenRules.menuState(for: tabs.active).checked ? .on : .off
+            }
             if menuItem.action == #selector(toggleThumbnailsCommand(_:)) {
                 menuItem.state = ThumbnailRules.menuState(for: tabs.active).checked ? .on : .off
             }
             if menuItem.action == #selector(toggleTreeCommand(_:)) {
                 menuItem.state = TreeRules.menuState(for: tabs.active).checked ? .on : .off
+            }
+            if menuItem.action == #selector(toggleRibbonCommand(_:)) {
+                menuItem.state = RibbonRules.menuState(for: tabs.active).checked ? .on : .off
             }
             if menuItem.action == #selector(toggleFileExtensions(_:)) {
                 menuItem.state = GeneralSettingsStore.showFileExtensions(in: UserDefaults.standard) ? .on : .off
@@ -1700,8 +1780,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             menuItem.title = FileViewMode.viewer.switchTitle
             return false
         case #selector(toggleHiddenFiles(_:)):
-            menuItem.state = showHidden ? .on : .off
-            return true
+            // 037: the active pane's shown tab (FR-010); off on the Connections list (FR-014).
+            let state = HiddenRules.menuState(for: tabs.active)
+            menuItem.state = state.checked ? .on : .off
+            menuItem.toolTip = state.note
+            return state.enabled
         case #selector(toggleThumbnailsCommand(_:)):
             let state = ThumbnailRules.menuState(for: tabs.active)
             menuItem.state = state.checked ? .on : .off
@@ -1712,6 +1795,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             menuItem.state = state.checked ? .on : .off
             menuItem.toolTip = state.note
             return state.enabled && window?.attachedSheet == nil
+        case #selector(toggleRibbonCommand(_:)):
+            let state = RibbonRules.menuState(for: tabs.active)
+            menuItem.state = state.checked ? .on : .off
+            menuItem.toolTip = state.note
+            return state.enabled && window?.attachedSheet == nil
+        case #selector(ribbonFullScreenCommand(_:)):
+            // FR-030: only in ribbon mode.
+            return activePane.canOpenRibbonFullScreen
         case #selector(toggleFunctionKeyBar(_:)):
             menuItem.state = showFunctionKeyBar ? .on : .off
             return true
@@ -2149,6 +2240,7 @@ extension MainWindowController {
         stop.keyEquivalent = ""
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\r"
+        alert.setTips(L10n.tr("tip.shell.stop"))
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated { done(response == .alertFirstButtonReturn) }
         }
@@ -2294,7 +2386,7 @@ extension MainWindowController {
         case "pin": target.tabs.togglePin(target.tabs.active.id)
         case "sort": if parts.count > 2 { target.model.choose(Self.debugColumn(parts[2])) }
         case "active": target.activate()
-        case "hidden": toggleHiddenFiles(nil)
+        case "hidden": target.toggleHiddenHere()
         case "fkbar": toggleFunctionKeyBar(nil)
         case "panel": togglePanel(parts.count > 1 && parts[1] == "quickView" ? .quickView : .info)
         case "otherpane": toggleOtherPane()
@@ -2448,6 +2540,7 @@ final class TerminalDivider: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.splitter)
         setAccessibilityLabel(CommandLineText.dividerLabel)
+        toolTip = L10n.tr("tip.terminalDivider")
     }
 
     @available(*, unavailable)
@@ -3422,6 +3515,7 @@ extension MainWindowController: RemoteHost, ConnectionCommands {
         if !keys.isEmpty {
             let check = NSButton(checkboxWithTitle: RemoteText.deleteKeychainBox(keys), target: nil, action: nil)
             check.state = .on
+            check.toolTip = L10n.tr("tip.connDelete.keychain")
             check.sizeToFit()
             alert.accessoryView = check
             box = check
@@ -3429,6 +3523,7 @@ extension MainWindowController: RemoteHost, ConnectionCommands {
         alert.addButton(withTitle: inUse.isEmpty ? L10n.tr("delete.button.delete") : RemoteText.disconnectAndDelete)
         let cancel = alert.addButton(withTitle: L10n.tr("common.cancel"))
         cancel.keyEquivalent = "\u{1b}"
+        alert.setTips(inUse.isEmpty ? L10n.tr("tip.connDelete.delete") : L10n.tr("tip.connDelete.disconnect"))
         alert.beginSheetModal(for: window) { [weak self, weak pane] response in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -3464,7 +3559,8 @@ extension MainWindowController: ServerWindowCommands {
                                  folderPath: ref.path, connectionName: connection.name,
                                  connected: pane.model.remoteConnected, shell: connections.shell(ref.connection),
                                  other: otherPane, canChange: !fileOperationBusy && window?.attachedSheet == nil,
-                                 clipboardHasFiles: !clipboardFiles().isEmpty, showsHidden: showHidden,
+                                 clipboardHasFiles: !clipboardFiles().isEmpty,
+                                 showsHidden: pane.tabs.active.showsHidden,
                                  canCloseTab: pane.tabs.list.count > 1)
     }
 
@@ -3642,6 +3738,7 @@ extension MainWindowController: ServerWindowCommands {
                 alert.informativeText = L10n.tr("srv.edit.changed.text")
                 alert.addButton(withTitle: L10n.tr("srv.edit.keepEditing"))
                 alert.addButton(withTitle: L10n.tr("srv.edit.replace"))
+                alert.setTips(L10n.tr("tip.edit.keepEditing"), L10n.tr("tip.edit.replace"))
                 alert.beginSheetModal(for: window) { [weak self, weak editor] response in
                     MainActor.assumeIsolated {
                         guard let self, let editor, response == .alertSecondButtonReturn else { return }
@@ -3662,6 +3759,7 @@ extension MainWindowController: ServerWindowCommands {
         let alert = NSAlert()
         alert.messageText = text
         alert.addButton(withTitle: L10n.tr("common.ok"))
+        alert.setTips()
         alert.beginSheetModal(for: window)
     }
 }

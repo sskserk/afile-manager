@@ -39,9 +39,14 @@ public struct TabSession: Sendable, Equatable {
     /// 035: Show as Tree and its open folders, relative to `folder` (FR-022); off / empty when missing.
     public var tree: Bool
     public var treeOpen: [String]
+    /// 037: Show Hidden Files (FR-013); written only when on.
+    public var hidden: Bool
+    /// 039: Ribbon Mode (FR-001); written only when on, off when missing.
+    public var ribbon: Bool
 
     public init(folder: String, sort: SortOrder = .default, pinned: Bool = false, cursorName: String? = nil,
-                thumbnails: Bool = false, tree: Bool = false, treeOpen: [String] = []) {
+                thumbnails: Bool = false, tree: Bool = false, treeOpen: [String] = [], hidden: Bool = false,
+                ribbon: Bool = false) {
         self.folder = folder
         self.sort = sort
         self.pinned = pinned
@@ -49,6 +54,8 @@ public struct TabSession: Sendable, Equatable {
         self.thumbnails = thumbnails
         self.tree = tree
         self.treeOpen = Array(treeOpen.filter(TreeRules.isValidRelative).prefix(TreeRules.maxSavedOpen))
+        self.hidden = hidden
+        self.ribbon = ribbon
     }
 
     public init(_ tab: TabState) {
@@ -56,14 +63,16 @@ public struct TabSession: Sendable, Equatable {
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         self.init(folder: path, sort: tab.sort, pinned: tab.pinned, cursorName: tab.cursorName,
                   thumbnails: tab.showsThumbnails, tree: tab.showsTree,
-                  treeOpen: TreeRules.relativePaths(tab.treeOpen, in: path))
+                  treeOpen: TreeRules.relativePaths(tab.treeOpen, in: path), hidden: tab.showsHidden,
+                  ribbon: tab.showsRibbon)
     }
 
     /// A new tab (new id) for this saved place.
     public var tabState: TabState {
         TabState(folder: URL(filePath: folder, directoryHint: .isDirectory), sort: sort,
                  cursorName: cursorName, pinned: pinned, showsThumbnails: thumbnails, showsTree: tree,
-                 treeOpen: TreeRules.absolutePaths(treeOpen, in: folder))
+                 treeOpen: TreeRules.absolutePaths(treeOpen, in: folder), showsHidden: hidden,
+                 showsRibbon: ribbon)
     }
 }
 
@@ -82,6 +91,13 @@ public struct PaneSession: Sendable, Equatable {
 
     public static func home(_ home: URL) -> PaneSession {
         PaneSession(tabs: [], activeIndex: 0, home: home)
+    }
+
+    /// 037: every tab with Show Hidden Files `on` (an old session's window-wide value, FR-013).
+    func withHidden(_ on: Bool) -> PaneSession {
+        var copy = self
+        for index in copy.tabs.indices { copy.tabs[index].hidden = on }
+        return copy
     }
 }
 
@@ -108,6 +124,8 @@ public struct SessionState: Sendable, Equatable {
     public var left: PaneSession
     public var right: PaneSession
     public var activeSide: Side = .left
+    /// 037: the last-used Show Hidden Files, the value of a new tab that has no tab to take it from (FR-012, FR-013);
+    /// each saved tab has its own. An old session (no tab has its own) gives this to every tab.
     public var showHidden = false
     /// The left side's share of the width (013's `PaneSplit`).
     public var splitFraction = 0.5
@@ -159,6 +177,8 @@ public enum SessionCodec {
             "right": pane(state.right),
             "activeSide": side(state.activeSide),
             "showHidden": state.showHidden,
+            // 037 FR-013: tabs carry their own `hidden`; a file without this key is read as an old one.
+            "hiddenPerTab": true,
             "splitFraction": state.splitFraction,
             "terminalRows": state.terminalRows,
             "panesHidden": state.panesHidden,
@@ -191,6 +211,8 @@ public enum SessionCodec {
         ]
         if !tab.treeOpen.isEmpty { object["treeOpen"] = tab.treeOpen }
         if let name = tab.cursorName { object["cursorName"] = name }
+        if tab.hidden { object["hidden"] = true }
+        if tab.ribbon { object["ribbon"] = true }
         return object
     }
 
@@ -205,6 +227,12 @@ public enum SessionCodec {
         var state = SessionState(left: pane(object["left"], home: home), right: pane(object["right"], home: home))
         if let raw = object["activeSide"] as? String, let side = side(raw) { state.activeSide = side }
         if let value = boolean(object["showHidden"]) { state.showHidden = value }
+        // 037 FR-013: a session saved before Show Hidden Files was per tab (no tab has the key): every tab takes the
+        // window-wide value.
+        if boolean(object["hiddenPerTab"]) != true, !hasPerTabHidden(object["left"]), !hasPerTabHidden(object["right"]) {
+            state.left = state.left.withHidden(state.showHidden)
+            state.right = state.right.withHidden(state.showHidden)
+        }
         if let value = number(object["splitFraction"]), value.isFinite {
             state.splitFraction = min(max(value, splitRange.lowerBound), splitRange.upperBound)
         }
@@ -230,6 +258,12 @@ public enum SessionCodec {
         return PaneSession(tabs: tabs, activeIndex: integer(object["activeTab"]) ?? 0, home: home)
     }
 
+    /// Whether some tab of a pane's JSON has its own `hidden` key (037).
+    private static func hasPerTabHidden(_ raw: Any?) -> Bool {
+        guard let object = raw as? [String: Any], let tabs = object["tabs"] as? [Any] else { return false }
+        return tabs.contains { ($0 as? [String: Any])?["hidden"] != nil }
+    }
+
     private static func tab(_ raw: Any) -> TabSession? {
         guard let object = raw as? [String: Any], let folder = object["folder"] as? String,
               isAbsolutePath(folder) else { return nil }
@@ -244,7 +278,9 @@ public enum SessionCodec {
                           pinned: boolean(object["pinned"]) ?? false, cursorName: name,
                           thumbnails: boolean(object["thumbnails"]) ?? false,
                           tree: tree,
-                          treeOpen: (object["treeOpen"] as? [Any])?.compactMap { $0 as? String } ?? [])
+                          treeOpen: (object["treeOpen"] as? [Any])?.compactMap { $0 as? String } ?? [],
+                          hidden: boolean(object["hidden"]) ?? false,
+                          ribbon: boolean(object["ribbon"]) ?? false)
     }
 
     private static func frame(_ raw: Any?) -> SessionRect? {

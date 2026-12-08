@@ -125,7 +125,8 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
             then?(true)
         } catch SaveError.changedOnDisk {
             ask(L10n.tr("editor.changed.title", url.lastPathComponent), L10n.tr("editor.changed.text"),
-                [L10n.tr("conflict.overwrite"), L10n.tr("editor.reload"), L10n.tr("common.cancel")]) { [weak self] choice in
+                [L10n.tr("conflict.overwrite"), L10n.tr("editor.reload"), L10n.tr("common.cancel")],
+                tips: [L10n.tr("tip.editor.overwrite"), L10n.tr("tip.editor.reload")]) { [weak self] choice in
                 switch choice {
                 case 0: self?.save(force: true, then: then)
                 case 1:
@@ -136,7 +137,8 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
                 }
             }
         } catch SaveError.missing {
-            ask(L10n.tr("editor.missing.title", url.lastPathComponent), L10n.tr("editor.missing.text"), [L10n.tr("editor.saveAnyway"), L10n.tr("common.cancel")]) { [weak self] choice in
+            ask(L10n.tr("editor.missing.title", url.lastPathComponent), L10n.tr("editor.missing.text"), [L10n.tr("editor.saveAnyway"), L10n.tr("common.cancel")],
+                tips: [L10n.tr("tip.editor.saveAnyway")]) { [weak self] choice in
                 if choice == 0 { self?.save(force: true, then: then) } else { then?(false) }
             }
         } catch {
@@ -152,7 +154,8 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
     func confirmDiscard(_ done: @escaping (Bool) -> Void) {
         guard isDirty else { return done(true) }
         ask(L10n.tr("editor.discard.title", url.lastPathComponent), L10n.tr("editor.discard.text"),
-            [L10n.tr("keys.save"), L10n.tr("editor.dontSave"), L10n.tr("common.cancel")]) { [weak self] choice in
+            [L10n.tr("keys.save"), L10n.tr("editor.dontSave"), L10n.tr("common.cancel")],
+            tips: [L10n.tr("tip.editor.save"), L10n.tr("tip.editor.dontSave")]) { [weak self] choice in
             switch choice {
             case 0: self?.save(force: false, then: done) ?? done(false)
             case 1: done(true)
@@ -201,13 +204,18 @@ final class EditorViewController: ViewerViewController, NSTextStorageDelegate {
 
     // MARK: - Sheets
 
-    private func ask(_ title: String, _ text: String, _ buttons: [String], answer: @escaping (Int) -> Void) {
+    /// `tips`: the buttons' tooltips in order (038); the rest (Cancel, OK) keep their title and key.
+    private func ask(_ title: String, _ text: String, _ buttons: [String], tips: [String] = [],
+                     answer: @escaping (Int) -> Void) {
         guard let window = view.window else { return answer(buttons.count - 1) }
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = text
         for button in buttons { alert.addButton(withTitle: button) }
         if buttons.count == 3 { alert.buttons[2].keyEquivalent = "\u{1b}" }
+        for (index, button) in alert.buttons.enumerated() {
+            if index < tips.count { button.setTip(tips[index]) } else { button.setStandardTip() }
+        }
         alert.beginSheetModal(for: window) { response in
             MainActor.assumeIsolated { answer(response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue) }
         }
