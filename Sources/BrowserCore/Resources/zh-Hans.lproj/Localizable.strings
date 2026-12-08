@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "显示缩略图行";
 "tip.ribbon.preview" = "连按两次以在整个屏幕上显示图片";
 "tip.ribbon.strip" = "点按项目以将光标移到该处；连按两次以打开";
+"ribbon.ax.zoom" = "缩放";
+"ribbon.zoomIn" = "放大";
+"ribbon.zoomOut" = "缩小";
+"tip.ribbon.zoom" = "缩放图片；拖移或滚动以移动，捏合以缩放";
+"tip.ribbon.zoomIn" = "放大图片";
+"tip.ribbon.zoomOut" = "缩小图片";

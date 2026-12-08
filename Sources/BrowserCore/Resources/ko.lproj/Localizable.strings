@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "미리보기 이미지 줄 보기";
 "tip.ribbon.preview" = "이중 클릭하여 사진을 화면 전체에 표시";
 "tip.ribbon.strip" = "항목을 클릭하면 커서가 이동하고, 이중 클릭하면 열립니다";
+"ribbon.ax.zoom" = "확대/축소";
+"ribbon.zoomIn" = "확대";
+"ribbon.zoomOut" = "축소";
+"tip.ribbon.zoom" = "사진을 확대/축소합니다. 드래그하거나 스크롤하여 이동하고, 핀치하여 확대/축소합니다";
+"tip.ribbon.zoomIn" = "사진을 크게 보기";
+"tip.ribbon.zoomOut" = "사진을 작게 보기";

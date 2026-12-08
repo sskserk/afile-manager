@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "Toon de rij miniaturen";
 "tip.ribbon.preview" = "Dubbelklik om de afbeelding op het hele scherm te tonen";
 "tip.ribbon.strip" = "Klik op een onderdeel om de cursor erheen te zetten; dubbelklik om het te openen";
+"ribbon.ax.zoom" = "Zoom";
+"ribbon.zoomIn" = "Zoom in";
+"ribbon.zoomOut" = "Zoom uit";
+"tip.ribbon.zoom" = "Zoom de afbeelding; sleep of scrol om haar te verplaatsen, knijp om te zoomen";
+"tip.ribbon.zoomIn" = "Maak de afbeelding groter";
+"tip.ribbon.zoomOut" = "Maak de afbeelding kleiner";

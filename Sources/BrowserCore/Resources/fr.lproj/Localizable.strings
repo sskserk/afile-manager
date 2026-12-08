@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "Afficher la rangée de vignettes";
 "tip.ribbon.preview" = "Double-cliquez pour afficher l’image sur tout l’écran";
 "tip.ribbon.strip" = "Cliquez sur un élément pour y placer le curseur ; double-cliquez pour l’ouvrir";
+"ribbon.ax.zoom" = "Zoom";
+"ribbon.zoomIn" = "Agrandir";
+"ribbon.zoomOut" = "Réduire";
+"tip.ribbon.zoom" = "Zoomer sur l’image ; faites-la glisser ou défiler pour la déplacer, pincez pour zoomer";
+"tip.ribbon.zoomIn" = "Agrandir l’image";
+"tip.ribbon.zoomOut" = "Réduire l’image";

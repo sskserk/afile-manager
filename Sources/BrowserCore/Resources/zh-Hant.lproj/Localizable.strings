@@ -1377,3 +1377,9 @@
 "tip.ribbon.showRibbon" = "顯示縮覽圖列";
 "tip.ribbon.preview" = "按兩下以在整個螢幕上顯示圖片";
 "tip.ribbon.strip" = "按一下項目以將游標移到該處；按兩下以打開";
+"ribbon.ax.zoom" = "縮放";
+"ribbon.zoomIn" = "放大";
+"ribbon.zoomOut" = "縮小";
+"tip.ribbon.zoom" = "縮放圖片；拖移或捲動以移動，捏合以縮放";
+"tip.ribbon.zoomIn" = "放大圖片";
+"tip.ribbon.zoomOut" = "縮小圖片";

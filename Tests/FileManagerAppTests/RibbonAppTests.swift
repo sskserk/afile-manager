@@ -403,6 +403,123 @@ struct RibbonAppTests {
         ScreenGuard.expectNothingOnScreen()
     }
 
+    // MARK: 040: the full screen's zoom slider
+
+    /// 040 SC-001, SC-002, SC-004: the slider, the steps, Fit and 100% give the zooms; a larger picture pans within its
+    /// edges, a smaller one stays centred; the next item opens fitted (after 1, at 100%); the zoom band stays when the
+    /// ribbon hides.
+    @Test func fullScreenZoomSliderStepsPanAndReset() async throws {
+        let restore = offscreenFullScreen()
+        defer { restore() }
+        let rig = try await rig()
+        defer { rig.close() }
+        let pane = rig.controller.left
+        pane.toggleRibbonHere()
+        pane.model.moveCursor(to: try row(pane, "pic0001.png"))
+        rig.controller.ribbonFullScreenCommand(nil)
+        let full = try #require(pane.ribbonFullScreen)
+        let view = full.content
+        let canvas = view.canvas
+        view.layoutSubtreeIfNeeded()
+        await rig.wait { canvas.facts?.pixelWidth == 301 }
+        #expect(canvas.allowsZoom && !pane.ribbon.preview.allowsZoom, "the tab's preview doesn't zoom (FR-021)")
+        // The zoom group at the ribbon band's right end; the tiles stop before it (FR-001).
+        #expect(view.zoomBand.frame == NSRect(x: 1280 - 260, y: 800 - RibbonRules.stripHeight, width: 260,
+                                              height: RibbonRules.stripHeight))
+        #expect(view.scroll.frame.width == CGFloat(1020))
+        #expect(view.zoomSlider.toolTip == RibbonText.zoomTip && view.zoomInButton.toolTip == RibbonText.zoomInTip)
+        // Fit: a 301 × 200 picture isn't enlarged, so Fit is 100%; the slider shows it (FR-002).
+        #expect(canvas.zoomMode == .fit && canvas.zoom == 1 && view.zoomLabel.stringValue == RibbonText.percent(1))
+        #expect(view.fitButton.state == .on && view.actualButton.state == .off)
+        #expect(abs(view.zoomSlider.doubleValue - RibbonZoom.sliderValue(for: 1)) < 1e-9)
+        #expect(!canvas.canPan && canvas.contentRect == NSRect(x: 490, y: 300, width: 301, height: 200))
+        // The large icon steps in; neither Fit nor 100% is on (FR-003, FR-004).
+        SheetDriver.press(view.zoomInButton)
+        #expect(canvas.zoomMode == .zoom(1.5) && view.fitButton.state == .off && view.actualButton.state == .off)
+        #expect(view.zoomLabel.stringValue == RibbonText.percent(1.5))
+        // The slider zooms around the centre.
+        view.zoomSlider.doubleValue = RibbonZoom.sliderValue(for: 6)
+        _ = view.zoomSlider.sendAction(view.zoomSlider.action, to: view.zoomSlider.target)
+        #expect(abs(canvas.zoom - 6) < 1e-6)
+        var rect = canvas.contentRect
+        #expect(rect.size == NSSize(width: 1806, height: 1200) && abs(rect.midX - 640) <= 1 && abs(rect.midY - 400) <= 1)
+        // Panning stops at the edges (FR-012, SC-002).
+        #expect(canvas.canPan)
+        canvas.pan(dx: 10_000, dy: 10_000)
+        rect = canvas.contentRect
+        #expect(rect.minX == 0 && rect.minY == 0)
+        canvas.pan(dx: -10_000, dy: -10_000)
+        rect = canvas.contentRect
+        #expect(rect.maxX == 1280 && rect.maxY == 800)
+        // − steps out, 0 fits again, centred.
+        view.keyDown(with: try key(27, "-"))
+        #expect(canvas.zoomMode == .zoom(4))
+        view.keyDown(with: try key(29, "0"))
+        #expect(canvas.zoomMode == .fit && canvas.contentRect == NSRect(x: 490, y: 300, width: 301, height: 200))
+        // ⌘= zooms through the key equivalent; the next item opens fitted (FR-014).
+        #expect(view.performKeyEquivalent(with: try key(24, "=", [.command])))
+        #expect(canvas.zoomMode == .zoom(1.5))
+        view.keyDown(with: try arrow(124))
+        #expect(pane.model.cursorRow?.entry?.name == "pic0002.png" && canvas.zoomMode == .fit)
+        #expect(view.fitButton.state == .on)
+        // A step before the next picture has loaded still applies (nothing drawn yet).
+        view.keyDown(with: try key(24, "="))
+        #expect(canvas.zoomMode == .zoom(1.5))
+        view.keyDown(with: try key(29, "0"))
+        // After 1, the next item opens at 100%.
+        view.keyDown(with: try key(18, "1"))
+        view.keyDown(with: try arrow(124))
+        #expect(pane.model.cursorRow?.entry?.name == "pic0003.png" && canvas.zoomMode == .actualSize)
+        #expect(view.actualButton.state == .on && view.fitButton.state == .off)
+        // R hides the tiles; the zoom group keeps a small band of its own at the bottom right (FR-006).
+        view.keyDown(with: try key(15, "r"))
+        view.layoutSubtreeIfNeeded()
+        #expect(view.ribbonBand.isHidden && !view.zoomBand.isHidden)
+        #expect(view.zoomBand.frame == NSRect(x: 1280 - 260 - 12, y: 800 - 40 - 12, width: 260, height: 40))
+        #expect(view.zoomBand.alpha > 0)
+        // VoiceOver's increment steps the zoom (FR-005).
+        await rig.wait { canvas.facts?.pixelWidth == 303 }
+        #expect(view.zoomSlider.accessibilityPerformIncrement())
+        #expect(canvas.zoomMode == .zoom(1.5))
+        full.close()
+        ScreenGuard.expectNothingOnScreen()
+    }
+
+    /// 040 FR-013, FR-017, SC-003: a PDF's 100% is its page in points; Fit fills the screen; a zoomed page asks for a
+    /// sharper preview, up to the documents' cap.
+    @Test func fullScreenZoomOfAPDFUsesItsPageAndRendersSharper() async throws {
+        let restore = offscreenFullScreen()
+        defer { restore() }
+        let rig = try await rig(pictures: 0)
+        defer { rig.close() }
+        try ThumbnailAppTests.writePDF(rig.start.appending(path: "book.pdf"), pages: 2)
+        let page = RibbonImageLoader.pdfPageSize(rig.start.appending(path: "book.pdf"))
+        #expect(page?.width == 200 && page?.height == 300)
+        #expect(RibbonImageLoader.pdfPageSize(rig.start.appending(path: "notes.txt")) == nil)
+        let pane = rig.controller.left
+        pane.model.refresh()
+        await rig.wait { pane.model.rows.contains { $0.entry?.name == "book.pdf" } }
+        pane.toggleRibbonHere()
+        pane.model.moveCursor(to: try row(pane, "book.pdf"))
+        rig.controller.ribbonFullScreenCommand(nil)
+        let full = try #require(pane.ribbonFullScreen)
+        let canvas = full.content.canvas
+        full.content.layoutSubtreeIfNeeded()
+        await rig.wait(10) { canvas.facts?.pageWidth == 200 }
+        #expect(canvas.facts?.pageHeight == 300)
+        // Fit fills the screen's height (a page may be enlarged to fit).
+        #expect(canvas.contentRect.height == 800 && abs(canvas.zoom - 800.0 / 300) < 1e-6)
+        full.content.perform(.actualSize)
+        #expect(canvas.contentRect.size == NSSize(width: 200, height: 300))
+        canvas.zoom(to: 8)
+        let scale = Double(full.window.backingScaleFactor)
+        let wanted = min(RibbonRules.previewPixels(side: 2400, scale: scale), RibbonRules.maxDocumentPixels)
+        await rig.wait(15) { (canvas.picture?.pixels ?? 0) >= wanted }
+        #expect((canvas.picture?.pixels ?? 0) >= wanted && (canvas.picture?.pixels ?? 0) <= RibbonRules.maxDocumentPixels)
+        full.close()
+        ScreenGuard.expectNothingOnScreen()
+    }
+
     // MARK: SC-004: 1,000 pictures
 
     @Test func aThousandPicturesStayResponsive() async throws {
