@@ -128,3 +128,18 @@ import Testing
         #expect(AppearanceSettingsStore.keys.allSatisfy { store.object(forKey: $0) == nil })
     }
 }
+
+/// 044: Graphite's lighter cursor bar and stone marked rows.
+@Suite struct GraphiteMarksTests {
+    @Test func graphitesListColours() throws {
+        let c = try #require(AppThemes.theme(id: "graphite")?.colors)
+        #expect(c.cursor == 0x737983 && c.cursorText == 0xFFFFFF)
+        #expect(c.marked == 0x5A4026 && c.markedRow == 0xEAE3D6 && c.markedOnCursor == 0xF6E3C8)
+        #expect(c.accent == 0x4A4F57, "FR-006: the window's accent stays")
+    }
+
+    @Test func onlyGraphiteSetsTheNewRoles() {
+        let setting = AppThemes.all.filter { $0.colors?.markedRow != nil || $0.colors?.markedOnCursor != nil }
+        #expect(setting.map(\.id) == ["graphite"])
+    }
+}

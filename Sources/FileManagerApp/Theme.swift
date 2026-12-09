@@ -77,12 +77,14 @@ enum Theme {
     static let listSecondary = role("secondary", fallback: .secondaryLabelColor) { hex($0.listSecondary) }
     static let listTertiary = role("tertiary", fallback: .tertiaryLabelColor) { hex($0.listSecondary).withAlphaComponent(0.7) }
     static let marked = role("marked", fallback: .systemBlue) { hex($0.marked) }
+    /// A marked row's background: the theme's own (044), else the marked colour as a tint.
     static let markedTint = role("markedTint", fallback: NSColor.systemBlue.withAlphaComponent(0.16)) {
-        hex($0.marked).withAlphaComponent(0.16)
+        $0.markedRow.map(hex) ?? hex($0.marked).withAlphaComponent(0.16)
     }
-    /// A marked name on the cursor bar: the cursor's text tinted towards the marked colour.
+    /// A marked name on the cursor bar: the theme's own (044), else the cursor's text tinted towards the marked colour.
     static let markedOnCursor = role("markedOnCursor", fallback: NSColor(srgbRed: 0.80, green: 0.90, blue: 1, alpha: 1)) {
-        hex($0.cursorText).blended(withFraction: 0.35, of: hex($0.marked)) ?? hex($0.cursorText)
+        if let own = $0.markedOnCursor { return hex(own) }
+        return hex($0.cursorText).blended(withFraction: 0.35, of: hex($0.marked)) ?? hex($0.cursorText)
     }
     static let cursorText = role("cursorText", fallback: .alternateSelectedControlTextColor) { hex($0.cursorText) }
     static let cursorSecondary = role("cursorSecondary",

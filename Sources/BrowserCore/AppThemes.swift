@@ -30,10 +30,16 @@ public struct AppTheme: Sendable, Equatable, Identifiable {
         public var chip: UInt32
         /// Tab marker, pane command buttons, focus.
         public var accent: UInt32
+        /// 044: a marked row's own background (nil: the marked colour as a 16 % tint).
+        public var markedRow: UInt32?
+        /// 044: a marked name on the cursor bar (nil: the cursor text blended towards the marked colour).
+        public var markedOnCursor: UInt32?
 
         public init(listBackground: UInt32, listZebra: UInt32, listText: UInt32, listSecondary: UInt32, marked: UInt32,
                     cursor: UInt32, cursorText: UInt32, bar: UInt32, strip: UInt32, row: UInt32, field: UInt32,
-                    chip: UInt32, accent: UInt32) {
+                    chip: UInt32, accent: UInt32, markedRow: UInt32? = nil, markedOnCursor: UInt32? = nil) {
+            self.markedRow = markedRow
+            self.markedOnCursor = markedOnCursor
             self.listBackground = listBackground
             self.listZebra = listZebra
             self.listText = listText
@@ -104,6 +110,14 @@ public enum AppThemes {
                         chip: chip, accent: accent ?? cursor)
     }
 
+    /// 044: a marked row's own background and a marked name's colour on the cursor bar.
+    private static func marks(_ base: AppTheme.Colors, row: UInt32, onCursor: UInt32) -> AppTheme.Colors {
+        var colors = base
+        colors.markedRow = row
+        colors.markedOnCursor = onCursor
+        return colors
+    }
+
     /// A dark theme's window around a light list (FR-004).
     private static func lightList(_ base: AppTheme.Colors, bg: UInt32, zebra: UInt32, text: UInt32, dim: UInt32,
                                   marked: UInt32) -> AppTheme.Colors {
@@ -125,9 +139,11 @@ public enum AppThemes {
         theme("solarized", name: "Solarized Light", .light, .light,
               c(0xFDF6E3, 0xF6EFDA, 0x36474D, 0x586E75, 0xB04012, 0x268BD2, 0xFDF6E3,
                 bar: 0xEEE8D5, field: 0xFDF6E3, chip: 0xFDF6E3)),
+        // 044: a lighter slate cursor bar; marked rows in warm stone with brown names.
         theme("graphite", key: "theme.app.graphite", .light, .light,
-              c(0xFAFAFA, 0xF2F2F3, 0x222226, 0x5C5C63, 0xB4321F, 0x4A4F57, 0xFFFFFF,
-                bar: 0xE4E4E6, field: 0xFFFFFF, chip: 0xFAFAFA)),
+              marks(c(0xFAFAFA, 0xF2F2F3, 0x222226, 0x5C5C63, 0x5A4026, 0x737983, 0xFFFFFF,
+                      bar: 0xE4E4E6, field: 0xFFFFFF, chip: 0xFAFAFA, accent: 0x4A4F57),
+                    row: 0xEAE3D6, onCursor: 0xF6E3C8)),
         theme("sage", key: "theme.app.sage", .light, .light,
               c(0xF3F6F1, 0xEAF0E6, 0x1F2A22, 0x4E5E52, 0xA2461B, 0x3C7A57, 0xFFFFFF,
                 bar: 0xDFE7DA, field: 0xFFFFFF, chip: 0xF3F6F1)),
