@@ -3,7 +3,7 @@ import BrowserCore
 @preconcurrency import SwiftTerm
 
 /// The app's Settings window (014): a standard toolbar-style settings window with the General pane
-/// (015) first, then Terminal (contracts/settings-ui.md). Created when Settings… is chosen and
+/// (015) first, then Appearance (043), then Terminal (contracts/settings-ui.md). Created when Settings… is chosen and
 /// released when closed, so its preview terminal exists only while it is open. Its position is not
 /// saved. The window's title follows the selected pane.
 @MainActor
@@ -25,12 +25,18 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         general.toolTip = L10n.tr("tip.settings.general")
         general.image = NSImage(systemSymbolName: "gearshape", accessibilityDescription: L10n.tr("settings.general"))
         tabs.addTabViewItem(general)
+        // 043: Appearance, between General and Terminal.
+        let appearance = NSTabViewItem(viewController: AppearanceSettingsViewController())
+        appearance.label = L10n.tr("settings.appearance")
+        appearance.toolTip = L10n.tr("tip.settings.appearance")
+        appearance.image = NSImage(systemSymbolName: "paintpalette", accessibilityDescription: L10n.tr("settings.appearance"))
+        tabs.addTabViewItem(appearance)
         let terminal = NSTabViewItem(viewController: TerminalSettingsViewController())
         terminal.label = L10n.tr("keys.terminal")
         terminal.toolTip = L10n.tr("tip.settings.terminal")
         terminal.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: L10n.tr("keys.terminal"))
         tabs.addTabViewItem(terminal)
-        tabs.selectedTabViewItemIndex = pane == .terminal ? 1 : 0
+        tabs.selectedTabViewItemIndex = SettingsPane.allCases.firstIndex(of: pane) ?? 0
 
         let window = SettingsWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
@@ -70,7 +76,9 @@ final class SettingsTabsController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         guard let item = tabViewItem else { return }
-        onPaneChange?(item.viewController is TerminalSettingsViewController ? .terminal : .general)
+        let pane: SettingsPane = item.viewController is TerminalSettingsViewController ? .terminal
+            : item.viewController is AppearanceSettingsViewController ? .appearance : .general
+        onPaneChange?(pane)
     }
 }
 

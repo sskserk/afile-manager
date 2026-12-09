@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "Zoom the picture; drag or scroll it to move it, pinch to zoom";
 "tip.ribbon.zoomIn" = "Make the picture larger";
 "tip.ribbon.zoomOut" = "Make the picture smaller";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "System Light";
+"theme.app.systemDark" = "System Dark";
+"theme.app.paper" = "Paper";
+"theme.app.graphite" = "Graphite";
+"theme.app.sage" = "Sage";
+"theme.app.midnight" = "Midnight";
+"theme.app.amber" = "Amber";
+"theme.app.phosphor" = "Green Phosphor";
+"theme.app.contrast" = "High Contrast";
+"theme.app.lightList" = "%@, light list";
+"settings.appearance" = "Appearance";
+"tip.settings.appearance" = "Themes for the window and the file list";
+"settings.appearance.themes" = "Theme";
+"settings.appearance.themesNote" = "Colors for the file list, tabs and bars. Takes effect at once.";
+"settings.appearance.group.light" = "Light";
+"settings.appearance.group.dark" = "Dark";
+"settings.appearance.group.retro" = "Retro and accessibility";
+"settings.appearance.switching" = "When macOS switches light and dark:";
+"settings.appearance.follow" = "Follow macOS: one theme for light, one for dark";
+"settings.appearance.fixed" = "Always use the chosen theme";
+"settings.appearance.light" = "Light:";
+"settings.appearance.dark" = "Dark:";
+"settings.appearance.terminalNote" = "The terminal is styled on its own, in Settings › Terminal.";
+"tip.appearance.card" = "Use the %@ theme";
+"tip.appearance.follow" = "Switch themes when macOS switches light and dark";
+"tip.appearance.fixed" = "Keep one theme, whatever macOS uses";
+"tip.appearance.light" = "The theme while macOS is light";
+"tip.appearance.dark" = "The theme while macOS is dark";

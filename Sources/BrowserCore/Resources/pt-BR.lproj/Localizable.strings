@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "Ampliar ou reduzir a imagem; arraste ou role para movê-la, faça o gesto de pinça para ampliar";
 "tip.ribbon.zoomIn" = "Aumentar a imagem";
 "tip.ribbon.zoomOut" = "Diminuir a imagem";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "Sistema claro";
+"theme.app.systemDark" = "Sistema escuro";
+"theme.app.paper" = "Papel";
+"theme.app.graphite" = "Grafite";
+"theme.app.sage" = "Sálvia";
+"theme.app.midnight" = "Meia-noite";
+"theme.app.amber" = "Âmbar";
+"theme.app.phosphor" = "Fósforo verde";
+"theme.app.contrast" = "Alto contraste";
+"theme.app.lightList" = "%@, lista clara";
+"settings.appearance" = "Aparência";
+"tip.settings.appearance" = "Temas de cores para a janela e a lista de arquivos";
+"settings.appearance.themes" = "Tema";
+"settings.appearance.themesNote" = "Cores da lista de arquivos, abas e barras. Vale na hora.";
+"settings.appearance.group.light" = "Claro";
+"settings.appearance.group.dark" = "Escuro";
+"settings.appearance.group.retro" = "Retrô e acessibilidade";
+"settings.appearance.switching" = "Quando o macOS alterna entre claro e escuro:";
+"settings.appearance.follow" = "Seguir o macOS: um tema para claro, outro para escuro";
+"settings.appearance.fixed" = "Sempre usar o tema escolhido";
+"settings.appearance.light" = "Claro:";
+"settings.appearance.dark" = "Escuro:";
+"settings.appearance.terminalNote" = "O terminal tem estilo próprio, em Ajustes › Terminal.";
+"tip.appearance.card" = "Usar o tema %@";
+"tip.appearance.follow" = "Trocar de tema quando o macOS alterna entre claro e escuro";
+"tip.appearance.fixed" = "Manter um tema, seja qual for o modo do macOS";
+"tip.appearance.light" = "O tema enquanto o macOS está claro";
+"tip.appearance.dark" = "O tema enquanto o macOS está escuro";

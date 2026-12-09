@@ -385,6 +385,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     }
 
     private func applySettings() {
+        // 043: Settings › Appearance (a no-op unless its keys changed).
+        Theme.apply()
         applyNameSettings()
         let settings = TerminalSettingsStore.load(from: UserDefaults.standard)
         guard shell.terminal.apply(settings) else { return }

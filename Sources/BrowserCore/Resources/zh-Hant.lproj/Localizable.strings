@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "縮放圖片；拖移或捲動以移動，捏合以縮放";
 "tip.ribbon.zoomIn" = "放大圖片";
 "tip.ribbon.zoomOut" = "縮小圖片";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "系統淺色";
+"theme.app.systemDark" = "系統深色";
+"theme.app.paper" = "紙張";
+"theme.app.graphite" = "石墨";
+"theme.app.sage" = "鼠尾草";
+"theme.app.midnight" = "午夜";
+"theme.app.amber" = "琥珀";
+"theme.app.phosphor" = "綠色螢光";
+"theme.app.contrast" = "高對比";
+"theme.app.lightList" = "%@，淺色列表";
+"settings.appearance" = "外觀";
+"tip.settings.appearance" = "視窗和檔案列表的顏色主題";
+"settings.appearance.themes" = "主題";
+"settings.appearance.themesNote" = "檔案列表、標籤頁和列的顏色。立即生效。";
+"settings.appearance.group.light" = "淺色";
+"settings.appearance.group.dark" = "深色";
+"settings.appearance.group.retro" = "復古與輔助使用";
+"settings.appearance.switching" = "當 macOS 切換淺色和深色時：";
+"settings.appearance.follow" = "跟隨 macOS：淺色一個主題，深色一個主題";
+"settings.appearance.fixed" = "一律使用所選主題";
+"settings.appearance.light" = "淺色：";
+"settings.appearance.dark" = "深色：";
+"settings.appearance.terminalNote" = "終端機的樣式另外設定，請見「設定 › 終端機」。";
+"tip.appearance.card" = "使用「%@」主題";
+"tip.appearance.follow" = "macOS 切換淺色和深色時切換主題";
+"tip.appearance.fixed" = "無論 macOS 用什麼模式，都保持一個主題";
+"tip.appearance.light" = "macOS 為淺色時的主題";
+"tip.appearance.dark" = "macOS 為深色時的主題";

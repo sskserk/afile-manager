@@ -28,6 +28,47 @@ final class PaneTableView: NSTableView {
     /// A file drag left this list or ended (005: clears the once-per-hover explanation).
     var onFileDragLeft: (() -> Void)?
 
+    /// 043: under a theme, the list's ground and the zebra rows continued below the last row (036), in the theme's
+    /// colours; macOS's alternating colours under System Light / Dark.
+    override func drawBackground(inClipRect clipRect: NSRect) {
+        guard Theme.colors(for: effectiveAppearance) != nil else { return super.drawBackground(inClipRect: clipRect) }
+        Theme.listBackground.setFill()
+        clipRect.fill()
+        let step = rowHeight + intercellSpacing.height
+        guard step > 0 else { return }
+        Theme.listZebra.setFill()
+        var row = 0
+        var top: CGFloat = 0
+        if numberOfRows > 0 {
+            // Real rows draw their own ground; stripes continue after the last one.
+            let last = rect(ofRow: numberOfRows - 1)
+            top = last.maxY
+            row = numberOfRows
+        }
+        if top < clipRect.minY {
+            let skipped = Int(((clipRect.minY - top) / step).rounded(.down))
+            top += CGFloat(skipped) * step
+            row += skipped
+        }
+        while top < clipRect.maxY {
+            if row % 2 == 1 { NSRect(x: clipRect.minX, y: top, width: clipRect.width, height: step).fill() }
+            top += step
+            row += 1
+        }
+    }
+
+    /// 043 FR-005: Follow macOS may switch between a retro (monospaced) theme and another one with the system's
+    /// appearance: the rows on screen are styled again in the other font.
+    private var monospacedList = false
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        let mono = Theme.theme(for: effectiveAppearance).monospacedList
+        guard mono != monospacedList else { return }
+        monospacedList = mono
+        Theme.restyle(self)
+    }
+
     // 006: selection keys and clicks (contracts/selection-ui.md).
     /// Space (`false`) / Insert (`true`).
     var onToggleSelection: ((_ advance: Bool) -> Void)?

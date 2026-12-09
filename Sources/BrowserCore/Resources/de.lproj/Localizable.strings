@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "Das Bild zoomen; zum Verschieben ziehen oder scrollen, zum Zoomen zusammenziehen";
 "tip.ribbon.zoomIn" = "Das Bild vergrößern";
 "tip.ribbon.zoomOut" = "Das Bild verkleinern";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "System hell";
+"theme.app.systemDark" = "System dunkel";
+"theme.app.paper" = "Papier";
+"theme.app.graphite" = "Graphit";
+"theme.app.sage" = "Salbei";
+"theme.app.midnight" = "Mitternacht";
+"theme.app.amber" = "Bernstein";
+"theme.app.phosphor" = "Grüner Phosphor";
+"theme.app.contrast" = "Hoher Kontrast";
+"theme.app.lightList" = "%@, helle Liste";
+"settings.appearance" = "Darstellung";
+"tip.settings.appearance" = "Farbthemen für das Fenster und die Dateiliste";
+"settings.appearance.themes" = "Thema";
+"settings.appearance.themesNote" = "Farben für Dateiliste, Tabs und Leisten. Wirkt sofort.";
+"settings.appearance.group.light" = "Hell";
+"settings.appearance.group.dark" = "Dunkel";
+"settings.appearance.group.retro" = "Retro und Barrierefreiheit";
+"settings.appearance.switching" = "Wenn macOS zwischen hell und dunkel wechselt:";
+"settings.appearance.follow" = "macOS folgen: ein Thema für hell, eines für dunkel";
+"settings.appearance.fixed" = "Immer das gewählte Thema verwenden";
+"settings.appearance.light" = "Hell:";
+"settings.appearance.dark" = "Dunkel:";
+"settings.appearance.terminalNote" = "Das Terminal hat eigene Einstellungen, unter Einstellungen › Terminal.";
+"tip.appearance.card" = "Thema %@ verwenden";
+"tip.appearance.follow" = "Themen wechseln, wenn macOS zwischen hell und dunkel wechselt";
+"tip.appearance.fixed" = "Ein Thema behalten, egal was macOS verwendet";
+"tip.appearance.light" = "Das Thema, solange macOS hell ist";
+"tip.appearance.dark" = "Das Thema, solange macOS dunkel ist";

@@ -114,7 +114,8 @@ public struct PanelSession: Sendable, Equatable {
 
 /// The Settings window's pane (015 extension): the one shown when Settings next opens.
 public enum SettingsPane: String, Sendable, Equatable, CaseIterable {
-    case general, terminal
+    /// 043: Appearance sits between General and Terminal.
+    case general, appearance, terminal
 }
 
 /// Everything restored at launch (spec restore table, "Yes" rows).

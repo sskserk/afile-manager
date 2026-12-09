@@ -285,43 +285,36 @@ final class EntryCellView: NSTableCellView {
         detailField?.isHidden = !two
     }
 
-    /// The light blue used on the cursor row's accent highlight.
-    private static let markedOnHighlight = NSColor(srgbRed: 0.80, green: 0.90, blue: 1, alpha: 1)
-
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet { applyStyle() }
     }
 
+    /// 043: colours from the theme (macOS's own under System Light / Dark), font from the theme (retro: monospaced).
     func applyStyle() {
         guard let text = textField else { return }
         let onHighlight = backgroundStyle == .emphasized
         if marked {
-            text.textColor = onHighlight ? Self.markedOnHighlight : .systemBlue
+            text.textColor = onHighlight ? Theme.markedOnCursor : Theme.marked
         } else if broken {
             text.textColor = .systemRed
         } else {
             if isAttributeColumn {
-                text.textColor = onHighlight
-                    ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75)
-                    : (dimmed ? .tertiaryLabelColor : .secondaryLabelColor)
+                text.textColor = onHighlight ? Theme.cursorSecondary : (dimmed ? Theme.listTertiary : Theme.listSecondary)
             } else {
-                text.textColor = dimmed ? .secondaryLabelColor : .labelColor
+                text.textColor = onHighlight ? Theme.cursorText : (dimmed ? Theme.listSecondary : Theme.listText)
             }
         }
         if isNameColumn {
-            text.font = .systemFont(ofSize: NSFont.systemFontSize, weight: marked ? .semibold : .regular)
+            text.font = Theme.listFont(size: NSFont.systemFontSize, weight: marked ? .semibold : .regular,
+                                       for: effectiveAppearance)
         }
         // 035: the item count is quiet too.
         if let count = countField {
-            count.textColor = onHighlight
-                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75)
-                : (dimmed ? .tertiaryLabelColor : .secondaryLabelColor)
+            count.textColor = onHighlight ? Theme.cursorSecondary : (dimmed ? Theme.listTertiary : Theme.listSecondary)
         }
         // 033: the second line is quieter than the name, like the attribute columns.
         if let detail = detailField {
-            detail.textColor = onHighlight
-                ? NSColor.alternateSelectedControlTextColor.withAlphaComponent(0.75)
-                : (dimmed ? .tertiaryLabelColor : .secondaryLabelColor)
+            detail.textColor = onHighlight ? Theme.cursorSecondary : (dimmed ? Theme.listTertiary : Theme.listSecondary)
         }
     }
 }
@@ -344,14 +337,24 @@ final class EntryRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard showsCursor else { return }
-        super.drawSelection(in: dirtyRect)
+        // 043: the theme's cursor bar; macOS's own under System Light / Dark.
+        guard let cursor = Theme.cursor(for: effectiveAppearance) else { return super.drawSelection(in: dirtyRect) }
+        cursor.setFill()
+        bounds.fill()
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
-        super.drawBackground(in: dirtyRect)
+        if Theme.colors(for: effectiveAppearance) != nil, let table = superview as? NSTableView {
+            // 043: the theme's zebra rows (036), in place of macOS's alternating colours.
+            let row = table.row(for: self)
+            (row >= 0 && row % 2 == 1 ? Theme.listZebra : Theme.listBackground).setFill()
+            bounds.fill()
+        } else {
+            super.drawBackground(in: dirtyRect)
+        }
         guard marked, !drawsCursor else { return }
-        // Light blue tint for selected rows.
-        NSColor.systemBlue.withAlphaComponent(0.16).setFill()
+        // A tint for selected rows.
+        Theme.markedTint.setFill()
         bounds.fill()
     }
 }

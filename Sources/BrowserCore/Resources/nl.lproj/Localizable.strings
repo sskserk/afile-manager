@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "Zoom de afbeelding; sleep of scrol om haar te verplaatsen, knijp om te zoomen";
 "tip.ribbon.zoomIn" = "Maak de afbeelding groter";
 "tip.ribbon.zoomOut" = "Maak de afbeelding kleiner";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "Systeem licht";
+"theme.app.systemDark" = "Systeem donker";
+"theme.app.paper" = "Papier";
+"theme.app.graphite" = "Grafiet";
+"theme.app.sage" = "Salie";
+"theme.app.midnight" = "Middernacht";
+"theme.app.amber" = "Amber";
+"theme.app.phosphor" = "Groene fosfor";
+"theme.app.contrast" = "Hoog contrast";
+"theme.app.lightList" = "%@, lichte lijst";
+"settings.appearance" = "Weergave";
+"tip.settings.appearance" = "Kleurthema's voor het venster en de bestandslijst";
+"settings.appearance.themes" = "Thema";
+"settings.appearance.themesNote" = "Kleuren voor de bestandslijst, tabbladen en balken. Werkt meteen.";
+"settings.appearance.group.light" = "Licht";
+"settings.appearance.group.dark" = "Donker";
+"settings.appearance.group.retro" = "Retro en toegankelijkheid";
+"settings.appearance.switching" = "Als macOS wisselt tussen licht en donker:";
+"settings.appearance.follow" = "macOS volgen: één thema voor licht, één voor donker";
+"settings.appearance.fixed" = "Altijd het gekozen thema gebruiken";
+"settings.appearance.light" = "Licht:";
+"settings.appearance.dark" = "Donker:";
+"settings.appearance.terminalNote" = "De terminal heeft eigen instellingen, in Instellingen › Terminal.";
+"tip.appearance.card" = "Thema %@ gebruiken";
+"tip.appearance.follow" = "Van thema wisselen als macOS wisselt tussen licht en donker";
+"tip.appearance.fixed" = "Eén thema houden, wat macOS ook gebruikt";
+"tip.appearance.light" = "Het thema als macOS licht is";
+"tip.appearance.dark" = "Het thema als macOS donker is";
