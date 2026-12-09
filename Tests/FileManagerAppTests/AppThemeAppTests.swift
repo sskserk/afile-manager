@@ -90,6 +90,23 @@ struct AppThemeAppTests {
         #expect(missing.isEmpty, "Settings › Appearance: \(missing)")
     }
 
+    /// 044: Graphite's marked rows have their own background and name colour on the bar; other themes keep the tint.
+    @Test func graphiteMarkedRows() {
+        defer { reset() }
+        let store = ThemeStore()
+        AppearanceSettingsStore.save(AppearanceSettings(followsSystem: false, fixedID: "graphite"), to: store)
+        Theme.apply(from: store)
+        #expect(resolved(Theme.markedTint, light) == Theme.hex(0xEAE3D6))
+        #expect(resolved(Theme.markedOnCursor, light) == Theme.hex(0xF6E3C8))
+        #expect(resolved(Theme.marked, light) == Theme.hex(0x5A4026))
+        #expect(Theme.cursor(for: light) == Theme.hex(0x737983))
+
+        AppearanceSettingsStore.save(AppearanceSettings(followsSystem: false, fixedID: "paper"), to: store)
+        Theme.apply(from: store)
+        let paper = AppThemes.theme(id: "paper")!.colors!
+        #expect(resolved(Theme.markedTint, light) == resolved(Theme.hex(paper.marked).withAlphaComponent(0.16), light))
+    }
+
     /// FR-016: the Settings window opens on Appearance, between General and Terminal.
     @Test func settingsWindowHasTheAppearancePane() {
         #expect(SettingsPane.allCases == [.general, .appearance, .terminal])

@@ -287,6 +287,11 @@ final class ThemeCardButton: NSButton {
                    (0.5, Theme.hex(c.marked))]
                 : [(0.45, Theme.hex(c.listText)), (0.8, Theme.hex(c.listText)), (0.65, Theme.hex(c.listText)),
                    (0.4, Theme.hex(c.listSecondary))]
+            // 044: a marked row with its own background shows it behind the marked line.
+            if side == 0, let markedRow = c.markedRow {
+                Theme.hex(markedRow).setFill()
+                NSRect(x: window.minX, y: window.minY + 12 + 3 * 8 - 2.5, width: half, height: 8).fill()
+            }
             for (index, line) in lines.enumerated() {
                 let height: CGFloat = line.1 == Theme.hex(c.cursor) ? 6 : 3
                 let y = window.minY + 12 + CGFloat(index) * 8
