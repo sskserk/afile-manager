@@ -321,6 +321,7 @@ import Testing
     @Test func installsPrivateScriptsThatParse() throws {
         let tree = try TempTree()
         let folder = try ShellIntegration.install(in: tree.root)
+        #expect(folder.lastPathComponent.hasPrefix(ShellIntegration.folderPrefix))
         let attrs = try FileManager.default.attributesOfItem(atPath: folder.path)
         #expect((attrs[.posixPermissions] as? Int) == 0o700)
         for name in [ShellIntegration.zshenvName, ShellIntegration.bashrcName] {
@@ -352,12 +353,6 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: tree.root.path))
         ShellIntegration.remove(folder)
         #expect(!FileManager.default.fileExists(atPath: folder.path))
-        // Left over by a crash: removed at launch; other folders are kept.
-        let stale = try ShellIntegration.install(in: tree.root)
-        let other = try tree.folder("FileManager-other")
-        ShellIntegration.removeStale(in: tree.root)
-        #expect(!FileManager.default.fileExists(atPath: stale.path))
-        #expect(FileManager.default.fileExists(atPath: other.path))
     }
 
     func syntaxCheck(_ shell: String, _ file: URL) throws -> Int32 {

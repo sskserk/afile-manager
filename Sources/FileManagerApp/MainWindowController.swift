@@ -1855,6 +1855,8 @@ private final class TabMenuItem: NSMenuItem {
 extension MainWindowController {
     /// Wires the shell's reports to the panes and the layout.
     private func configureShell() {
+        // 042: the hooks go into the app's one run folder, beside the server items.
+        shell.tempRun = connections.run
         shell.activePaneFolder = { [weak self] in self.flatMap { Self.path(of: $0.activePane.model.folder) } }
         // Far: a `cd` typed in the shell moves the active pane, never the passive one.
         shell.onMovePane = { [weak self] folder in

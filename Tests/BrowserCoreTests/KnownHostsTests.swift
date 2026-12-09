@@ -47,18 +47,12 @@ import Testing
             == "/Users/u/.ssh/known_hosts")
     }
 
-    @Test func housekeepingFindsStaleRunsAndSockets() throws {
+    @Test func housekeepingFindsControlSockets() throws {
         let tree = try TempTree()
-        let stale = try tree.folder("afm-aaaaaaaa")
-        let current = try tree.folder("afm-bbbbbbbb")
-        try tree.folder("other-folder")
-        try tree.file("afm-notafolder")
-        try tree.file("c-111111", in: "afm-aaaaaaaa")
-        try tree.file("a-222222", in: "afm-aaaaaaaa")
-        try tree.file("k-111111", in: "afm-aaaaaaaa")
-        let found = SFTPHousekeeping.staleRunFolders(in: tree.root, current: current)
-        #expect(found.map(\.lastPathComponent) == [stale.lastPathComponent])
-        #expect(SFTPHousekeeping.controlSockets(in: stale).map(\.lastPathComponent) == ["c-111111"])
-        #expect(SFTPHousekeeping.staleRunFolders(in: tree.root, current: nil).count == 2)
+        let run = try tree.folder("abcdefgh")
+        try tree.file("c-111111", in: "abcdefgh")
+        try tree.file("a-222222", in: "abcdefgh")
+        try tree.file("k-111111", in: "abcdefgh")
+        #expect(SFTPHousekeeping.controlSockets(in: run).map(\.lastPathComponent) == ["c-111111"])
     }
 }

@@ -33,7 +33,7 @@ struct SFTPServerAppPathTests {
                                    store: FileSessionStore(folder: URL(filePath: folder + "/state"), fileName: ConnectionsBook.fileName))
             manager = ConnectionManager(book: book, secrets: InMemorySecretStore(),
                                         environment: LocalSSHServer.clientEnvironment(home: home),
-                                        temporaryFolder: folder,
+                                        run: AppTempRun(base: folder),
                                         askPassExecutable: LocalSSHServer.appExecutable ?? "/usr/bin/false", home: home)
             model = PaneModel(side: .left, startFolder: URL(filePath: folder, directoryHint: .isDirectory), watchFolders: false)
             tabs = PaneTabs(model: model)
@@ -116,7 +116,7 @@ struct SFTPServerAppPathTests {
         #expect((try? downloaded?.get()) != nil, "\(String(describing: downloaded))")
         #expect(try String(contentsOf: local, encoding: .utf8) == "read me")
 
-        // Closing the window: no ssh left, the run folder is gone.
+        // Closing the window: no ssh left, the manager's items are gone; quit (042) removes the run folder.
         let session = try #require(app.manager.connectedSession(connection.id))
         let control = session.paths.controlSocket
         let runFolder = session.paths.runFolder
@@ -124,6 +124,10 @@ struct SFTPServerAppPathTests {
         app.manager.closeAll()
         #expect(waitForExit(pids))
         #expect(LocalSSHServer.processes(containing: control).isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: control))
+        #expect(!FileManager.default.fileExists(atPath: runFolder + "/files"))
+        #expect(FileManager.default.fileExists(atPath: runFolder + "/" + AppTempRun.lockName))
+        app.manager.run.remove()
         #expect(!FileManager.default.fileExists(atPath: runFolder))
     }
 

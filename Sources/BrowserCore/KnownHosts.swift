@@ -73,33 +73,11 @@ public enum KnownHosts {
     }
 }
 
-/// The launch cleanup of a run that ended without closing its connections (research R3).
+/// The launch cleanup of a run that ended without closing its connections (research R3; 042 finds the folders).
 public enum SFTPHousekeeping {
-    public static let runFolderPrefix = "afm-"
-
-    /// The app's run folders under `tmp` other than `current`.
-    public static func staleRunFolders(in tmp: URL, current: URL?) -> [URL] {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: tmp.path(percentEncoded: false))) ?? []
-        let currentPath = current?.standardizedFileURL.path(percentEncoded: false)
-        return names.filter { $0.hasPrefix(runFolderPrefix) }.sorted().compactMap { name in
-            let url = tmp.appending(path: name, directoryHint: .isDirectory)
-            guard url.standardizedFileURL.path(percentEncoded: false) != currentPath else { return nil }
-            var isFolder: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isFolder),
-                  isFolder.boolValue, isOwnedByUser(url) else { return nil }
-            return url
-        }
-    }
-
     /// The control sockets left in a run folder (`c-*`).
     public static func controlSockets(in folder: URL) -> [URL] {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
         return names.filter { $0.hasPrefix("c-") }.sorted().map { folder.appending(path: $0, directoryHint: .notDirectory) }
-    }
-
-    static func isOwnedByUser(_ url: URL) -> Bool {
-        var info = stat()
-        guard lstat(url.path(percentEncoded: false), &info) == 0 else { return false }
-        return info.st_uid == getuid()
     }
 }

@@ -122,7 +122,7 @@ import Testing
     @Test func socketPathLengthGuard() {
         let sixty = "/" + String(repeating: "t", count: 59)
         let folder = SessionPaths.runFolder(tmp: sixty, random: "abcdefgh", uid: 501)
-        #expect(folder == sixty + "/afm-abcdefgh")
+        #expect(folder == sixty + "/afm/abcdefgh")
         let long = "/" + String(repeating: "t", count: 95)
         #expect(SessionPaths.runFolder(tmp: long, random: "abcdefgh", uid: 501) == "/private/tmp/afm-501-abcdefgh")
         #expect(throws: SessionPathError.self) {

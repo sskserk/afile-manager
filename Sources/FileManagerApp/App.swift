@@ -31,6 +31,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var favorites: FavoritesBook?
     /// 030: the saved connections and the ones in use; every connection ends at quit.
     private var connections: ConnectionManager?
+    /// 042: this run's temporary folder (`<tmp>/afm/<run>`), made on first use, removed at quit.
+    private let run = AppTempRun()
     /// 015 extension: the Settings pane to open on (saved with the session).
     private var settingsPane: SettingsPane = .general
     /// 026: Settings › General › Language's Relaunch Now asked to open the app again after quitting.
@@ -50,12 +52,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // 012: hook folders a crashed run left behind (nothing runs here; the shell starts on first use).
-        ShellIntegration.removeStale()
         // 015: keys AppKit's open panel left in our defaults domain (research R9).
         AppKitLeftovers.clean()
-        // 030 (research R3): run folders a crashed run left behind; nothing connects at launch.
-        ConnectionManager.cleanUpStaleRuns()
+        // 042: run folders a crashed run left behind (012 hooks, 030 sockets and copies), once the window is up;
+        // only the app's own `afm` folder is looked at. Nothing connects and no shell starts at launch.
+        DispatchQueue.main.async { MainActor.assumeIsolated { ConnectionManager.cleanUpStaleRuns() } }
         let saver = makeSaver()
         self.saver = saver
         let home = FileManager.default.homeDirectoryForCurrentUser
@@ -66,7 +67,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.favorites = favorites
         FavoriteMenus.goMenuFiller.book = favorites
         // 030: the connections file beside the session's; restore-off doesn't affect it.
-        let connections = ConnectionManager(book: ConnectionsBook.load(folder: stateFolder), secrets: KeychainSecretStore())
+        let connections = ConnectionManager(book: ConnectionsBook.load(folder: stateFolder), secrets: KeychainSecretStore(),
+                                            run: run)
         self.connections = connections
         let controller = MainWindowController(session: session, saver: saver, favorites: favorites,
                                               connections: connections)
@@ -194,6 +196,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowController?.shell.stop()
         // 030: every connection ends and the run folder (with temporary copies) is removed.
         connections?.closeAll()
+        // 042: the run folder goes last, with anything still in it.
+        run.remove()
         if relaunchRequested { startRelauncher() }
     }
 

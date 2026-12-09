@@ -3,7 +3,7 @@ import BrowserCore
 @preconcurrency import SwiftTerm
 
 /// The window's one shell (012): started lazily, with the session hooks (zsh, bash) from a private
-/// temporary folder; the user's dotfiles are sourced, never changed. 016 (Far's model): the shell has
+/// folder in the app's run folder (042); the user's dotfiles are sourced, never changed. 016 (Far's model): the shell has
 /// no folder of its own. It starts in the active pane's folder, and zsh follows the active pane
 /// through the hook's private pipe, invisibly, at its idle prompt. Turns the shell's reports into
 /// `ShellFollow` events and the window's callbacks.
@@ -15,6 +15,8 @@ final class ShellSession: LocalProcessTerminalViewDelegate {
     /// A shell process runs.
     private(set) var isRunning = false
     private var integrationFolder: URL?
+    /// 042: the run whose folder takes the hook folder (set by the window).
+    var tempRun: AppTempRun?
 
     /// The active pane's folder: where a new shell starts, and what the placeholder shows.
     var activePaneFolder: (() -> String?)?
@@ -58,7 +60,7 @@ final class ShellSession: LocalProcessTerminalViewDelegate {
         let paneFolder = activePaneFolder?()
         let folder = Self.path(SessionFolders.shellStart(folder: paneFolder, home: home))
         // Without the hooks the shell still runs; it just doesn't report its folder.
-        integrationFolder = ShellKind(path: shell).hasHooks ? try? ShellIntegration.install() : nil
+        integrationFolder = ShellKind(path: shell).hasHooks ? installHooks() : nil
         let plan = ShellLaunch.plan(shell: shell, integrationFolder: integrationFolder, environment: environment)
         follow = ShellFollow()
         _ = follow.paneFolder(paneFolder ?? folder)
@@ -87,6 +89,11 @@ final class ShellSession: LocalProcessTerminalViewDelegate {
         terminal.feed(text: "\r\n\u{1B}[2m" + CommandLineText.shellEnded + "\u{1B}[0m\r\n")
         showPlaceholder()
         onRunningChange?(false)
+    }
+
+    private func installHooks() -> URL? {
+        guard let folder = try? tempRun?.folder() else { return nil }
+        return try? ShellIntegration.install(in: URL(filePath: folder, directoryHint: .isDirectory))
     }
 
     private func removeIntegration() {

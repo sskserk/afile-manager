@@ -59,7 +59,7 @@ final class AppRig {
             : ConnectionsBook(list: ConnectionList(), store: FileSessionStore(folder: state, fileName: ConnectionsBook.fileName))
         if let fake {
             connections = ConnectionManager(book: book, secrets: secrets, environment: fake.environment,
-                                            temporaryFolder: LocalSSHServer.canonical(NSTemporaryDirectory()) + "/",
+                                            run: AppTempRun(base: LocalSSHServer.canonical(NSTemporaryDirectory())),
                                             askPassExecutable: LocalSSHServer.appExecutable ?? "/usr/bin/false",
                                             tools: fake.tools, home: fake.home)
         } else if let server {
@@ -70,13 +70,13 @@ final class AppRig {
             // The run folder (control sockets) must fit the socket path limit: the temporary folder itself.
             connections = ConnectionManager(book: book, secrets: secrets,
                                             environment: LocalSSHServer.clientEnvironment(home: home.path),
-                                            temporaryFolder: LocalSSHServer.canonical(NSTemporaryDirectory()) + "/",
+                                            run: AppTempRun(base: LocalSSHServer.canonical(NSTemporaryDirectory())),
                                             askPassExecutable: LocalSSHServer.appExecutable ?? "/usr/bin/false",
                                             tools: tools, home: home.path)
         } else {
             connections = ConnectionManager(book: book, secrets: secrets,
                                             environment: ["HOME": home.path, "PATH": "/usr/bin:/bin"],
-                                            temporaryFolder: folder.path + "/", askPassExecutable: "/usr/bin/false",
+                                            run: AppTempRun(base: folder.path), askPassExecutable: "/usr/bin/false",
                                             tools: tools, home: home.path)
         }
         let favorites = FavoritesBook(list: FavoriteList(), store: FileSessionStore(folder: state, fileName: "favorites.json"))
@@ -102,6 +102,7 @@ final class AppRig {
         sheets.endAll()
         controller.shell.stop()
         connections.closeAll()
+        connections.run.remove()
     }
 
     /// Waits (at most `seconds`) until `condition` holds; listings arrive on the main queue. Test code only.
