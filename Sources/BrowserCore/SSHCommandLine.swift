@@ -61,11 +61,15 @@ public struct SessionPaths: Sendable, Equatable {
         if askPassSocket.utf8.count > Self.maxSocketPathBytes { throw .tooLong(askPassSocket) }
     }
 
-    /// A run folder name `afm-<8>` under `tmp`, or under `/private/tmp` when `tmp` is so long that a socket
+    /// A run folder `afm/<8>` under `tmp` (042), or under `/private/tmp` when `tmp` is so long that a socket
     /// path would not fit (research R3).
     public static func runFolder(tmp: String, random: String, uid: UInt32) -> String {
         let base = tmp.hasSuffix("/") ? String(tmp.dropLast()) : tmp
-        let candidate = base + "/afm-" + random
+        return runFolder(candidate: base + "/" + AppTempRun.folderName + "/" + random, random: random, uid: uid)
+    }
+
+    /// `candidate`, or `/private/tmp/afm-<uid>-<8>` when a control socket in it would pass the limit.
+    public static func runFolder(candidate: String, random: String, uid: UInt32) -> String {
         // The longest name inside: "/c-XXXXXX" (9 bytes), the control socket.
         if candidate.utf8.count + 9 <= maxControlSocketBytes { return candidate }
         return "/private/tmp/afm-\(uid)-" + random

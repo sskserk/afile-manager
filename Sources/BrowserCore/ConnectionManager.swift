@@ -5,8 +5,8 @@ import Foundation
 /// for the panes. Nothing connects except `connect`, which runs only on a user command (FR-047).
 ///
 /// AppKit-free, so it lives in BrowserCore and the real-server tests drive the app's own connect path (FR-101). The
-/// app passes its keychain store; tests pass an in-memory store, their own environment, temporary folder, askpass
-/// program and home folder (FR-102).
+/// app passes its keychain store and its run's temporary folder (042); tests pass an in-memory store, their own
+/// environment, run folder, askpass program and home folder (FR-102).
 @MainActor
 public final class ConnectionManager: RemoteFolderSource {
     public let book: ConnectionsBook
@@ -14,7 +14,8 @@ public final class ConnectionManager: RemoteFolderSource {
     private let runner: ProcessRunner
     private let watcher: FileAppearanceWatcher
     private let environment: [String: String]
-    private let temporaryFolder: String
+    /// 042: the run whose folder holds the sockets, known_hosts files and temporary copies.
+    public let run: AppTempRun
     private let askPassExecutable: String
     private let tools: SSHTools
     private let home: String
@@ -37,7 +38,7 @@ public final class ConnectionManager: RemoteFolderSource {
     public init(book: ConnectionsBook, secrets: SecretStore, runner: ProcessRunner = LiveProcessRunner(),
                 watcher: FileAppearanceWatcher = LiveFileAppearanceWatcher(),
                 environment: [String: String] = ProcessInfo.processInfo.environment,
-                temporaryFolder: String = NSTemporaryDirectory(),
+                run: AppTempRun,
                 askPassExecutable: String = Bundle.main.executablePath ?? CommandLine.arguments[0],
                 tools: SSHTools = .system, home: String = SSHCommandLine.userHome) {
         self.book = book
@@ -45,7 +46,7 @@ public final class ConnectionManager: RemoteFolderSource {
         self.runner = runner
         self.watcher = watcher
         self.environment = environment
-        self.temporaryFolder = temporaryFolder
+        self.run = run
         self.askPassExecutable = askPassExecutable
         self.tools = tools
         self.home = home
@@ -186,15 +187,15 @@ public final class ConnectionManager: RemoteFolderSource {
         }
     }
 
-    /// Window close and quit: every master ends, the askpass socket closes and the run folder (with the
-    /// temporary copies) is removed.
+    /// Window close and quit: every master ends, the askpass socket closes and this manager's items in the run
+    /// folder (sockets, known_hosts files, temporary copies) are removed. The run folder itself is the app's (042).
     public func closeAll() {
         currentTest?.stop()
         currentTest = nil
         for session in sessions.values { session.disconnect() }
         askPassServer?.close()
         askPassServer = nil
-        if let runFolder { try? FileManager.default.removeItem(atPath: runFolder) }
+        if let runFolder { Self.removeOwnItems(in: runFolder) }
         runFolder = nil
         askPassSocket = nil
         sessions = [:]
@@ -220,11 +221,18 @@ public final class ConnectionManager: RemoteFolderSource {
 
     private func ensureRunFolder() throws -> String {
         if let runFolder { return runFolder }
-        let folder = SessionPaths.runFolder(tmp: temporaryFolder, random: Self.randomTag(8), uid: getuid())
-        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
+        let folder = try run.folder()
         runFolder = folder
         return folder
+    }
+
+    /// The items this manager makes in the run folder: `c-*` control sockets, `k-*` known_hosts files, the `a-*`
+    /// askpass socket and `files/` (temporary copies). The shell's `sh-*` hooks are not its own.
+    static func removeOwnItems(in folder: String) {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        for name in names where name == "files" || ["c-", "k-", "a-"].contains(where: { name.hasPrefix($0) }) {
+            try? FileManager.default.removeItem(atPath: folder + "/" + name)
+        }
     }
 
     private func ensureAskPassServer(folder: String) throws {
@@ -318,15 +326,11 @@ public final class ConnectionManager: RemoteFolderSource {
 
     // MARK: Launch housekeeping (research R3)
 
-    /// Leftovers of a run that ended without closing its connections: each control socket's master is told
-    /// to exit (`ssh -O exit`, the socket only: no network), then the run folder, with its temporary copies,
-    /// is removed. Nothing to do (the usual case) costs one directory listing.
-    public static func cleanUpStaleRuns(runner: ProcessRunner = LiveProcessRunner()) {
-        var folders = SFTPHousekeeping.staleRunFolders(in: URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory),
-                                                       current: nil)
-        folders += SFTPHousekeeping.staleRunFolders(in: URL(filePath: "/private/tmp", directoryHint: .isDirectory),
-                                                    current: nil)
-            .filter { $0.lastPathComponent.hasPrefix("afm-\(getuid())-") }
+    /// Leftovers of a run that ended without removing its folder (a crash): each control socket's master is told
+    /// to exit (`ssh -O exit`, the socket only: no network), then the run folder, with its temporary copies and
+    /// terminal hooks, is removed. 042: only `afm` and `/private/tmp` are looked at, never the temp folder itself.
+    public static func cleanUpStaleRuns(_ folders: [URL] = AppTempHousekeeping.staleRunFolders(),
+                                        runner: ProcessRunner = LiveProcessRunner()) {
         let base = ProcessInfo.processInfo.environment
         for folder in folders {
             let sockets = SFTPHousekeeping.controlSockets(in: folder)

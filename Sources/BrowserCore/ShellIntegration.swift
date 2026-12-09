@@ -93,9 +93,12 @@ public enum ShellIntegration {
         return bytes + [0]
     }
 
-    /// Creates a private folder (0700) in `base` holding the hook scripts (0600).
-    public static func install(in base: URL = FileManager.default.temporaryDirectory) throws -> URL {
-        let folder = base.appending(path: "FileManager-shell-\(UUID().uuidString)", directoryHint: .isDirectory)
+    /// The hook folder's name prefix inside the run folder (042).
+    public static let folderPrefix = "sh-"
+
+    /// Creates a private folder (0700) in `base` (042: the app's run folder) holding the hook scripts (0600).
+    public static func install(in base: URL) throws -> URL {
+        let folder = base.appending(path: folderPrefix + String(UUID().uuidString.prefix(8)), directoryHint: .isDirectory)
         let files = FileManager.default
         try files.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         for (name, text) in [(zshenvName, zshenv), (bashrcName, bashrc)] {
@@ -113,17 +116,8 @@ public enum ShellIntegration {
 
     /// Removes a folder made by `install` (only one of ours: checked by name).
     public static func remove(_ folder: URL) {
-        guard folder.lastPathComponent.hasPrefix("FileManager-shell-") else { return }
+        guard folder.lastPathComponent.hasPrefix(folderPrefix) else { return }
         try? FileManager.default.removeItem(at: folder)
-    }
-
-    /// At launch: removes hook folders left by an earlier run that ended without cleaning up (a
-    /// crash). zsh reads them only while starting, so even a live shell doesn't need them later.
-    public static func removeStale(in base: URL = FileManager.default.temporaryDirectory) {
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: base.path(percentEncoded: false))) ?? []
-        for name in names where name.hasPrefix("FileManager-shell-") {
-            remove(base.appending(path: name, directoryHint: .isDirectory))
-        }
     }
 
     /// zsh: `ZDOTDIR` points here. The user's `ZDOTDIR` is put back first, so zsh reads the user's
