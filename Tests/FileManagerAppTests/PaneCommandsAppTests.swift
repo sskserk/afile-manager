@@ -35,7 +35,7 @@ struct PaneCommandsAppTests {
         defer { rig.close() }
         let pane = rig.controller.left
         let bar = pane.pathBar
-        func blue(_ button: PaneCommandButton) -> Bool { button.contentTintColor == .controlAccentColor }
+        func blue(_ button: PaneCommandButton) -> Bool { button.contentTintColor == Theme.accent }
         func expectColour(_ button: PaneCommandButton, on: Bool, _ when: String) {
             #expect(button.isOn == on && blue(button) == on, "\(when): on \(button.isOn), blue \(blue(button))")
         }

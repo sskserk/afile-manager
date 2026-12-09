@@ -161,7 +161,7 @@ final class PaneStatusBar: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        Theme.bar.setFill()
         bounds.fill()
         let line = 1 / max(1, window?.backingScaleFactor ?? 2)
         NSColor.separatorColor.setFill()

@@ -79,9 +79,9 @@ final class QuickSearchBar: NSView {
     private func updateColors(failed: Bool) {
         self.failed = failed
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
-            box.layer?.backgroundColor = (failed ? NSColor.systemRed.withAlphaComponent(0.15) : NSColor.textBackgroundColor).cgColor
-            box.layer?.borderColor = (failed ? NSColor.systemRed : NSColor.controlAccentColor).cgColor
+            layer?.backgroundColor = Theme.bar.cgColor
+            box.layer?.backgroundColor = (failed ? NSColor.systemRed.withAlphaComponent(0.15) : HeaderColors.recessed).cgColor
+            box.layer?.borderColor = (failed ? NSColor.systemRed : Theme.accent).cgColor
         }
     }
 
@@ -89,6 +89,17 @@ final class QuickSearchBar: NSView {
         super.viewDidChangeEffectiveAppearance()
         updateColors(failed: failed)
     }
+
+    /// 043: layer colours are copies; a theme change (same appearance) sets them again.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let themeObserver { NotificationCenter.default.removeObserver(themeObserver) }
+        themeObserver = window == nil ? nil : NotificationCenter.default.addObserver(
+            forName: Theme.didChange, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self.map { $0.updateColors(failed: $0.failed) } } }
+    }
+
+    private var themeObserver: NSObjectProtocol?
 
     /// Clicks on the box do nothing (the list keeps the keyboard); they don't fall through to the bar.
     override func mouseDown(with event: NSEvent) {}

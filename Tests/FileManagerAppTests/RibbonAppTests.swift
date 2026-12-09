@@ -421,7 +421,7 @@ struct RibbonAppTests {
         #expect(pane.tabs.active.showsTree && pane.model.showsTree && !pane.tabs.active.showsRibbon)
         #expect(!pane.showsRibbon && pane.ribbon.isHidden && pane.table.enclosingScrollView?.isHidden == false)
         #expect(bar.treeButton.isOn && !bar.ribbonButton.isOn)
-        #expect(bar.treeButton.contentTintColor == .controlAccentColor && bar.ribbonButton.contentTintColor != .controlAccentColor)
+        #expect(bar.treeButton.contentTintColor == Theme.accent && bar.ribbonButton.contentTintColor != Theme.accent)
         #expect(rig.window.firstResponder === pane.table, "the keyboard follows the list")
         // Back to the ribbon (the tree goes), then the View menu's Show Thumbnails.
         bar.ribbonButton.performClick(nil)

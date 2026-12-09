@@ -106,7 +106,7 @@ final class TabBarView: NSView {
 
     /// 020: the location button shows `kind`'s symbol; `name` goes to its tooltip and VoiceOver.
     func updateLocation(kind: LocationKind, name: String) {
-        let tint: NSColor = paneActive ? .controlAccentColor : .secondaryLabelColor
+        let tint: NSColor = paneActive ? Theme.accent : .secondaryLabelColor
         let key = kind.symbolName + (paneActive ? "+" : "-")
         if key != locationSymbol {
             locationSymbol = key
@@ -231,7 +231,7 @@ final class TabBarView: NSView {
             NSRect(x: last.frame.maxX - 0.5, y: 6, width: 1, height: bounds.height - 12).fill()
         }
         if let x = dropLineX {
-            NSColor.controlAccentColor.setFill()
+            Theme.accent.setFill()
             NSRect(x: x - 1, y: 3, width: 2, height: bounds.height - 6).fill()
         }
     }
@@ -544,7 +544,7 @@ final class TabItemView: NSView {
         toolTip = tab.found.map { FindText.tabTooltip($0) }
             ?? tab.remote.map { TabText.remoteTooltip(for: $0, connection: connection) }
             ?? (tab.isConnections ? RemoteText.connectionsTabLabel : TabText.tooltip(for: tab.folder, git: git))
-        let tint: NSColor = active ? (paneActive ? .controlAccentColor : .secondaryLabelColor) : .tertiaryLabelColor
+        let tint: NSColor = active ? (paneActive ? Theme.accent : .secondaryLabelColor) : .tertiaryLabelColor
         // 029: a Found tab shows a magnifying glass and is never pinned.
         let symbol = tab.isFound ? "magnifyingglass" : isRemote ? "server.rack" : (tab.pinned ? "lock.fill" : "folder.fill")
         icon.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
@@ -680,7 +680,7 @@ final class TabItemView: NSView {
             bounds.fill()
             // 018 follow-up: only the focused pane's tab has the (accent) top edge; no grey edge in the other pane.
             if paneActive {
-                NSColor.controlAccentColor.setFill()
+                Theme.accent.setFill()
                 NSRect(x: 0, y: 0, width: bounds.width, height: 2).fill()
             }
             NSColor.separatorColor.setFill()
@@ -692,9 +692,9 @@ final class TabItemView: NSView {
         }
         if dropOutlined {
             let box = bounds.insetBy(dx: 1, dy: 1)
-            NSColor.controlAccentColor.withAlphaComponent(0.15).setFill()
+            Theme.accent.withAlphaComponent(0.15).setFill()
             box.fill()
-            NSColor.controlAccentColor.setStroke()
+            Theme.accent.setStroke()
             let outline = NSBezierPath(roundedRect: box, xRadius: 4, yRadius: 4)
             outline.lineWidth = 2
             outline.stroke()

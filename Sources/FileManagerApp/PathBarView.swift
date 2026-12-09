@@ -4,37 +4,60 @@ import BrowserCore
 /// 017's header colours (research R5): the mockup's light values, dark values chosen to match.
 @MainActor
 enum HeaderColors {
-    private static func dynamic(_ name: String, light: NSColor, dark: NSColor) -> NSColor {
+    nonisolated private static func dynamic(_ name: String, light: NSColor, dark: NSColor) -> NSColor {
         NSColor(name: NSColor.Name(name)) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
         }
     }
 
-    private static func hex(_ value: UInt32) -> NSColor {
+    /// 043: `color` moved `fraction` towards white (a dark colour) or black (a light one).
+    nonisolated static func step(_ color: NSColor, _ fraction: CGFloat) -> NSColor {
+        color.blended(withFraction: fraction, of: isDark(color) ? .white : .black) ?? color
+    }
+
+    nonisolated static func isDark(_ color: NSColor) -> Bool {
+        guard let rgb = color.usingColorSpace(.sRGB) else { return false }
+        return 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent < 0.5
+    }
+
+    nonisolated private static func hex(_ value: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
                 blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }
 
-    /// 018: the tab strip, a little darker than the list (Finder).
-    static let strip = dynamic("fm.header.strip", light: hex(0xE6E6E9), dark: hex(0x1B1B1D))
+    /// 018: the tab strip, a little darker than the list (Finder). 043: the theme's strip.
+    static let strip = Theme.role("strip", fallback: dynamic("fm.header.strip", light: hex(0xE6E6E9), dark: hex(0x1B1B1D))) {
+        Theme.hex($0.strip)
+    }
     /// 018: an inactive tab under the pointer.
     static let tabHover = NSColor.labelColor.withAlphaComponent(0.07)
-    /// The folder field's fill (#f2f2f4).
-    static let recessed = dynamic("fm.header.recessed", light: hex(0xF2F2F4), dark: hex(0x2B2B2E))
-    /// The active tab and the ★▾ button (white).
-    static let raised = dynamic("fm.header.raised", light: .white, dark: hex(0x3A3A3E))
-    /// The path row's own background, and 018's active tab (it joins the row below).
-    static let row = dynamic("fm.header.row", light: .white, dark: hex(0x232326))
-    /// A chip (#eeeef1).
-    static let chip = dynamic("fm.header.chip", light: hex(0xEEEEF1), dark: hex(0x333337))
-    /// The highlighted chip (#dbe9fb / #0a4fb0 in light; accent-based in dark).
-    static let chipCurrent = NSColor(name: NSColor.Name("fm.header.chipCurrent")) { appearance in
+    /// The folder field's fill (#f2f2f4). 043: the row, a step towards the theme's contrast.
+    static let recessed = Theme.role("recessed", fallback: dynamic("fm.header.recessed", light: hex(0xF2F2F4), dark: hex(0x2B2B2E))) {
+        step(Theme.hex($0.row), 0.07)
+    }
+    /// The active tab and the ★▾ button (white). 043: a step lighter (dark themes) or darker than the row.
+    static let raised = Theme.role("raised", fallback: dynamic("fm.header.raised", light: .white, dark: hex(0x3A3A3E))) {
+        step(Theme.hex($0.row), 0.12)
+    }
+    /// The path row's own background, and 018's active tab (it joins the row below). 043: the theme's row.
+    static let row = Theme.role("row", fallback: dynamic("fm.header.row", light: .white, dark: hex(0x232326))) {
+        Theme.hex($0.row)
+    }
+    /// A chip (#eeeef1). 043: a step from the row.
+    static let chip = Theme.role("chip", fallback: dynamic("fm.header.chip", light: hex(0xEEEEF1), dark: hex(0x333337))) {
+        step(Theme.hex($0.row), 0.09)
+    }
+    /// The highlighted chip (#dbe9fb / #0a4fb0 in light; accent-based in dark). 043: the theme's accent.
+    static let chipCurrent = Theme.role("chipCurrent", fallback: NSColor(name: NSColor.Name("fm.header.chipCurrent")) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? NSColor.controlAccentColor.withAlphaComponent(0.32) : hex(0xDBE9FB)
-    }
-    static let chipCurrentText = NSColor(name: NSColor.Name("fm.header.chipCurrentText")) { appearance in
+    }) { Theme.hex($0.accent).withAlphaComponent(0.32) }
+    static let chipCurrentText = Theme.role("chipCurrentText", fallback: NSColor(name: NSColor.Name("fm.header.chipCurrentText")) { appearance in
         appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
             ? (NSColor.controlAccentColor.blended(withFraction: 0.45, of: .white) ?? .white) : hex(0x0A4FB0)
+    }) { colors in
+        let row = Theme.hex(colors.row)
+        return Theme.hex(colors.accent).blended(withFraction: 0.45, of: isDark(row) ? .white : .black) ?? row
     }
     /// A chip under the mouse button.
     static let pressed = NSColor.labelColor.withAlphaComponent(0.12)
@@ -460,7 +483,7 @@ final class PaneCommandButton: NSButton {
     private func refreshImage() {
         image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 16, weight: .regular))
-        contentTintColor = isOn ? .controlAccentColor : .secondaryLabelColor
+        contentTintColor = isOn ? Theme.accent : .secondaryLabelColor
         needsDisplay = true
     }
 
@@ -468,9 +491,9 @@ final class PaneCommandButton: NSButton {
         let box = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 6, yRadius: 6)
         if isOn {
             // FR-002: soft, not a solid accent fill; light and dark follow the system accent.
-            NSColor.controlAccentColor.withAlphaComponent(0.14).setFill()
+            Theme.accent.withAlphaComponent(0.14).setFill()
             box.fill()
-            NSColor.controlAccentColor.withAlphaComponent(0.35).setStroke()
+            Theme.accent.withAlphaComponent(0.35).setStroke()
             box.lineWidth = 1
             box.stroke()
         }
@@ -670,7 +693,7 @@ private final class FolderFieldView: NSView {
             box.stroke()
         }
         // 018: no accent ring; the tab strip's top edge marks the focused pane. The icon stays tinted.
-        let iconColor = active ? NSColor.controlAccentColor : NSColor.secondaryLabelColor
+        let iconColor = active ? Theme.accent : NSColor.secondaryLabelColor
         if let icon = NSImage(systemSymbolName: remote ? "server.rack" : inCloud ? "icloud.fill" : "folder.fill",
                               accessibilityDescription: nil)?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .regular).applying(.init(paletteColors: [iconColor]))) {

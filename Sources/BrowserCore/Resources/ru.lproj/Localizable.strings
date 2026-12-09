@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "Масштаб изображения; перетащите или прокрутите, чтобы сдвинуть, сведите пальцы для масштаба";
 "tip.ribbon.zoomIn" = "Увеличить изображение";
 "tip.ribbon.zoomOut" = "Уменьшить изображение";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "Системная светлая";
+"theme.app.systemDark" = "Системная тёмная";
+"theme.app.paper" = "Бумага";
+"theme.app.graphite" = "Графит";
+"theme.app.sage" = "Шалфей";
+"theme.app.midnight" = "Полночь";
+"theme.app.amber" = "Янтарь";
+"theme.app.phosphor" = "Зелёный люминофор";
+"theme.app.contrast" = "Высокий контраст";
+"theme.app.lightList" = "%@, светлый список";
+"settings.appearance" = "Оформление";
+"tip.settings.appearance" = "Цветовые темы окна и списка файлов";
+"settings.appearance.themes" = "Тема";
+"settings.appearance.themesNote" = "Цвета списка файлов, вкладок и панелей. Применяются сразу.";
+"settings.appearance.group.light" = "Светлые";
+"settings.appearance.group.dark" = "Тёмные";
+"settings.appearance.group.retro" = "Ретро и универсальный доступ";
+"settings.appearance.switching" = "Когда macOS переключает светлый и тёмный режим:";
+"settings.appearance.follow" = "Следовать macOS: одна тема для светлого, другая для тёмного";
+"settings.appearance.fixed" = "Всегда использовать выбранную тему";
+"settings.appearance.light" = "Светлая:";
+"settings.appearance.dark" = "Тёмная:";
+"settings.appearance.terminalNote" = "У терминала свои настройки: Настройки › Терминал.";
+"tip.appearance.card" = "Использовать тему «%@»";
+"tip.appearance.follow" = "Менять тему, когда macOS переключает светлый и тёмный режим";
+"tip.appearance.fixed" = "Одна тема, какой бы режим ни был в macOS";
+"tip.appearance.light" = "Тема для светлого режима macOS";
+"tip.appearance.dark" = "Тема для тёмного режима macOS";

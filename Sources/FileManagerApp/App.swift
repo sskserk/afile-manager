@@ -48,6 +48,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `register` keeps this in memory only; it writes nothing to disk.
         UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false])
         _ = Self.languageAtLaunch
+        // 043: the app colour theme (and the appearance it forces) before any window is made.
+        Theme.apply(force: true)
         NSApp.mainMenu = MainMenu.make()
     }
 

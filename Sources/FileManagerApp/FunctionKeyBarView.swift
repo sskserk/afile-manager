@@ -7,13 +7,13 @@ import BrowserCore
 @MainActor
 enum FunctionKeyPalette {
     /// Same ground as the panes' status bars (023).
-    static let bar = NSColor.windowBackgroundColor
+    static let bar = Theme.bar
     static let key = NSColor.secondaryLabelColor
     /// The Shift layer's keys: the accent colour, so ⇧ rows are told apart at a glance.
-    static let shiftKey = NSColor.controlAccentColor
+    static let shiftKey = Theme.accent
     static let block = NSColor.quaternarySystemFill
     static let blockHover = NSColor.tertiarySystemFill
-    static let blockPressed = NSColor.controlAccentColor.withAlphaComponent(0.28)
+    static let blockPressed = Theme.accent.withAlphaComponent(0.28)
     static let blockText = NSColor.labelColor
     static let blockDisabled = NSColor.clear
     static let textDisabled = NSColor.tertiaryLabelColor

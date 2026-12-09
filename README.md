@@ -39,6 +39,7 @@ yourself, no background polling.
 | View & edit | Info and Quick View panels (Far style) for the item under the cursor in the other pane | **View** menu |
 | Command line | Real embedded terminal (zsh/bash), expandable; the shell follows the active pane (Far's path model) | **⌃↑** / **⌃↓**, **⌃O** hides the panes |
 | Command line | Terminal themes | **Settings › Terminal** |
+| Interface | 22 colour themes for the window and the file list: System Light and Dark, Paper, Solarized, Nord, Dracula, Tokyo Night, Catppuccin and more, Nord and Tokyo Night with a light file list, and retro themes (Far blue, amber, green phosphor) with a monospaced list; one theme for light and one for dark, or always the same | **Settings › Appearance** |
 | Interface | Per-pane status bar: the item under the cursor (name, size, date, permissions) and the totals or selection | Bottom of each pane |
 | Interface | Function key bar with a **⇧** layer, in native macOS colours | Bottom of the window |
 | Interface | Settings from the window's title bar | The gear at the title bar's right end, or **⌘,** |

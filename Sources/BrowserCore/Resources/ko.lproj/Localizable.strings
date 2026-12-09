@@ -1382,3 +1382,33 @@
 "tip.ribbon.zoom" = "사진을 확대/축소합니다. 드래그하거나 스크롤하여 이동하고, 핀치하여 확대/축소합니다";
 "tip.ribbon.zoomIn" = "사진을 크게 보기";
 "tip.ribbon.zoomOut" = "사진을 작게 보기";
+
+/* 043: app colour themes, Settings › Appearance */
+"theme.app.systemLight" = "시스템 라이트";
+"theme.app.systemDark" = "시스템 다크";
+"theme.app.paper" = "페이퍼";
+"theme.app.graphite" = "그래파이트";
+"theme.app.sage" = "세이지";
+"theme.app.midnight" = "미드나잇";
+"theme.app.amber" = "앰버";
+"theme.app.phosphor" = "그린 포스퍼";
+"theme.app.contrast" = "고대비";
+"theme.app.lightList" = "%@, 밝은 목록";
+"settings.appearance" = "모양";
+"tip.settings.appearance" = "창과 파일 목록의 색상 테마";
+"settings.appearance.themes" = "테마";
+"settings.appearance.themesNote" = "파일 목록, 탭, 막대의 색상. 바로 적용됩니다.";
+"settings.appearance.group.light" = "라이트";
+"settings.appearance.group.dark" = "다크";
+"settings.appearance.group.retro" = "레트로 및 손쉬운 사용";
+"settings.appearance.switching" = "macOS가 라이트와 다크를 전환할 때:";
+"settings.appearance.follow" = "macOS 따르기: 라이트용 테마 하나, 다크용 테마 하나";
+"settings.appearance.fixed" = "항상 선택한 테마 사용";
+"settings.appearance.light" = "라이트:";
+"settings.appearance.dark" = "다크:";
+"settings.appearance.terminalNote" = "터미널은 설정 › 터미널에서 따로 꾸밉니다.";
+"tip.appearance.card" = "%@ 테마 사용";
+"tip.appearance.follow" = "macOS가 라이트와 다크를 전환할 때 테마 바꾸기";
+"tip.appearance.fixed" = "macOS 모드와 관계없이 한 테마 유지";
+"tip.appearance.light" = "macOS가 라이트일 때의 테마";
+"tip.appearance.dark" = "macOS가 다크일 때의 테마";
