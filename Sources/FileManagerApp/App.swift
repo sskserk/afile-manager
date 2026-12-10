@@ -50,6 +50,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = Self.languageAtLaunch
         // 043: the app colour theme (and the appearance it forces) before any window is made.
         Theme.apply(force: true)
+        // 045: caches are emptied when macOS runs low on memory.
+        MemoryRelief.start()
         NSApp.mainMenu = MainMenu.make()
     }
 
@@ -189,6 +191,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// The session is written (015), then the shell ends with the app and its hook folder is
     /// removed (012).
+    /// 045 FR-004: hidden, the app keeps only what its views hold.
+    func applicationDidHide(_ notification: Notification) {
+        MemoryRelief.emptyCaches()
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         // Quitting: sudden termination is not re-enabled now, so the shell's cleanup below still runs.
         saver?.onPendingChange = nil

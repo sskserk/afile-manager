@@ -36,7 +36,8 @@ final class ThumbnailLoader {
     private(set) var startedChecks = 0
     private(set) var startedPreviews = 0
 
-    private var previews = LRUCache<ThumbnailKey, Preview>(limit: ThumbnailRules.imageCacheLimit)
+    private var previews = LRUCache<ThumbnailKey, Preview>(limit: ThumbnailRules.imageCacheLimit,
+                                                          costLimit: ThumbnailRules.imageCacheBytes)
     private var details = LRUCache<ThumbnailKey, ThumbnailDetail?>(limit: ThumbnailRules.detailCacheLimit)
     private var waiters = ThumbnailWaiters<ThumbnailKey>()
     private var callbacks: [Int: Callbacks] = [:]
@@ -75,6 +76,24 @@ final class ThumbnailLoader {
     func clearCache() {
         previews.removeAll()
         details.removeAll()
+    }
+
+    /// How many previews are cached, and their decoded bytes (tests).
+    var cachedPreviewCount: Int { previews.count }
+    var cachedPreviewBytes: Int { previews.totalCost }
+
+    /// Cached previews and details of paths that match (tests).
+    func cachedCount(where matches: (String) -> Bool) -> Int {
+        previews.count { matches($0.path) } + details.count { matches($0.path) }
+    }
+
+    /// 045 FR-005: drops the previews and details of paths that match; returns how many previews went.
+    @discardableResult
+    func drop(where matches: (String) -> Bool) -> Int {
+        let before = previews.count
+        previews.removeAll { matches($0.path) }
+        details.removeAll { matches($0.path) }
+        return before - previews.count
     }
 
     // MARK: Requests
@@ -139,7 +158,8 @@ final class ThumbnailLoader {
             guard let self, let job, !job.cancelled else { return }
             let side = ThumbnailRules.previewSide
             let preview: Preview = image.map { .image(NSImage(cgImage: $0, size: NSSize(width: side, height: side))) } ?? .none
-            self.previews.set(preview, for: key)
+            self.previews.set(preview, for: key,
+                              cost: image.map { PictureCost.bytes(width: $0.width, height: $0.height) } ?? 0)
             if case .image(let shown) = preview {
                 for ticket in self.waiters.tickets(for: key) { self.callbacks[ticket]?.onPreview(shown) }
             }

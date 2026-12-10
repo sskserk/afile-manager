@@ -8,7 +8,15 @@ import UniformTypeIdentifiers
 final class IconProvider {
     static let shared = IconProvider()
 
-    private var cache: [String: NSImage] = [:]
+    /// 045 FR-003: bounded (one entry per package path and per size could otherwise grow without end).
+    static let cacheLimit = 500
+    private var cache = LRUCache<String, NSImage>(limit: IconProvider.cacheLimit)
+
+    /// How many icons are cached (tests).
+    var cachedCount: Int { cache.count }
+
+    /// 045 FR-004: icons are made again as they are needed.
+    func clearCache() { cache.removeAll() }
     /// The size of the icon being made (16 pt in lists; 033: 40 pt in a thumbnail row's square).
     private var iconSize = NSSize(width: 16, height: 16)
 
@@ -72,10 +80,10 @@ final class IconProvider {
 
     private func cached(_ key: String, _ make: () -> NSImage) -> NSImage {
         let key = prefix + key
-        if let image = cache[key] { return image }
+        if let image = cache.value(for: key) { return image }
         let image = make()
         image.size = iconSize
-        cache[key] = image
+        cache.set(image, for: key)
         return image
     }
 

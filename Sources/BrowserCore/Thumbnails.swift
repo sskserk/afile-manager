@@ -35,6 +35,8 @@ public enum ThumbnailRules {
     /// Cache bounds (research R6).
     public static let imageCacheLimit = 600
     public static let detailCacheLimit = 2_000
+    /// 045 FR-003: the previews' decoded bytes at most (a 2× preview is ~25 KB).
+    public static let imageCacheBytes = 12 * 1_048_576
 
     /// The option can apply to the tab: a local folder or a Found list, not a server folder or the Connections list.
     public static func applies(to tab: TabState) -> Bool {
@@ -145,17 +147,27 @@ public enum ThumbnailText {
     }
 }
 
-/// A bounded cache that drops the least recently used entry first (research R6).
+/// 045: what a decoded picture costs in memory (4 bytes a pixel).
+public enum PictureCost {
+    public static func bytes(width: Int, height: Int) -> Int { max(width, 0) * max(height, 0) * 4 }
+}
+
+/// A bounded cache that drops the least recently used entry first (research R6). 045: bounded by count and, when
+/// `costLimit` is set, by the total cost of its values (bytes); an item costlier than the limit is not kept.
 public struct LRUCache<Key: Hashable, Value> {
     public let limit: Int
-    private var values: [Key: (value: Value, stamp: Int)] = [:]
+    public let costLimit: Int?
+    private var values: [Key: (value: Value, stamp: Int, cost: Int)] = [:]
     /// Keys in use order, oldest first; stale stamps are skipped (and compacted now and then).
     private var order: [(key: Key, stamp: Int)] = []
     private var head = 0
     private var clock = 0
+    /// The sum of the cached values' costs.
+    public private(set) var totalCost = 0
 
-    public init(limit: Int) {
+    public init(limit: Int, costLimit: Int? = nil) {
         self.limit = max(limit, 1)
+        self.costLimit = costLimit.map { max($0, 1) }
     }
 
     public var count: Int { values.count }
@@ -163,7 +175,7 @@ public struct LRUCache<Key: Hashable, Value> {
     /// The value, marked as just used.
     public mutating func value(for key: Key) -> Value? {
         guard let found = values[key] else { return nil }
-        touch(key, found.value)
+        touch(key, found.value, cost: found.cost)
         return found.value
     }
 
@@ -173,12 +185,16 @@ public struct LRUCache<Key: Hashable, Value> {
     /// Whether `key` is cached (without marking it used).
     public func contains(_ key: Key) -> Bool { values[key] != nil }
 
-    public mutating func set(_ value: Value, for key: Key) {
-        touch(key, value)
-        while values.count > limit, head < order.count {
+    public mutating func set(_ value: Value, for key: Key, cost: Int = 0) {
+        if let costLimit, cost > costLimit {
+            remove(key)
+            return
+        }
+        touch(key, value, cost: max(cost, 0))
+        while values.count > limit || (costLimit.map { totalCost > $0 } ?? false), head < order.count {
             let oldest = order[head]
             head += 1
-            if values[oldest.key]?.stamp == oldest.stamp { values[oldest.key] = nil }
+            if let found = values[oldest.key], found.stamp == oldest.stamp { remove(oldest.key) }
         }
         if head > 64, head * 2 > order.count {
             order.removeFirst(head)
@@ -186,15 +202,30 @@ public struct LRUCache<Key: Hashable, Value> {
         }
     }
 
+    public mutating func remove(_ key: Key) {
+        guard let found = values.removeValue(forKey: key) else { return }
+        totalCost -= found.cost
+    }
+
+    /// How many keys match (tests).
+    public func count(where matches: (Key) -> Bool) -> Int { values.keys.filter(matches).count }
+
+    /// 045 FR-005: drops every entry whose key matches.
+    public mutating func removeAll(where matches: (Key) -> Bool) {
+        for key in values.keys where matches(key) { remove(key) }
+    }
+
     public mutating func removeAll() {
         values = [:]
         order = []
         head = 0
+        totalCost = 0
     }
 
-    private mutating func touch(_ key: Key, _ value: Value) {
+    private mutating func touch(_ key: Key, _ value: Value, cost: Int) {
         clock += 1
-        values[key] = (value, clock)
+        totalCost += cost - (values[key]?.cost ?? 0)
+        values[key] = (value, clock, cost)
         order.append((key, clock))
     }
 }

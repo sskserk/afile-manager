@@ -14,6 +14,7 @@ final class QuickSearchBar: NSView {
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
+        // 045 FR-006: layers for the bar's colour and the box's rounded border (shown only while searching).
         wantsLayer = true
         box.wantsLayer = true
         box.layer?.cornerRadius = 4

@@ -448,6 +448,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             ribbon.setActive(isActive)
         } else {
             ribbonFullScreen?.close()
+            ribbon.releasePictures()
         }
         if focused { activate() }
     }
@@ -2346,6 +2347,7 @@ final class LostConnectionBar: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        // 045 FR-006: a layer for the bar's tint (shown only while a server connection is lost).
         wantsLayer = true
         layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.22).cgColor
         label.lineBreakMode = .byTruncatingTail
