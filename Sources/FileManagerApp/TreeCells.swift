@@ -110,6 +110,9 @@ final class FolderCountLoader {
     func removeAll() {
         cache.removeAll()
     }
+
+    /// How many folders' counts are cached (tests).
+    var cachedCount: Int { cache.count }
 }
 
 extension EntryCells {

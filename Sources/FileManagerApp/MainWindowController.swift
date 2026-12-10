@@ -153,6 +153,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
 
     /// `session`: what to restore (nil: the first-launch state of 001 FR-005 / 004 FR-006).
     /// `window`: the window to use (the app-level tests pass one that is never shown); nil makes the usual one.
+    /// 045: every main window, so the pictures any of them shows are kept (tests run several at once).
+    static let live = NSHashTable<MainWindowController>.weakObjects()
+
+    /// 045 FR-005: the folders whose pictures are still shown.
+    private var pictureFolders: Set<String>?
+
     init(session: SessionState?, saver: SessionSaver, favorites: FavoritesBook, connections: ConnectionManager,
          window givenWindow: NSWindow? = nil) {
         self.saver = saver
@@ -184,6 +190,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         // Tabs are per pane and drawn by the app (004 research R1), not system window tabs.
         window.tabbingMode = .disallowed
         super.init(window: window)
+        Self.live.add(self)
         window.delegate = self
         // 037 FR-030: the Settings gear at the title bar's trailing end (also in full screen's title bar).
         window.addTitlebarAccessoryViewController(settingsAccessory)
@@ -238,6 +245,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             pane.onTabsChange = { [weak self] in
                 self?.noteSessionChange()
+                // 045: pictures no tab shows any more go.
+                self?.relieveMemory()
                 // 030: a connection stays open while a tab shows it, and ends with the last one (FR-003).
                 self?.syncConnections()
             }
@@ -2387,6 +2396,19 @@ extension MainWindowController {
         switch parts[0] {
         case "open": if parts.count > 2 { target.model.open(folder: URL(filePath: parts[2], directoryHint: .isDirectory)) }
         case "newtab": newTab(in: target)
+        // 045: the memory launch tests' browsing script.
+        case "thumbs": target.tabs.toggleThumbnails(target.tabs.active.id)
+        case "tree": target.tabs.toggleTree(target.tabs.active.id)
+        case "ribbon": target.toggleRibbonHere()
+        case "memory-pressure": MemoryRelief.pressure()
+        case "wait": if parts.count > 1, let seconds = Double(parts[1]) { delay = seconds }
+        case "done":
+            // The script got here: `FM_DEBUG_DONE` is written (the memory launch tests wait for it).
+            if let path = ProcessInfo.processInfo.environment["FM_DEBUG_DONE"] {
+                FileManager.default.createFile(atPath: path, contents: Data())
+            }
+        case "closetab":
+            if target.tabs.list.count > 1 { _ = target.tabs.close(target.tabs.active.id, confirmed: true) }
         case "pin": target.tabs.togglePin(target.tabs.active.id)
         case "sort": if parts.count > 2 { target.model.choose(Self.debugColumn(parts[2])) }
         case "active": target.activate()
@@ -3174,6 +3196,16 @@ extension MainWindowController: RemoteHost, ConnectionCommands {
     }
 
     /// The connections the two panes' tabs show stay open; the others end (FR-003).
+    fileprivate func relieveMemory() {
+        let tabs = Self.live.allObjects.flatMap { $0.left.tabs.list.tabs + $0.right.tabs.list.tabs }
+        let folders = PictureCacheRules.keptFolders(tabs)
+        if folders != pictureFolders {
+            let shrank = pictureFolders.map { old in folders.map { !old.isSubset(of: $0) } ?? false } ?? (folders != nil)
+            pictureFolders = folders
+            if shrank { MemoryRelief.dropPictures(keeping: folders) }
+        }
+    }
+
     fileprivate func syncConnections() {
         connections.tabsUse(left.tabs.connectionsInUse.union(right.tabs.connectionsInUse))
     }

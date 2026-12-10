@@ -682,6 +682,7 @@ private final class PreviewTerminal: TerminalView {
                 view.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
             ])
         }
+        // 045 FR-006: a layer for the preview's background colour (Settings window only).
         container.wantsLayer = true
     }
 

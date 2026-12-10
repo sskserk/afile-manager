@@ -17,6 +17,10 @@ public enum RibbonRules {
     /// Cache bounds: tiles (small) and previews (one large picture each).
     public static let tileCacheLimit = 600
     public static let previewCacheLimit = 6
+    /// 045 FR-003: decoded bytes at most: tiles (~100 KB each) and previews (a large picture is tens of MB; one
+    /// larger than the limit is shown but not kept).
+    public static let tileCacheBytes = 24 * 1_048_576
+    public static let previewCacheBytes = 64 * 1_048_576
     /// A preview is decoded in steps of this many pixels on its longer side, so a resized pane reuses it.
     public static let previewPixelStep = 512
     /// The longest side a preview is ever decoded to (a 100% full-screen picture is clipped beyond it).

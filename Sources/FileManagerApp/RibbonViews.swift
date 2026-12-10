@@ -46,8 +46,10 @@ final class RibbonImageLoader {
     /// Makes a document's preview at most `pixels` on its longer side (off the main thread). Tests replace it.
     var render: @Sendable (URL, Int) async -> Decoded = { url, pixels in await RibbonImageLoader.quickLookPreview(url, pixels: pixels) }
 
-    private var tiles = LRUCache<ThumbnailKey, Picture>(limit: RibbonRules.tileCacheLimit)
-    private var previews = LRUCache<ThumbnailKey, Picture>(limit: RibbonRules.previewCacheLimit)
+    private var tiles = LRUCache<ThumbnailKey, Picture>(limit: RibbonRules.tileCacheLimit,
+                                                       costLimit: RibbonRules.tileCacheBytes)
+    private var previews = LRUCache<ThumbnailKey, Picture>(limit: RibbonRules.previewCacheLimit,
+                                                          costLimit: RibbonRules.previewCacheBytes)
     private var waiters = ThumbnailWaiters<Job>()
     private var callbacks: [Int: @MainActor (Picture) -> Void] = [:]
     private var tasks: [Job: Task<Void, Never>] = [:]
@@ -74,6 +76,24 @@ final class RibbonImageLoader {
     func clearCache() {
         tiles.removeAll()
         previews.removeAll()
+    }
+
+    /// How many pictures are cached, and their decoded bytes (tests).
+    var cachedCount: Int { tiles.count + previews.count }
+    var cachedBytes: Int { tiles.totalCost + previews.totalCost }
+
+    /// Cached pictures of paths that match (tests).
+    func cachedCount(where matches: (String) -> Bool) -> Int {
+        tiles.count { matches($0.path) } + previews.count { matches($0.path) }
+    }
+
+    /// 045 FR-005: drops the tiles and previews of paths that match; returns how many went.
+    @discardableResult
+    func drop(where matches: (String) -> Bool) -> Int {
+        let before = cachedCount
+        tiles.removeAll { matches($0.path) }
+        previews.removeAll { matches($0.path) }
+        return before - cachedCount
     }
 
     /// A tile's picture; `done` gets it on the main actor. Returns the ticket to cancel with.
@@ -118,10 +138,11 @@ final class RibbonImageLoader {
         guard tasks.removeValue(forKey: job) != nil else { return }
         let image = decoded.image.map { NSImage(cgImage: $0, size: NSSize(width: $0.width, height: $0.height)) }
         let picture = Picture(image: image, facts: decoded.facts, pixels: job.pixels)
+        let cost = decoded.image.map { PictureCost.bytes(width: $0.width, height: $0.height) } ?? 0
         if job.tile {
-            tiles.set(picture, for: job.key)
+            tiles.set(picture, for: job.key, cost: cost)
         } else if (previews.peek(job.key)?.pixels ?? 0) <= job.pixels {
-            previews.set(picture, for: job.key)
+            previews.set(picture, for: job.key, cost: cost)
         }
         for ticket in waiters.finish(job) {
             let done = callbacks.removeValue(forKey: ticket)
@@ -507,10 +528,15 @@ final class RibbonStripView: NSView, NSDraggingSource {
     /// The tiles that fit in view (a page for Page Up / Page Down).
     var page: Int { RibbonRules.page(width: Double(clip?.bounds.width ?? bounds.width)) }
 
-    /// The rows changed: new size, every request dropped, the cursor scrolled into view.
-    func reload() {
+    /// Every request dropped.
+    func cancelRequests() {
         for ticket in pending.values { RibbonImageLoader.shared.cancel(ticket) }
         pending = [:]
+    }
+
+    /// The rows changed: new size, every request dropped, the cursor scrolled into view.
+    func reload() {
+        cancelRequests()
         resize()
         shownCursor = model?.cursor ?? -1
         needsDisplay = true
@@ -818,6 +844,12 @@ final class RibbonPaneView: NSView, NSUserInterfaceValidations {
     func marksChanged() { strip.marksChanged() }
 
     func setActive(_ active: Bool) { strip.accentCursor = active }
+
+    /// 045 FR-005: hidden, the ribbon lets go of its large preview and stops its requests (`reload` brings them back).
+    func releasePictures() {
+        strip.cancelRequests()
+        preview.show(nil)
+    }
 
     private func renderCursor() {
         preview.show(model?.cursorRow)
