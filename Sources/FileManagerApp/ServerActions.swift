@@ -497,7 +497,7 @@ final class ServerActions {
         guard !entries.isEmpty, let place = place(pane) else { return NSSound.beep() }
         let task = ServerTask()
         sizeTask = task
-        pane.model.showNotice(L10n.tr("srv.size.calculating", place.connection.name))
+        pane.model.showNotice(L10n.tr("srv.size.calculating", place.connection.name), lasting: .untilReplaced)
         Task { @MainActor in
             let result = await ServerOps.size(place.session, tops: entries, task: task)
             guard self.sizeTask === task else { return }
