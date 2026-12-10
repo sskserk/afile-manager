@@ -605,7 +605,7 @@ final class RemoteTransferCoordinator {
             rate = RemoteText.rateLine(perSecond: figures.perSecond, secondsLeft: figures.secondsLeft)
         }
         if background {
-            noticePane?.showNotice(RemoteText.backgroundNotice(sheetDirection, progress))
+            noticePane?.showNotice(RemoteText.backgroundNotice(sheetDirection, progress), lasting: .untilReplaced)
         } else {
             sheet?.update(progress, rate: rate)
         }

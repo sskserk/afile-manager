@@ -40,6 +40,14 @@ public protocol RemoteFolderSource: AnyObject {
         -> Cancellable
 }
 
+/// How long a pane notice stays (046).
+public enum NoticeLifetime: Sendable {
+    /// Goes by itself after `PaneModel.noticeLifetime`.
+    case timed
+    /// Stays until another notice or a navigation replaces it (work still running).
+    case untilReplaced
+}
+
 /// The non-UI state machine of one pane (data-model.md `PaneModel`). The AppKit layer renders
 /// it and forwards input. Nothing here is persisted (FR-005).
 @MainActor
@@ -52,8 +60,16 @@ public final class PaneModel {
     public private(set) var showHidden: Bool
     /// The marked items (006); cleared whenever another folder is shown.
     public private(set) var selection = Selection()
-    /// A short message under the path bar; cleared by the next navigation.
-    public private(set) var notice: String?
+    /// A short message under the path bar; cleared by the next navigation, or by itself after
+    /// `noticeLifetime` (046) unless it was shown `.untilReplaced`.
+    public private(set) var notice: String? {
+        didSet { armNoticeTimer() }
+    }
+    /// 046 FR-001: how long a timed notice stays.
+    public var noticeLifetime: Duration = .seconds(5)
+    /// The notice being set lasts until replaced (046 FR-003); read once by `armNoticeTimer`.
+    private var noticeLasts = false
+    private var noticeTimer: Task<Void, Never>?
     public var onChange: ((PaneChange) -> Void)?
     /// Asked to open a file (or link to a file) in its default app (002 FR-022). The core never
     /// opens files itself.
@@ -270,10 +286,28 @@ public final class PaneModel {
         }
     }
 
-    /// A short message about an action that could not be completed (002 FR-020).
-    public func showNotice(_ text: String) {
+    /// A short message about an action that could not be completed (002 FR-020), or its result.
+    /// 046: it goes by itself after `noticeLifetime`; `.untilReplaced` keeps a line about work still running.
+    public func showNotice(_ text: String, lasting: NoticeLifetime = .timed) {
+        noticeLasts = lasting == .untilReplaced
         notice = text
         onChange?(.notice)
+    }
+
+    /// 046 FR-001/002: every change of the notice drops the old timer; a new timed notice starts its own.
+    private func armNoticeTimer() {
+        noticeTimer?.cancel()
+        noticeTimer = nil
+        let lasts = noticeLasts
+        noticeLasts = false
+        guard notice != nil, !lasts else { return }
+        noticeTimer = Task { [weak self, lifetime = noticeLifetime] in
+            try? await Task.sleep(for: lifetime)
+            guard !Task.isCancelled, let self else { return }
+            self.noticeTimer = nil
+            self.notice = nil
+            self.onChange?(.notice)
+        }
     }
 
     /// Opens the parent with the cursor on the folder just left (FR-018). Nothing at `/`.
