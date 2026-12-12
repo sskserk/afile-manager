@@ -49,18 +49,20 @@ public struct NetworkProperties: Sendable, Equatable {
         case .up, .connectToServer:
             return nil
         case .computer(let computer, _):
-            let subtitle = NetworkText.computerSubtitle(computer.kindTitle)
+            let subtitle = NetworkText.subtitle(of: computer)
+            // 048: who it is opened as, when the user set a name.
+            let asUser = computer.record?.connectAs.user.map { [PanelRow(NetworkText.connectAs, $0)] } ?? []
             if let endpoint {
                 var rows = [PanelRow(address, endpoint.serverURL.absoluteString),
                             PanelRow(NetworkText.infoHost, endpoint.host),
-                            PanelRow(NetworkText.infoPort, String(endpoint.port ?? endpoint.defaultPort))]
+                            PanelRow(NetworkText.infoPort, String(endpoint.port ?? endpoint.defaultPort))] + asUser
                 let shares = mounted.filter { $0.isOn(endpoint) }.sorted { $0.share < $1.share }
                 for (index, share) in shares.enumerated() {
                     rows.append(PanelRow(index == 0 ? NetworkText.mounted : "",
                                          "\(share.share) (\(Self.path(share.point)))"))
                 }
                 return NetworkProperties(
-                    icon: .computer, title: computer.name, subtitle: subtitle, rows: rows,
+                    icon: .computer, title: computer.title, subtitle: subtitle, rows: rows,
                     address: endpoint.serverURL.absoluteString, notFound: false, note: nil,
                     buttons: [Button(title: copy, action: .copyAddress(endpoint.serverURL.absoluteString), enabled: true,
                                      isDefault: false),
@@ -68,7 +70,7 @@ public struct NetworkProperties: Sendable, Equatable {
             }
             if resolving {
                 return NetworkProperties(
-                    icon: .computer, title: computer.name, subtitle: subtitle,
+                    icon: .computer, title: computer.title, subtitle: subtitle,
                     rows: [PanelRow(address, NetworkText.infoResolving), PanelRow(NetworkText.infoHost, "—"),
                            PanelRow(NetworkText.infoPort, "—")],
                     address: nil, notFound: false, note: nil,
@@ -76,13 +78,14 @@ public struct NetworkProperties: Sendable, Equatable {
                               Button(title: L10n.tr("common.open"), action: .open, enabled: true, isDefault: true)])
             }
             return NetworkProperties(
-                icon: .computerNotFound, title: computer.name, subtitle: subtitle,
+                icon: .computerNotFound, title: computer.title, subtitle: subtitle,
                 rows: [PanelRow(address, NetworkText.infoNotFound)], address: nil, notFound: true,
                 note: NetworkText.notFoundNote,
                 buttons: [Button(title: NetworkText.connectToServer, action: .connectToServer, enabled: true,
                                  isDefault: true)])
         case .share(let share):
             var rows: [PanelRow] = []
+            let user = computer.flatMap { share.connectAs(on: $0).user }
             let url = endpoint?.url(share: share.name).absoluteString
             if let url { rows.append(PanelRow(address, url)) }
             rows.append(PanelRow(L10n.tr("panel.row.state"), share.isMounted ? NetworkText.mounted : NetworkText.notMounted))
@@ -94,14 +97,16 @@ public struct NetworkProperties: Sendable, Equatable {
                                                                  SizeText.string(bytes: space.total))))
                 }
             }
+            if let user { rows.append(PanelRow(NetworkText.connectAs, user)) }
+            if share.record?.readOnly == true { rows.append(PanelRow("", NetworkText.readOnly)) }
             let buttons: [Button] = share.isMounted
                 ? [Button(title: NetworkText.eject, action: .eject, enabled: true, isDefault: false),
                    Button(title: L10n.tr("common.open"), action: .open, enabled: true, isDefault: true)]
                 : [Button(title: copy, action: .copyAddress(url ?? ""), enabled: url != nil, isDefault: false),
                    Button(title: NetworkText.mount, action: .mount, enabled: true, isDefault: true)]
             return NetworkProperties(
-                icon: share.isMounted ? .mountedShare : .share, title: share.name,
-                subtitle: NetworkText.shareSubtitle(computer?.name ?? ""), rows: rows, address: url, notFound: false,
+                icon: share.isMounted ? .mountedShare : .share, title: share.title,
+                subtitle: NetworkText.shareSubtitle(computer?.title ?? ""), rows: rows, address: url, notFound: false,
                 note: nil, buttons: buttons)
         }
     }

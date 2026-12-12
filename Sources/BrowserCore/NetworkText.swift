@@ -55,14 +55,14 @@ public enum NetworkText {
         case .up, .connectToServer:
             return nil
         case .computer(let computer, let mounted):
-            rows.append(PanelRow(L10n.tr("panel.row.name"), computer.name))
+            rows.append(PanelRow(L10n.tr("panel.row.name"), computer.title))
             rows.append(PanelRow(L10n.tr("panel.row.kind"), computer.kindTitle))
             addAddress(endpoint?.serverURL)
             if mounted > 0 { rows.append(PanelRow(L10n.tr("panel.row.state"), mountedCount(mounted))) }
         case .share(let share):
-            rows.append(PanelRow(L10n.tr("panel.row.name"), share.name))
+            rows.append(PanelRow(L10n.tr("panel.row.name"), share.title))
             rows.append(PanelRow(L10n.tr("panel.row.kind"), shareKind))
-            if let computer { rows.append(PanelRow(L10n.tr("panel.row.computer"), computer.name)) }
+            if let computer { rows.append(PanelRow(L10n.tr("panel.row.computer"), computer.title)) }
             addAddress(endpoint?.url(share: share.name))
             rows.append(PanelRow(L10n.tr("panel.row.state"), share.isMounted ? mounted : notMounted))
             if let point = share.mountPoint {
@@ -84,6 +84,83 @@ public enum NetworkText {
     public static let eject = L10n.tr("net.eject")
     public static func availableOf(_ free: String, _ total: String) -> String { L10n.tr("net.props.availableOf", free, total) }
     public static let notFoundNote = L10n.tr("net.props.notFoundNote")
+
+    // MARK: 048
+
+    /// The State column and the status line.
+    public static let saved = L10n.tr("net.saved")
+    public static let edited = L10n.tr("net.edited")
+    public static let hidden = L10n.tr("net.hidden")
+    public static func hiddenCount(_ count: Int) -> String { L10n.tr("net.hiddenCount", L10n.number(count)) }
+    /// The popover's second line: how the computer is known, and its own name when the user gave it another.
+    static func subtitle(of computer: NetworkComputer) -> String {
+        guard let record = computer.record, record.isAdded || record.isEdited else {
+            return computerSubtitle(computer.kindTitle)
+        }
+        return [record.name == nil ? nil : computer.name, computer.kindTitle, record.isAdded ? saved : edited]
+            .compactMap(\.self).joined(separator: " · ")
+    }
+    /// The location menu's row of a pinned share.
+    static func pinnedShare(_ share: String, computer: String) -> String { L10n.tr("net.pinnedShare", share, computer) }
+
+    /// The right-click menu and the popover's two header buttons.
+    public static let editMenu = L10n.tr("net.edit.edit")
+    public static let duplicateMenu = L10n.tr("net.edit.duplicate")
+    public static let addMenu = L10n.tr("net.edit.add")
+    public static let removeMenu = L10n.tr("net.edit.remove")
+    public static let forgetMenu = L10n.tr("net.edit.forget")
+    public static let unhideMenu = L10n.tr("net.edit.unhide")
+    public static func showHiddenMenu(_ count: Int) -> String { L10n.tr("net.edit.showHidden", L10n.number(count)) }
+    public static let pinMenu = L10n.tr("net.edit.pin")
+    public static let ejectAllMenu = L10n.tr("net.edit.ejectAll")
+    public static let moreActions = L10n.tr("net.edit.more")
+
+    /// The form.
+    public static func formTitle(_ subject: NetworkEditForm.Subject) -> String {
+        switch subject {
+        case .newComputer: L10n.tr("net.form.add")
+        case .computer(let computer): L10n.tr("net.form.edit", computer.title)
+        case .share(let share, _): L10n.tr("net.form.edit", share.title)
+        }
+    }
+    public static let formName = L10n.tr("net.form.name")
+    public static let formProtocol = L10n.tr("net.form.protocol")
+    public static let formUser = L10n.tr("net.form.user")
+    public static let connectAs = L10n.tr("net.form.connectAs")
+    public static let readOnly = L10n.tr("net.form.readOnly")
+    public static let useFound = L10n.tr("net.form.useFound")
+    public static let passwordNote = L10n.tr("net.form.passwordNote")
+    public static let mountedNote = L10n.tr("net.form.mountedNote")
+    public static let save = L10n.tr("sftp.sheet.save")
+    public static func connect(_ choice: NetworkEditForm.Connect, computer: NetworkComputer?) -> String {
+        switch choice {
+        case .sameAsComputer:
+            L10n.tr("net.form.same", computer?.title ?? "")
+        case .guest: L10n.tr("net.form.guest")
+        case .user: L10n.tr("net.form.otherUser")
+        }
+    }
+    public static func problem(_ problem: NetworkEditForm.Problem) -> String {
+        switch problem {
+        case .host: L10n.tr("net.form.badHost")
+        case .port: L10n.tr("net.form.badPort")
+        case .user: L10n.tr("net.form.badUser")
+        case .kind: L10n.tr("net.form.badProtocol")
+        }
+    }
+
+    /// Questions and notices.
+    public static func copyName(_ name: String) -> String { L10n.tr("net.copyName", name) }
+    public static func removeTitle(_ name: String) -> String { L10n.tr("net.remove.title", name) }
+    public static let removeText = L10n.tr("net.remove.text")
+    /// A found computer or a share: how to get it back.
+    public static let removeFoundText = L10n.tr("net.remove.foundText")
+    public static let removeButton = L10n.tr("keys.remove")
+    public static func forgetTitle(_ name: String) -> String { L10n.tr("net.forget.title", name) }
+    public static let forgetText = L10n.tr("net.forget.text")
+    public static let forgetButton = L10n.tr("net.forget.button")
+    public static let full = L10n.tr("net.full")
+    public static let saveFailed = L10n.tr("net.saveFailed")
 
     /// Connect to Server.
     public static let connectTitle = L10n.tr("net.connect.title")

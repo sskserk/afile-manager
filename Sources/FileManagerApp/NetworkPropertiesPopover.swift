@@ -11,6 +11,9 @@ final class NetworkPropertiesPopover: NSObject, NSPopoverDelegate {
     private(set) var properties: NetworkProperties
     /// A button (or the address's copy button) was pressed.
     var onAction: ((NetworkProperties.Action) -> Void)?
+    /// 048 FR-030: the pencil (Edit…) and the ⋯ button (the row's right-click menu, shown under it).
+    var onEdit: (() -> Void)?
+    var onMore: ((NSView) -> Void)?
     /// It closed (Esc, a click outside, or `close()`).
     var onClose: (() -> Void)?
 
@@ -110,10 +113,26 @@ final class NetworkPropertiesPopover: NSObject, NSPopoverDelegate {
         texts.orientation = .vertical
         texts.alignment = .leading
         texts.spacing = 1
-        let row = NSStackView(views: [box, texts])
+        texts.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        texts.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        for text in [title, subtitle] { text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal) }
+        let row = NSStackView(views: [box, texts, NSView(),
+                                      headerButton("pencil", NetworkText.editMenu, #selector(editPressed(_:))),
+                                      headerButton("ellipsis.circle", NetworkText.moreActions, #selector(morePressed(_:)))])
         row.spacing = 10
         row.alignment = .centerY
+        row.widthAnchor.constraint(equalToConstant: Self.width - 32).isActive = true
         return row
+    }
+
+    private func headerButton(_ symbol: String, _ label: String, _ action: Selector) -> NSButton {
+        let button = NSButton(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil) ?? NSImage(),
+                              target: self, action: action)
+        button.isBordered = false
+        button.contentTintColor = .secondaryLabelColor
+        button.toolTip = label
+        button.setAccessibilityLabel(label)
+        return button
     }
 
     private func rows(_ width: CGFloat) -> NSView {
@@ -193,6 +212,10 @@ final class NetworkPropertiesPopover: NSObject, NSPopoverDelegate {
     }
 
     @objc private func buttonPressed(_ sender: NSButton) { press(sender.tag) }
+
+    @objc func editPressed(_ sender: Any?) { onEdit?() }
+
+    @objc private func morePressed(_ sender: NSButton) { onMore?(sender) }
 
     @objc private func copyPressed(_ sender: NSButton) {
         guard let address = properties.address else { return }

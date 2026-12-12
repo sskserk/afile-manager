@@ -170,6 +170,8 @@ import BrowserCore
 @MainActor
 @objc protocol NetworkCommands {
     func goNetworkCommand(_ sender: Any?)
+    /// 048: a function key cell of the Network list (its tag is the key).
+    func networkKeyCommand(_ sender: Any?)
 }
 
 /// 031: the server tab commands of the File and Edit menus (contracts/server-menu-ui.md "Keys"), handled by the

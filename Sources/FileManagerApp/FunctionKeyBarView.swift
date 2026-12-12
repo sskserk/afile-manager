@@ -136,6 +136,8 @@ final class FunctionKeyCellButton: NSButton {
         // 030: a Connections tab cell names its key.
         if let key = cell.action?.connectionsKey {
             tag = ConnectionsKey.allCases.firstIndex(of: key) ?? 0
+        } else if let key = cell.action?.networkKey {
+            tag = NetworkKey.allCases.firstIndex(of: key) ?? 0
         } else {
             tag = cell.action == .search ? NSTextFinder.Action.showFindInterface.rawValue : 0
         }
@@ -169,6 +171,8 @@ final class FunctionKeyCellButton: NSButton {
         case .duplicateOnServer: #selector(ServerItemCommands.duplicateOnServerCommand(_:))
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: #selector(ConnectionCommands.connectionsKeyCommand(_:))
+        // 048.
+        case .networkInfo, .networkEdit, .networkDuplicate, .networkRename, .networkAdd, .networkRemove: #selector(NetworkCommands.networkKeyCommand(_:))
         }
     }
 

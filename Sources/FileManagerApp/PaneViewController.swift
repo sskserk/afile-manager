@@ -1522,7 +1522,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         LocationMenus.fill(menu, groups: LocationMenus.groups(current: folder.flatMap { $0.isFileURL ? $0 : nil },
                                                               favorites: favorites.items,
                                                               connections: remoteHost?.connectionList,
-                                                              currentConnection: current),
+                                                              currentConnection: current,
+                                                              pins: networkList.book?.places.pins ?? []),
                            hotkeys: hotkeys, action: #selector(locationPicked(_:)), target: self, tab: tab)
         return menu
     }
@@ -1558,6 +1559,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             return
         case .network:
             showNetwork()
+            return
+        case .networkPin(let pin):
+            openNetworkPin(pin)
             return
         default:
             break
@@ -2474,7 +2478,8 @@ extension PaneViewController {
     }
 
     /// FR-010: the Network list over the active tab; discovery starts now and only now (constitution 4.0.0).
-    func showNetwork() {
+    /// `discover` false (048 FR-051): a pinned computer opens; the search waits until the list shows the computers.
+    func showNetwork(discover: Bool = true) {
         guard isViewLoaded else { return }
         closeQuickSearch()
         if !showsNetwork {
@@ -2487,7 +2492,7 @@ extension PaneViewController {
             ribbon.isHidden = true
             connectionsList.isHidden = true
             placeholder.isHidden = true
-            networkList.start()
+            networkList.start(discover: discover)
         }
         renderLocation()
         renderStatusTotals()
@@ -2495,6 +2500,15 @@ extension PaneViewController {
         onModelChange?(.cursor)
         onStateChange?()
         activate()
+    }
+
+    /// 048 FR-051: a pinned computer opens in the list, a pinned share in the tab; nothing is searched for.
+    func openNetworkPin(_ pin: NetworkPin) {
+        guard isViewLoaded else { return }
+        activate()
+        if let share = pin.share { return networkList.openPinned(share: share, of: pin.computer) }
+        showNetwork(discover: false)
+        networkList.openPinned(computer: pin.computer)
     }
 
     /// The list closes: discovery and any work stop, what it showed is forgotten, the tab shows again.
@@ -2549,7 +2563,7 @@ extension PaneViewController {
                 // A user name in the address: macOS's sign-in at once (it asks for the password).
                 networkList.mount(address.url, name: share, signInTried: address.user != nil)
             } else {
-                let computer = NetworkComputer(name: address.endpoint.host, kinds: [address.endpoint.kind])
+                let computer = NetworkComputer(typed: address.endpoint)
                 networkList.list(address.endpoint, name: address.endpoint.host, computer: computer)
             }
         }

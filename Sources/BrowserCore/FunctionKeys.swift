@@ -12,6 +12,8 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
     case connectionEdit, connectionDuplicate, connectionRename, connectionNewGroup, connectionDelete, connectionNew
     /// 031: ⇧F5 on a server tab whose account has a shell (Far's Shift+F5, `cp -R` on the server).
     case duplicateOnServer
+    // 048 FR-040: the Network list's row: F3 Info, F4 Edit, F5 Duplicate, F6 Rename, F7 Add, F8 Remove.
+    case networkInfo, networkEdit, networkDuplicate, networkRename, networkAdd, networkRemove
 
     /// cmdr's label (`fileExplorer.functionKeyBar.*Label`).
     public var label: String {
@@ -43,6 +45,12 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
         case .connectionDelete: L10n.tr("keys.delete")
         case .connectionNew: L10n.tr("keys.newConnection")
         case .duplicateOnServer: L10n.tr("keys.duplicate")
+        case .networkInfo: L10n.tr("keys.info")
+        case .networkEdit: L10n.tr("keys.edit")
+        case .networkDuplicate: L10n.tr("keys.duplicate")
+        case .networkRename: L10n.tr("common.rename")
+        case .networkAdd: L10n.tr("keys.add")
+        case .networkRemove: L10n.tr("keys.remove")
         }
     }
 
@@ -62,6 +70,7 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
         case .switchToEditor, .switchToViewer: true
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: true
+        case .networkInfo, .networkEdit, .networkDuplicate, .networkRename, .networkAdd, .networkRemove: true
         }
     }
 
@@ -98,6 +107,7 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
         case .switchToEditor, .switchToViewer: nil
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: nil
+        case .networkInfo, .networkEdit, .networkDuplicate, .networkRename, .networkAdd, .networkRemove: nil
         }
     }
 
@@ -110,6 +120,19 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
         case .connectionNewGroup: .newGroup
         case .connectionDelete: .delete
         case .connectionNew: .new
+        default: nil
+        }
+    }
+
+    /// 048: the Network list's key each network action stands for.
+    public var networkKey: NetworkKey? {
+        switch self {
+        case .networkInfo: .properties
+        case .networkEdit: .edit
+        case .networkDuplicate: .duplicate
+        case .networkRename: .rename
+        case .networkAdd: .add
+        case .networkRemove: .remove
         default: nil
         }
     }
@@ -257,6 +280,8 @@ public enum FunctionKeyBar {
         // Only on the Connections tab's own row (`connectionCells`).
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: false
+        // 048: only on the Network list's own row (`networkCells`).
+        case .networkInfo, .networkEdit, .networkDuplicate, .networkRename, .networkAdd, .networkRemove: false
         }
     }
 
@@ -287,6 +312,8 @@ public enum FunctionKeyBar {
         case .wrap, .unwrap, .quit, .hex, .text, .media, .search, .save, .switchToEditor, .switchToViewer: true
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: false
+        // 048: only on the Network list's own row (`networkCells`).
+        case .networkInfo, .networkEdit, .networkDuplicate, .networkRename, .networkAdd, .networkRemove: false
         }
     }
 
@@ -340,6 +367,26 @@ extension FunctionKeyBar {
                 }
             }
             let enabled = canAct && (action?.connectionsKey.map(available.contains) ?? false)
+            return FunctionKeyCell(number: key, shift: shift, action: action, enabled: enabled)
+        }
+    }
+}
+
+extension FunctionKeyBar {
+    /// 048 FR-040: the Network list's row, F3 to F9. A cell is enabled when its key does something on the cursor row
+    /// (`available`, from `NetworkBrowser.availableKeys`) and `canAct` (no sheet on the window). Shift: ⇧F6 Rename.
+    public static func networkCells(shift: Bool, available: Set<NetworkKey>, canAct: Bool) -> [FunctionKeyCell] {
+        keys.map { key in
+            let action: FunctionKeyAction? = switch (shift, key) {
+            case (false, 3): .networkInfo
+            case (false, 4): .networkEdit
+            case (false, 5): .networkDuplicate
+            case (_, 6): .networkRename
+            case (false, 7): .networkAdd
+            case (false, 8): .networkRemove
+            default: nil
+            }
+            let enabled = canAct && (action?.networkKey.map(available.contains) ?? false)
             return FunctionKeyCell(number: key, shift: shift, action: action, enabled: enabled)
         }
     }
