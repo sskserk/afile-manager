@@ -31,7 +31,7 @@ enum LocationMenus {
                        currentConnection: ConnectionID? = nil) -> [LocationGroup] {
         LocationMenu.build(current: current, home: CloudDrives.userHome, volumes: mountedVolumes(),
                            cloud: CloudDrives.discover(), favorites: favorites, connections: connections,
-                           currentConnection: currentConnection,
+                           currentConnection: currentConnection, network: true,
                            favoriteAvailable: { FavoriteStatus.of(path: $0).isAvailable })
     }
 

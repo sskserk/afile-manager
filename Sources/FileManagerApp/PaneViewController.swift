@@ -94,6 +94,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     weak var remoteHost: RemoteHost?
     /// 030: the Connections list, shown in place of the file list on the Connections tab.
     let connectionsList = ConnectionsListView()
+    /// 047: the Network list, shown over the tab while the user browses the network (FR-010).
+    let networkList = NetworkListView()
+    /// 047: the list shows; it closes when the tab or its folder changes.
+    private(set) var showsNetwork = false
+    private var networkTab: TabID?
+    private var networkFolder: URL?
     /// 030: "Not connected to ‹name›" with Connect, over the list of a server tab that isn't connected.
     private let placeholder = RemotePlaceholderView()
     /// 030 FR-076: "Connection lost ‹n› min ago…" with Reconnect ⌘R, over the dimmed rows.
@@ -199,6 +205,16 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
                 overlay.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
             ])
         }
+        // 047: the Network list over everything in the list's place (it is opaque).
+        networkList.translatesAutoresizingMaskIntoConstraints = false
+        networkList.isHidden = true
+        root.addSubview(networkList)
+        NSLayoutConstraint.activate([
+            networkList.topAnchor.constraint(equalTo: scrollView.topAnchor),
+            networkList.leadingAnchor.constraint(equalTo: scrollView.leadingAnchor),
+            networkList.trailingAnchor.constraint(equalTo: scrollView.trailingAnchor),
+            networkList.bottomAnchor.constraint(equalTo: scrollView.bottomAnchor),
+        ])
         // 030 FR-076: the amber "Connection lost" bar over the top of the dimmed rows.
         lostBar.translatesAutoresizingMaskIntoConstraints = false
         lostBar.isHidden = true
@@ -505,6 +521,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             self?.setActive(focused)
             if !focused { self?.closeQuickSearch() }
         }
+        configureNetworkList()
         placeholder.onCancel = { [weak self] in
             guard let self else { return }
             self.remoteHost?.cancelConnect(self)
@@ -583,6 +600,12 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private func render(_ change: PaneChange) {
         switch change {
         case .rows:
+            // 047: another tab or folder (a navigation, a tab switch) closes the Network list; a re-read keeps it.
+            // A tab still loading its first folder when the list opened adopts it.
+            if showsNetwork, networkFolder == nil { networkFolder = model.folder }
+            if showsNetwork, tabs.list.activeID != networkTab || model.folder != networkFolder || model.showsConnections {
+                hideNetwork(refocus: false)
+            }
             // 027: the box searches one folder; a re-read of it keeps the box.
             if quickSearch != nil, model.folder != quickSearchFolder { closeQuickSearch() }
             // 028: a landing (new folder, tab shown again) or a watcher re-read: the shown folder's HEAD again.
@@ -698,7 +721,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // FR-032: a lost connection keeps the rows, dimmed and read-only.
         scrollView.alphaValue = model.isStale ? 0.5 : 1
         let showPlaceholder = remote && model.listing == nil
-        placeholder.isHidden = !showPlaceholder
+        placeholder.isHidden = !showPlaceholder || showsNetwork
         if showPlaceholder, let ref = model.remote {
             let connection = remoteHost?.connection(ref.connection)
             let place = connection.map { RemoteText.headerText($0, path: ref.path) } ?? ref.path
@@ -751,6 +774,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// 023: the right part: totals, or the marked items. Also called when a size calculation finishes.
     func renderStatusTotals() {
         guard isViewLoaded else { return }
+        if showsNetwork {
+            statusBar.setTotals(StatusTotals(text: networkList.statusLine, isSelection: false))
+            return
+        }
         if model.showsConnections, let list = remoteHost?.connectionList {
             statusBar.setTotals(StatusTotals(text: RemoteText.statusCount(connections: list.connections.count,
                                                                           groups: list.groups.count), isSelection: false))
@@ -856,12 +883,16 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// Each row's file name for the search; nil for `..`. 030: the Connections list's names there.
     private var searchNames: [String?] {
-        model.showsConnections ? connectionsList.searchNames : model.rows.map { $0.entry?.name }
+        if showsNetwork { return networkList.searchNames }
+        return model.showsConnections ? connectionsList.searchNames : model.rows.map { $0.entry?.name }
     }
 
-    private var searchCursor: Int { model.showsConnections ? connectionsList.cursorIndex : model.cursor }
+    private var searchCursor: Int {
+        showsNetwork ? networkList.cursorIndex : model.showsConnections ? connectionsList.cursorIndex : model.cursor
+    }
 
     private func moveSearchCursor(to row: Int) {
+        if showsNetwork { return networkList.moveCursor(to: row) }
         if model.showsConnections { connectionsList.moveCursor(to: row) } else { model.moveCursor(to: row) }
     }
 
@@ -972,12 +1003,16 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     // MARK: - Active pane
 
     func activate() {
+        if showsNetwork {
+            view.window?.makeFirstResponder(networkList.table)
+            return
+        }
         view.window?.makeFirstResponder(model.showsConnections ? connectionsList.table : showsRibbon ? ribbon : table)
     }
 
     /// 030: whether `responder` is this pane's list (the file list or the Connections list).
     func ownsList(_ responder: NSResponder?) -> Bool {
-        responder === table || responder === connectionsList.table || responder === ribbon
+        responder === table || responder === connectionsList.table || responder === ribbon || responder === networkList.table
     }
 
     private func setActive(_ active: Bool) {
@@ -995,6 +1030,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// What the function key bar and the File menu's validation read (008 FR-011).
     var functionKeyContext: FunctionKeyContext {
+        // 047: no file command acts while the Network list covers the tab.
+        if showsNetwork { return .none }
         var context = FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
         // 035 FR-014: towards a tree with no single folder, F5 / F6 are off.
         context.otherTreeNeedsFolder = !model.showsRemote && (otherTreeNeedsFolder?() ?? false)
@@ -1352,6 +1389,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         let hasTargets = !model.selection.isEmpty
             || (model.showsRemote ? model.cursorRow?.entry != nil : model.cursorRow != nil)
         let info = hasTargets && (model.showsRemote ? canChangeOnServer : shownFolder != nil)
+        if showsNetwork { return PaneCommandsState.make(for: tabs.active, infoEnabled: networkList.infoAvailable) }
         return PaneCommandsState.make(for: tabs.active, infoEnabled: info && !model.showsConnections)
     }
 
@@ -1460,6 +1498,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             tabBar.updateLocation(kind: .connection(ref.connection), name: remoteHost?.connection(ref.connection)?.name ?? "")
             return
         }
+        if showsNetwork {
+            tabBar.updateLocation(kind: .network, name: NetworkText.network)
+            return
+        }
         if model.showsConnections {
             tabBar.updateLocation(kind: .allConnections, name: RemoteText.connectionsTab)
             return
@@ -1513,6 +1555,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         case .newConnection:
             activate()
             remoteHost?.newConnection(in: self)
+            return
+        case .network:
+            showNetwork()
             return
         default:
             break
@@ -1978,6 +2023,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     @objc func getInfoCommand(_ sender: Any?) {
+        // 047 FR-053: the row's properties popover.
+        if showsNetwork { return networkList.showProperties() }
         // 031: ⌘I on a server tab is Permissions and Info.
         if model.showsRemote {
             let targets = serverTargets(sender)
@@ -2088,6 +2135,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // 024: while the path field is typed into, the pane's commands (Tab's Switch Pane, the F keys,
         // sorting, selection) wait, so their keys reach the field.
         if pathBar.editorHasKeyboard { return false }
+        // 047: over the Network list only ⌘I (FR-051) and the pane switch act; no file command.
+        if showsNetwork {
+            if menuItem.action == #selector(getInfoCommand(_:)) {
+                menuItem.title = L10n.tr("menu.getInfo")
+                return networkList.infoAvailable
+            }
+            return menuItem.action == #selector(PaneCommands.switchPane(_:))
+        }
         let column: SortColumn? = switch menuItem.action {
         case #selector(sortByName(_:)): .name
         case #selector(sortByExt(_:)): .ext
@@ -2385,4 +2440,118 @@ final class LostConnectionBar: NSView {
     }
 
     @objc private func reconnect(_ sender: Any?) { onReconnect?() }
+}
+
+// MARK: - 047 Network list
+
+extension PaneViewController {
+    fileprivate func configureNetworkList() {
+        networkList.onOpenFolder = { [weak self] folder in
+            guard let self else { return }
+            // The share's folder opens in the tab like any folder; the list closes first.
+            self.hideNetwork(refocus: true)
+            self.model.open(folder: folder)
+        }
+        networkList.onClose = { [weak self] in self?.hideNetwork(refocus: true) }
+        networkList.onNotice = { [weak self] text in self?.model.showNotice(text) }
+        networkList.onConnectToServer = { [weak self] in self?.askForServerAddress() }
+        networkList.onCursorChange = { [weak self] in
+            guard let self else { return }
+            self.renderStatusTotals()
+            self.renderCommands()
+            // FR-050: the Info panel follows the list's cursor.
+            self.onModelChange?(.cursor)
+            self.onStateChange?()
+        }
+        networkList.onInfoChange = { [weak self] in self?.onModelChange?(.cursor) }
+        networkList.onQuickSearchKey = { [weak self] event in self?.quickSearchKey(event) ?? false }
+        networkList.onSwitchPane = { [weak self] backwards in self?.onSwitchPane?(backwards) }
+        networkList.onCycleTab = { [weak self] forward in self?.onCycleTab?(forward) }
+        networkList.onFocusChange = { [weak self] focused in
+            self?.setActive(focused)
+            if !focused { self?.closeQuickSearch() }
+        }
+    }
+
+    /// FR-010: the Network list over the active tab; discovery starts now and only now (constitution 4.0.0).
+    func showNetwork() {
+        guard isViewLoaded else { return }
+        closeQuickSearch()
+        if !showsNetwork {
+            showsNetwork = true
+            networkTab = tabs.list.activeID
+            networkFolder = model.folder
+            networkList.isHidden = false
+            // FR-052: what is under the list is hidden (its tooltips and clicks don't reach through).
+            scrollView.isHidden = true
+            ribbon.isHidden = true
+            connectionsList.isHidden = true
+            placeholder.isHidden = true
+            networkList.start()
+        }
+        renderLocation()
+        renderStatusTotals()
+        renderCommands()
+        onModelChange?(.cursor)
+        onStateChange?()
+        activate()
+    }
+
+    /// The list closes: discovery and any work stop, what it showed is forgotten, the tab shows again.
+    func hideNetwork(refocus: Bool) {
+        guard showsNetwork else { return }
+        let focused = view.window.map { $0.firstResponder === networkList.table } ?? false
+        showsNetwork = false
+        networkTab = nil
+        networkFolder = nil
+        networkList.stop()
+        networkList.isHidden = true
+        scrollView.isHidden = showsRibbon || model.showsConnections
+        ribbon.isHidden = !showsRibbon
+        connectionsList.isHidden = !model.showsConnections
+        applyRemoteMode()
+        closeQuickSearch()
+        renderLocation()
+        renderStatusTotals()
+        renderCommands()
+        onModelChange?(.cursor)
+        onStateChange?()
+        if refocus || focused { activate() }
+    }
+
+    /// FR-030: an address typed by hand. A password in it is refused (macOS asks for it).
+    func askForServerAddress() {
+        guard let window = view.window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.messageText = NetworkText.connectTitle
+        alert.informativeText = NetworkText.connectMessage
+        alert.addButton(withTitle: NetworkText.connectButton)
+        alert.addButton(withTitle: L10n.tr("common.cancel"))
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.placeholderString = "smb://"
+        alert.accessoryView = field
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            guard response == .alertFirstButtonReturn else { return self.activate() }
+            self.connect(to: field.stringValue)
+        }
+    }
+
+    /// Mounts or lists the server at `text` (FR-030).
+    func connect(to text: String) {
+        activate()
+        switch ServerAddress.parse(text) {
+        case .failure(let problem):
+            model.showNotice(NetworkText.addressProblem(problem))
+        case .success(let address):
+            if let share = address.share {
+                // A user name in the address: macOS's sign-in at once (it asks for the password).
+                networkList.mount(address.url, name: share, signInTried: address.user != nil)
+            } else {
+                let computer = NetworkComputer(name: address.endpoint.host, kinds: [address.endpoint.kind])
+                networkList.list(address.endpoint, name: address.endpoint.host, computer: computer)
+            }
+        }
+    }
 }

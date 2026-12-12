@@ -284,6 +284,11 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     public static let treeExpandAll = Shortcut(.character("\u{F703}"), option: true)
     public static let treeCollapseAll = Shortcut(.character("\u{F702}"), option: true)
 
+    // 047 (checked free 2026-12-11): ⌥⌘K Go › Network (⇧⌘K is Go › Connections, ⌘K Clear Terminal); ⌘E ejects a
+    // mounted share in the Network list (Finder's key; ⌥⌘E is Edit Connection).
+    public static let goNetwork = Shortcut(.character("k"), command: true, option: true)
+    public static let ejectShare = Shortcut(.character("e"), command: true)
+
     /// Every named shortcut of the menus and lists (tests: no two collide).
     public static let all: [(name: String, shortcut: Shortcut)] = [
         ("showInFinder", showInFinder), ("copyPath", copyPath), ("getInfo", getInfo),
@@ -304,6 +309,7 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         ("showThumbnails", showThumbnails), ("showTree", showTree), ("treeExpand", treeExpand),
         ("treeCollapse", treeCollapse), ("treeExpandAll", treeExpandAll), ("treeCollapseAll", treeCollapseAll),
         ("ribbonMode", ribbonMode), ("ribbonFullScreen", ribbonFullScreen),
+        ("goNetwork", goNetwork), ("ejectShare", ejectShare),
     ]
 }
 

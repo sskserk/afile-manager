@@ -58,12 +58,15 @@ import Testing
     @Test func startupDiskFirstThenVolumesByNameEjectableMarked() {
         let groups = build(current: nil, volumes: [usb, share, archive, startup])
         let volumes = groups.first { $0.section == .volumes }?.items ?? []
-        #expect(volumes.map(\.title) == ["Macintosh HD", "Archive", "Share", "USB ⏏"])
+        // 047 FR-002: the network share is listed under Network, not Volumes.
+        #expect(volumes.map(\.title) == ["Macintosh HD", "Archive", "USB ⏏"])
         #expect(volumes[0].kind == .startupDisk)
-        #expect(volumes[3].kind == .volume(ejectable: true, network: false))
-        #expect(volumes[2].kind == .volume(ejectable: false, network: true))
-        #expect(volumes[2].tooltip == "/Volumes/Share, network volume")
+        #expect(volumes[2].kind == .volume(ejectable: true, network: false))
         #expect(volumes[1].tooltip == "/Volumes/Archive")
+        let network = groups.first { $0.section == .network }?.items ?? []
+        #expect(network.map(\.title) == ["Share ⏏"])
+        #expect(network[0].kind == .volume(ejectable: true, network: true))
+        #expect(network[0].tooltip == "/Volumes/Share, network volume")
     }
 
     @Test func volumeWithoutNameUsesItsFolderName() {

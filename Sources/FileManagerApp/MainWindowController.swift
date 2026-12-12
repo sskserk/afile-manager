@@ -56,7 +56,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private var paneBeforeFileView: PaneViewController?
     /// 013: which side shows Far's Info or Quick View panel, and that panel.
     private var modes = PanelModes()
-    private var sidePanel: SidePanelController?
+    /// Read by tests (what the panel shows).
+    private(set) var sidePanel: SidePanelController?
     private let leftSlot = NSView()
     private let rightSlot = NSView()
     /// 013 fix: the divider's place as a share of the width. Only the user's divider drag (through
@@ -1774,6 +1775,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             return false
         }
+        // 047: while the Network list covers the active tab, only the commands that leave it or show places work.
+        if activePane.showsNetwork, !Self.whileNetwork.contains(menuItem.action) { return false }
         if let enabled = validateCommandLineItem(menuItem) { return enabled }
         if let enabled = validateFavoriteItem(menuItem) { return enabled }
         if let enabled = validatePanelItem(menuItem) { return enabled }
@@ -2841,6 +2844,11 @@ extension MainWindowController {
     }
 
     private func makeKey(_ pane: PaneViewController) -> PanelKey {
+        // 047 FR-050: the Network list's cursor row (and where its computer answers).
+        if pane.showsNetwork {
+            return PanelKey(folder: LocationMenu.networkPath, item: pane.networkList.panelItem, isParent: false,
+                            selection: [], reread: rereadCount)
+        }
         let model = pane.model
         let row = model.cursorRow
         var isParent = false
@@ -2858,6 +2866,21 @@ extension MainWindowController {
         let model = activePane.model
         let folder = model.folder
         let row = model.cursorRow
+        // 047 FR-050: the Network list: the row's facts; its computer looked up once if needed.
+        if activePane.showsNetwork {
+            lastFolderDetails = nil
+            lastInfo = nil
+            let list = activePane.networkList
+            sidePanel.setDetail(NetworkText.network)
+            switch sidePanel.kind {
+            case .info:
+                list.lookUpForInfo()
+                sidePanel.showSections(list.infoSection.map { [$0] } ?? [], description: nil)
+            case .quickView:
+                sidePanel.showMessage(NetworkText.quickViewUnavailable)
+            }
+            return
+        }
         // 030 (T055): a server tab: Info shows the listing's facts; Quick View downloads nothing.
         if model.showsRemote || model.showsConnections {
             lastFolderDetails = nil
@@ -3037,8 +3060,8 @@ extension MainWindowController {
     /// The selection, else the cursor item, else (on `..`) the folder.
     private func sizeTargets() -> [URL] {
         let model = activePane.model
-        // 030 FR-031: no ⌥F3 on a server (nothing local to measure).
-        if model.showsRemote || model.showsConnections { return [] }
+        // 030 FR-031: no ⌥F3 on a server (nothing local to measure); 047: nor in the Network list.
+        if model.showsRemote || model.showsConnections || activePane.showsNetwork { return [] }
         let selected = model.selectedEntries.map(\.url)
         if !selected.isEmpty { return selected }
         switch model.cursorRow {
@@ -3162,7 +3185,7 @@ extension MainWindowController {
 
 // MARK: - SFTP connections (030)
 
-extension MainWindowController: RemoteHost, ConnectionCommands {
+extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands {
     var connectionList: ConnectionList { connections.list }
 
     func connection(_ id: ConnectionID) -> Connection? { connections.connection(id) }
@@ -3422,6 +3445,19 @@ extension MainWindowController: RemoteHost, ConnectionCommands {
     }
 
     /// Go › Connections (⇧⌘K): the active pane's Connections tab (FR-027, T069).
+    /// 047: the menu commands that stay on while the Network list shows (they show a place or leave the list).
+    static let whileNetwork: Set<Selector?> = [
+        #selector(showLeftLocationMenu(_:)), #selector(showRightLocationMenu(_:)), #selector(goNetworkCommand(_:)),
+        #selector(goConnectionsCommand(_:)), #selector(goToFolderCommand(_:)), #selector(PaneCommands.switchPane(_:)),
+        #selector(toggleFunctionKeyBar(_:)), #selector(infoPanelCommand(_:)), #selector(quickViewPanelCommand(_:)),
+    ]
+
+    /// 047: Go › Network (⌥⌘K).
+    @objc func goNetworkCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, fileView == nil else { return }
+        activePane.showNetwork()
+    }
+
     @objc func goConnectionsCommand(_ sender: Any?) {
         guard canOpenConnectionSheet else { return }
         let pane = activePane

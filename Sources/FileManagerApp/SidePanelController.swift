@@ -209,6 +209,9 @@ final class SidePanelController: NSViewController {
 
     // MARK: - Content
 
+    /// The text shown now (Info's rows, a message); read by tests.
+    var shownText: String { textView.string }
+
     func setDetail(_ text: String) {
         detailLabel.stringValue = text
         detailLabel.toolTip = text
