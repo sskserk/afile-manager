@@ -143,7 +143,10 @@ struct NetworkServicesTests {
 
     @Test func sharesListAsAGuest() async throws {
         try await NetworkTarget.ensureUp()
-        #expect(await ShareLister.list(nasEndpoint) == .success(["lab", "media", "private", "public"]))
+        // macOS keeps one SMB session per server: a listing next to another test's eject can stall (048).
+        try await NetworkTarget.exclusively { () async throws in
+            #expect(await ShareLister.list(nasEndpoint) == .success(["lab", "media", "private", "public"]))
+        }
     }
 
     @Test func aServerThatWantsAPasswordSaysSo() async throws {
@@ -160,14 +163,34 @@ struct NetworkServicesTests {
 
     @Test func aCancelledListingNeverAnswers() async throws {
         try await NetworkTarget.ensureUp()
-        var answered = false
-        let lister = ShareLister.list(nasEndpoint) { _ in answered = true }
-        lister.cancel()
-        try await Task.sleep(for: .seconds(1))
-        #expect(!answered)
+        try await NetworkTarget.exclusively { () async throws in
+            var answered = false
+            let lister = ShareLister.list(nasEndpoint) { _ in answered = true }
+            lister.cancel()
+            try await Task.sleep(for: .seconds(1))
+            #expect(!answered)
+        }
     }
 
     // MARK: Mounting (FR-022, FR-024)
+
+    /// 048 FR-021: a share opened read-only takes no write, though the server would allow one.
+    @Test func aReadOnlyMountRefusesAWrite() async throws {
+        try await NetworkTarget.ensureUp()
+        try await NetworkTarget.exclusively { () async throws in
+            let folder = try temporaryFolder()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let mounter = ShareMounter(mountDirectory: folder)
+            let point = try await mounter.mount(nasEndpoint.url(share: "public"), guest: true, allowUI: false, readOnly: true).get()
+            var unmounted = false
+            defer { if !unmounted { NetworkMount(point: point).unmount() } }
+            let file = point.appending(path: "ro-\(LocalSSHServer.randomTag(6)).txt")
+            #expect(throws: (any Error).self) { try Data("x".utf8).write(to: file) }
+            #expect((try? FileManager.default.contentsOfDirectory(atPath: point.path)) != nil) // reading works
+            unmounted = await mounter.unmount(point)
+            #expect(unmounted)
+        }
+    }
 
     @Test func aGuestMountWritesIsInTheMountTableAndUnmounts() async throws {
         try await NetworkTarget.ensureUp()

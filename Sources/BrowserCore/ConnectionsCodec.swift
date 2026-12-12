@@ -151,6 +151,8 @@ public final class ConnectionsBook {
     public private(set) var writeCount = 0
 
     private let store: FileSessionStore
+    /// The app's state folder (048: the saved network places lie beside the connections).
+    public var folder: URL { store.folder }
     private var observers: [Int: () -> Void] = [:]
     private var nextToken = 0
 

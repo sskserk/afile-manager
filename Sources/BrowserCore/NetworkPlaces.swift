@@ -39,21 +39,68 @@ public struct NetworkService: Sendable, Hashable {
 
 /// A computer of the Network list: every service with the same name is one computer (FR-013).
 public struct NetworkComputer: Sendable, Hashable {
+    /// The Bonjour name, or the host of a computer added or typed by address.
     public let name: String
     public let kinds: Set<NetworkKind>
     public let domain: String
+    /// 048: the user's settings of this computer.
+    public let record: SavedComputer?
+    /// The address typed into Connect to Server, for a computer reached that way (nothing is saved about it).
+    public let typed: NetworkEndpoint?
 
-    public init(name: String, kinds: Set<NetworkKind>, domain: String = "local.") {
+    public init(name: String, kinds: Set<NetworkKind>, domain: String = "local.", record: SavedComputer? = nil) {
         self.name = name
         self.kinds = kinds
         self.domain = domain
+        self.record = record
+        typed = nil
     }
 
-    /// The protocol used: SMB when offered (FR-013).
-    public var preferred: NetworkKind { kinds.contains(.smb) ? .smb : .afp }
+    /// 047 FR-030: the computer at an address typed by hand.
+    public init(typed endpoint: NetworkEndpoint) {
+        name = endpoint.host
+        kinds = [endpoint.kind]
+        domain = "local."
+        record = nil
+        typed = endpoint
+    }
 
-    /// The Kind column: "SMB", "AFP" or "SMB, AFP".
-    public var kindTitle: String { kinds.sorted().map(\.title).joined(separator: ", ") }
+    /// 048: a computer known from its record alone (added by address, or found earlier).
+    public init(record: SavedComputer) {
+        self.init(name: record.foundName ?? record.host ?? "", kinds: [record.foundKind ?? record.kind ?? .smb],
+                  record: record)
+    }
+
+    /// The same computer with another record.
+    func with(_ record: SavedComputer?) -> NetworkComputer {
+        NetworkComputer(name: name, kinds: kinds, domain: domain, record: record)
+    }
+
+    /// 048: the row's identity: two computers with the same shown name stay apart.
+    public var key: String { typed.map { "typed:" + $0.serverURL.absoluteString } ?? record?.key ?? name.lowercased() }
+
+    /// 048: the name shown: the user's, else the computer's own.
+    public var title: String { record?.name ?? name }
+
+    /// The protocol the computer offers: SMB when it has it (FR-013).
+    public var offered: NetworkKind { kinds.contains(.smb) ? .smb : .afp }
+
+    /// The protocol used: the user's, else the one offered.
+    public var preferred: NetworkKind { record?.kind ?? offered }
+
+    /// The Kind column: "SMB", "AFP" or "SMB, AFP"; only the user's once it is set.
+    public var kindTitle: String { record?.kind?.title ?? kinds.sorted().map(\.title).joined(separator: ", ") }
+
+    /// 048 FR-013: where the user says the computer is; nil: it is looked up.
+    public var fixedEndpoint: NetworkEndpoint? {
+        typed ?? record?.host.map { NetworkEndpoint(host: $0, port: record?.port, kind: preferred) }
+    }
+
+    /// The place found for the computer, with the port the user set.
+    public func adjusted(_ found: NetworkEndpoint) -> NetworkEndpoint {
+        guard let port = record?.port else { return found }
+        return NetworkEndpoint(host: found.host, port: port, kind: found.kind)
+    }
 
     /// The service to resolve for `preferred`.
     public var service: NetworkService { NetworkService(name: name, kind: preferred, domain: domain) }
@@ -75,8 +122,8 @@ public struct NetworkComputer: Sendable, Hashable {
     }
 
     static func order(_ a: NetworkComputer, _ b: NetworkComputer) -> Bool {
-        let order = a.name.localizedStandardCompare(b.name)
-        return order == .orderedSame ? a.name < b.name : order == .orderedAscending
+        let order = a.title.localizedStandardCompare(b.title)
+        return order == .orderedSame ? a.key < b.key : order == .orderedAscending
     }
 }
 
@@ -115,6 +162,11 @@ public struct NetworkEndpoint: Sendable, Hashable {
         URL(string: "\(kind.scheme)://\(Self.encodedHost(host))\(portPart)/\(ServerAddress.encodedPathPart(share))")!
     }
 
+    /// 048: the server, or one of its shares, with the user macOS should ask the password for.
+    public func url(share: String?, user: String?) -> URL {
+        ServerAddress(endpoint: self, share: share, user: user).url
+    }
+
     /// `//host[:port]`, the form `smbutil view` takes.
     public var smbutilAddress: String { "//\(host)\(portPart)" }
 
@@ -127,10 +179,21 @@ public struct NetworkEndpoint: Sendable, Hashable {
 public struct NetworkShare: Sendable, Hashable {
     public let name: String
     public let mountPoint: URL?
+    /// 048: the user's settings of this share.
+    public let record: SavedShare?
 
-    public init(name: String, mountPoint: URL? = nil) {
+    public init(name: String, mountPoint: URL? = nil, record: SavedShare? = nil) {
         self.name = name
         self.mountPoint = mountPoint
+        self.record = record
+    }
+
+    /// 048: the name shown.
+    public var title: String { record?.name ?? name }
+
+    /// 048 FR-020: who the share is opened as.
+    public func connectAs(on computer: NetworkComputer) -> ConnectAs {
+        record?.connectAs ?? computer.record?.connectAs ?? .guest
     }
 
     public var isMounted: Bool { mountPoint != nil }

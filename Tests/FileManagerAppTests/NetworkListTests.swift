@@ -18,14 +18,14 @@ import Testing
     }
 
     final class FakeMounter: ShareMounting {
-        struct Call: Equatable { let url: URL; let guest: Bool; let allowUI: Bool }
+        struct Call: Equatable { let url: URL; let guest: Bool; let allowUI: Bool; var readOnly = false }
         var calls: [Call] = []
         var answers: [Result<URL, NetworkFailure>] = []
         var unmounted: [URL] = []
 
-        func mount(_ url: URL, guest: Bool, allowUI: Bool,
+        func mount(_ url: URL, guest: Bool, allowUI: Bool, readOnly: Bool,
                    completion: @escaping @MainActor (Result<URL, NetworkFailure>) -> Void) -> Cancellable? {
-            calls.append(Call(url: url, guest: guest, allowUI: allowUI))
+            calls.append(Call(url: url, guest: guest, allowUI: allowUI, readOnly: readOnly))
             let answer = answers.isEmpty ? .failure(.other(1)) : answers.removeFirst()
             DispatchQueue.main.async { completion(answer) }
             return nil
@@ -400,6 +400,10 @@ import Testing
 struct NetworkListNetworkTests {
     @Test func theNASIsFoundListedMountedOpenedAndEjected() async throws {
         try await NetworkTarget.ensureUp()
+        try await NetworkTarget.exclusively { () async throws in try await wholePath() }
+    }
+
+    private func wholePath() async throws {
         let app = try AppRig()
         defer { app.close() }
         let mountFolder = app.folder.appending(path: "mnt", directoryHint: .isDirectory)

@@ -212,7 +212,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         applySplit()
         window.contentView = makeContent()
 
+        // 048: one set of network records for both panes; the file is read on first use.
+        let places = SavedPlacesBook(folder: connections.book.folder)
         for pane in [left, right] {
+            pane.networkList.book = places
             pane.onSwitchPane = { [weak self, unowned pane] _ in self?.switchPane(from: pane) }
             pane.onOpenInOtherPane = { [weak self, unowned pane] folder in
                 self?.other(than: pane).model.open(folder: folder)
@@ -507,6 +510,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         if let pane, pane.model.showsConnections {
             functionKeyBar.update(FunctionKeyBar.connectionCells(shift: shiftHeld, available: pane.connectionsList.availableKeys,
                                                                  canAct: window?.attachedSheet == nil))
+            return
+        }
+        // 048 FR-040: the Network list has its own row.
+        if let pane, pane.showsNetwork {
+            functionKeyBar.update(FunctionKeyBar.networkCells(shift: shiftHeld, available: pane.networkList.browser.availableKeys,
+                                                              canAct: window?.attachedSheet == nil))
             return
         }
         var context = pane?.functionKeyContext ?? .none
@@ -3450,7 +3459,16 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
         #selector(showLeftLocationMenu(_:)), #selector(showRightLocationMenu(_:)), #selector(goNetworkCommand(_:)),
         #selector(goConnectionsCommand(_:)), #selector(goToFolderCommand(_:)), #selector(PaneCommands.switchPane(_:)),
         #selector(toggleFunctionKeyBar(_:)), #selector(infoPanelCommand(_:)), #selector(quickViewPanelCommand(_:)),
+        #selector(networkKeyCommand(_:)),
     ]
+
+    /// 048: a function key cell of the Network list.
+    @objc func networkKeyCommand(_ sender: Any?) {
+        guard window?.attachedSheet == nil, activePane.showsNetwork,
+              let tag = (sender as? NSControl)?.tag ?? (sender as? NSMenuItem)?.tag,
+              NetworkKey.allCases.indices.contains(tag) else { return }
+        activePane.networkList.performEditKey(NetworkKey.allCases[tag])
+    }
 
     /// 047: Go › Network (⌥⌘K).
     @objc func goNetworkCommand(_ sender: Any?) {

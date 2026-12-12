@@ -28,10 +28,11 @@ enum LocationMenus {
     /// 030: `connections` adds the SFTP section (recent connections, All, New); `currentConnection` checks
     /// the pane's own.
     static func groups(current: URL?, favorites: [Favorite], connections: ConnectionList? = nil,
-                       currentConnection: ConnectionID? = nil) -> [LocationGroup] {
+                       currentConnection: ConnectionID? = nil, pins: [NetworkPin] = []) -> [LocationGroup] {
         LocationMenu.build(current: current, home: CloudDrives.userHome, volumes: mountedVolumes(),
                            cloud: CloudDrives.discover(), favorites: favorites, connections: connections,
-                           currentConnection: currentConnection, network: true,
+                           currentConnection: currentConnection, network: true, pins: pins,
+                           mountedShares: pins.isEmpty ? [] : MountTable.networkShares(),
                            favoriteAvailable: { FavoriteStatus.of(path: $0).isAvailable })
     }
 

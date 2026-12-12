@@ -220,8 +220,9 @@ final class ShareLister: Cancellable {
 /// Mounts and unmounts shares. The app's mounter goes where macOS puts mounts (/Volumes); tests give a folder.
 @MainActor
 protocol ShareMounting: AnyObject {
-    /// Mounts `url`: as a guest without UI, or (allowUI) through macOS's own sign-in and share chooser.
-    func mount(_ url: URL, guest: Bool, allowUI: Bool,
+    /// Mounts `url`: as a guest without UI, or (allowUI) through macOS's own sign-in and share chooser. `readOnly`
+    /// (048 FR-021): nothing can be written to the share through this mount.
+    func mount(_ url: URL, guest: Bool, allowUI: Bool, readOnly: Bool,
                completion: @escaping @MainActor (Result<URL, NetworkFailure>) -> Void) -> Cancellable?
     func unmount(_ point: URL, completion: @escaping @MainActor (Bool) -> Void)
 }
@@ -243,13 +244,14 @@ final class ShareMounter: ShareMounting {
         return URL(filePath: String(cString: resolved), directoryHint: .isDirectory)
     }
 
-    func mount(_ url: URL, guest: Bool, allowUI: Bool,
+    func mount(_ url: URL, guest: Bool, allowUI: Bool, readOnly: Bool,
                completion: @escaping @MainActor (Result<URL, NetworkFailure>) -> Void) -> Cancellable? {
         let open = NSMutableDictionary()
         open[kNAUIOptionKey] = allowUI ? kNAUIOptionAllowUI : kNAUIOptionNoUI
         if guest { open[kNetFSUseGuestKey] = true }
         let options = NSMutableDictionary()
         if mountDirectory != nil { options[kNetFSMountAtMountDirKey] = true }
+        if readOnly { options[kNetFSMountFlagsKey] = NSNumber(value: MNT_RDONLY) }
         var request: AsyncRequestID?
         let status = NetFSMountURLAsync(url as CFURL, mountDirectory as CFURL?, nil, nil, open, options, &request,
                                         .main) { status, _, points in
@@ -270,9 +272,9 @@ final class ShareMounter: ShareMounting {
     }
 
     /// The same, awaited (tests).
-    func mount(_ url: URL, guest: Bool, allowUI: Bool) async -> Result<URL, NetworkFailure> {
+    func mount(_ url: URL, guest: Bool, allowUI: Bool, readOnly: Bool = false) async -> Result<URL, NetworkFailure> {
         await withCheckedContinuation { continuation in
-            _ = mount(url, guest: guest, allowUI: allowUI) { continuation.resume(returning: $0) }
+            _ = mount(url, guest: guest, allowUI: allowUI, readOnly: readOnly) { continuation.resume(returning: $0) }
         }
     }
 

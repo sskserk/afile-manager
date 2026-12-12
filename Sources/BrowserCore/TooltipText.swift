@@ -150,6 +150,12 @@ extension FunctionKeyCell {
         case .connectionDelete: return L10n.tr("tip.key.connectionDelete")
         case .connectionNew: return L10n.tr("tip.key.connectionNew")
         case .duplicateOnServer: return L10n.tr("tip.key.duplicateOnServer")
+        case .networkInfo: return L10n.tr("tip.key.networkInfo")
+        case .networkEdit: return L10n.tr("tip.key.networkEdit")
+        case .networkDuplicate: return L10n.tr("tip.key.networkDuplicate")
+        case .networkRename: return L10n.tr("tip.key.networkRename")
+        case .networkAdd: return L10n.tr("tip.key.networkAdd")
+        case .networkRemove: return L10n.tr("tip.key.networkRemove")
         }
     }
 }

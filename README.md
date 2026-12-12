@@ -1,7 +1,7 @@
 # AFile Manager
 
 A native two-pane file manager for macOS in the spirit of Norton Commander and Far Manager, written in
-pure Swift and AppKit. No web views, no JavaScript, no network access beyond the SFTP connections you open
+pure Swift and AppKit. No web views, no JavaScript, no network access beyond the SFTP connections and network shares you open
 yourself, no background polling.
 
 ![AFile Manager: a folder list on the left, Ribbon Mode on the right with a PDF previewed over the row of thumbnails](docs/afile-manager-ribbon.png)

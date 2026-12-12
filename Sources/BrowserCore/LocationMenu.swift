@@ -33,6 +33,8 @@ public enum LocationKind: Sendable, Equatable {
     case connection(ConnectionID)
     case allConnections
     case newConnection
+    /// 048 FR-050: a computer or share the user pinned (not a folder).
+    case networkPin(NetworkPin)
     /// 047: the Network row (the pane shows the Network list; not a folder).
     case network
 
@@ -65,6 +67,7 @@ public enum LocationKind: Sendable, Equatable {
         case .connection: "server.rack"
         case .allConnections: "list.bullet"
         case .newConnection: "plus"
+        case .networkPin(let pin): pin.share == nil ? "desktopcomputer" : "folder"
         case .network: "globe"
         }
     }
@@ -142,6 +145,7 @@ public enum LocationMenu {
     public static func build(current: URL?, home: URL, volumes: [LocationVolume], cloud: [CloudDrive],
                              favorites: [Favorite], connections: ConnectionList? = nil,
                              currentConnection: ConnectionID? = nil, network: Bool = false,
+                             pins: [NetworkPin] = [], mountedShares: [MountedShare] = [],
                              isFolder: (URL) -> Bool = PathRules.isExistingFolder,
                              favoriteAvailable: (String) -> Bool = { _ in true }) -> [LocationGroup] {
         var seen = Set<String>()
@@ -175,6 +179,11 @@ public enum LocationMenu {
             add(volume.isEjectable || volume.isNetwork ? LocationText.ejectable(name) : name, volume.url,
                 .volume(ejectable: volume.isEjectable || volume.isNetwork, network: volume.isNetwork),
                 volume.isNetwork ? .network : .volumes)
+        }
+        // 048 FR-050: the pinned places; a pinned share that is mounted is listed above already.
+        for pin in pins where !pin.isMounted(in: mountedShares) {
+            rows.append(LocationItem(title: pin.title, path: "network://\(pin.computer)/\(pin.share ?? "")",
+                                     kind: .networkPin(pin), section: .network, detail: pin.detail))
         }
         // 047 FR-001: the Network row after the mounted shares. Opening the menu does no network work (FR-003).
         if network {
@@ -277,7 +286,7 @@ public enum LocationMenu {
         case .cloud: folder.flatMap { CloudDrives.locate($0, home: home)?.name } ?? CloudText.section
         case .volume: folder.flatMap { volumeRoot(key($0)) } ?? startupName
         case .network: NetworkText.network
-        case .startupDisk, .favorite, .connection, .allConnections, .newConnection: startupName
+        case .startupDisk, .favorite, .connection, .allConnections, .newConnection, .networkPin: startupName
         }
     }
 
