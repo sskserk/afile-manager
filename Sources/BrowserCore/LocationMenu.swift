@@ -7,13 +7,14 @@ import Foundation
 
 /// A section of the location menu, in menu order (data-model.md `LocationSection`).
 public enum LocationSection: Sendable, Equatable, CaseIterable {
-    /// 030: SFTP comes after Cloud Storage.
-    case places, volumes, cloud, sftp, favorites
+    /// 030: SFTP comes after Cloud Storage. 047: Network after Volumes.
+    case places, volumes, network, cloud, sftp, favorites
 
     public var title: String {
         switch self {
         case .places: LocationText.places
         case .volumes: LocationText.volumes
+        case .network: NetworkText.section
         case .cloud: CloudText.section
         case .sftp: RemoteText.menuSection
         case .favorites: FavoriteText.submenu
@@ -32,6 +33,8 @@ public enum LocationKind: Sendable, Equatable {
     case connection(ConnectionID)
     case allConnections
     case newConnection
+    /// 047: the Network row (the pane shows the Network list; not a folder).
+    case network
 
     public var isFavorite: Bool {
         if case .favorite = self { return true }
@@ -62,6 +65,7 @@ public enum LocationKind: Sendable, Equatable {
         case .connection: "server.rack"
         case .allConnections: "list.bullet"
         case .newConnection: "plus"
+        case .network: "globe"
         }
     }
 }
@@ -130,12 +134,14 @@ public struct LocationGroup: Sendable, Equatable {
 public enum LocationMenu {
     /// Rows with a digit (1–9).
     public static let hotkeyCount = 9
+    /// 047: the Network row's path (not a folder).
+    public static let networkPath = "network://list"
 
     /// The menu's groups for a pane showing `current` (data-model.md "Rules"). `isFolder` says whether a
     /// standard place exists; `favoriteAvailable` whether a favourite's folder is there now.
     public static func build(current: URL?, home: URL, volumes: [LocationVolume], cloud: [CloudDrive],
                              favorites: [Favorite], connections: ConnectionList? = nil,
-                             currentConnection: ConnectionID? = nil,
+                             currentConnection: ConnectionID? = nil, network: Bool = false,
                              isFolder: (URL) -> Bool = PathRules.isExistingFolder,
                              favoriteAvailable: (String) -> Bool = { _ in true }) -> [LocationGroup] {
         var seen = Set<String>()
@@ -165,8 +171,14 @@ public enum LocationMenu {
         for volume in startup { add(volumeName(volume), volume.url, .startupDisk, .volumes) }
         for volume in others {
             let name = volumeName(volume)
-            add(volume.isEjectable ? LocationText.ejectable(name) : name, volume.url,
-                .volume(ejectable: volume.isEjectable, network: volume.isNetwork), .volumes)
+            // 047 FR-001/002: network volumes are listed under Network, each with ⏏ (a share can be unmounted).
+            add(volume.isEjectable || volume.isNetwork ? LocationText.ejectable(name) : name, volume.url,
+                .volume(ejectable: volume.isEjectable || volume.isNetwork, network: volume.isNetwork),
+                volume.isNetwork ? .network : .volumes)
+        }
+        // 047 FR-001: the Network row after the mounted shares. Opening the menu does no network work (FR-003).
+        if network {
+            rows.append(LocationItem(title: NetworkText.network, path: networkPath, kind: .network, section: .network))
         }
 
         // Cloud Storage: 019's order and titles (the account only when two names clash).
@@ -264,6 +276,7 @@ public enum LocationMenu {
         case .applications: LocationText.applications
         case .cloud: folder.flatMap { CloudDrives.locate($0, home: home)?.name } ?? CloudText.section
         case .volume: folder.flatMap { volumeRoot(key($0)) } ?? startupName
+        case .network: NetworkText.network
         case .startupDisk, .favorite, .connection, .allConnections, .newConnection: startupName
         }
     }

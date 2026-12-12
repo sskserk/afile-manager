@@ -166,6 +166,12 @@ import BrowserCore
     func connectionsKeyCommand(_ sender: Any?)
 }
 
+/// 047: Go › Network (⌥⌘K): the active pane shows the Network list; handled by the window controller.
+@MainActor
+@objc protocol NetworkCommands {
+    func goNetworkCommand(_ sender: Any?)
+}
+
 /// 031: the server tab commands of the File and Edit menus (contracts/server-menu-ui.md "Keys"), handled by the
 /// active pane; enabled only on a connected server tab. A server right-click menu sends the same selectors with its
 /// targets.
@@ -420,6 +426,8 @@ enum MainMenu {
         // 030 FR-027: the active pane's Connections tab.
         menu.addItem(shortcutItem(RemoteText.goConnections, #selector(ConnectionCommands.goConnectionsCommand(_:)),
                                   .goConnections))
+        // 047: the active pane's Network list.
+        menu.addItem(shortcutItem(NetworkText.network, #selector(NetworkCommands.goNetworkCommand(_:)), .goNetwork))
         menu.addItem(.separator())
         menu.addItem(item(L10n.tr("menu.goToLineEllipsis"), #selector(ViewerCommands.goToLineCommand(_:)), "l"))
         return menu

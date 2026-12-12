@@ -21,7 +21,9 @@ let package = Package(
         // Thin AppKit layer on top of BrowserCore.
         .executableTarget(
             name: "FileManagerApp",
-            dependencies: ["BrowserCore", .product(name: "SwiftTerm", package: "SwiftTerm")]),
+            dependencies: ["BrowserCore", .product(name: "SwiftTerm", package: "SwiftTerm")],
+            // 047: macOS's own mounting of network shares (an Apple framework, constitution 4.0.0 Principle III).
+            linkerSettings: [.linkedFramework("NetFS")]),
         // Test-only: the local sshd, the fake ssh and the session rig, shared by both test targets (030 follow-up:
         // full SFTP test coverage). Never part of the app.
         .target(name: "SSHTestSupport", dependencies: ["BrowserCore"], path: "Tests/SSHTestSupport"),
