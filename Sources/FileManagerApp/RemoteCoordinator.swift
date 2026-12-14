@@ -14,6 +14,9 @@ final class RemoteCoordinator {
     private var copies: [URL: URL] = [:]
     private var running: Cancellable?
     private var sheet: DownloadSheet?
+    /// 049 FR-023: the window's activity line and the download's item there.
+    var activities: ActivityCenter?
+    private var activity: ActivityID?
 
     init(connections: ConnectionManager) {
         self.connections = connections
@@ -44,9 +47,16 @@ final class RemoteCoordinator {
         let size = entry?.size ?? 0
         if size > Self.progressThreshold {
             let sheet = DownloadSheet(title: RemoteText.opening(name, connection: connection.name), total: size, file: local)
-            sheet.onStop = { [weak self] in self?.running?.cancel() }
+            sheet.onStop = { [weak self] in self?.stopDownload() }
             sheet.present(on: window)
             self.sheet = sheet
+            activity = activities?.start(.download, text: ActivityText.downloading(name, done: 0, total: size),
+                                         sides: [pane.model.side], fraction: 0, stop: { [weak self] in self?.stopDownload() })
+            sheet.onGrow = { [weak self] done in
+                guard let self, let activity = self.activity else { return }
+                self.activities?.update(activity, text: ActivityText.downloading(name, done: done, total: size),
+                                        fraction: .some(Double(done) / Double(max(size, 1))))
+            }
         }
         let place = RemoteText.headerText(connection, path: RemotePath.parent(of: ref.path) ?? "/")
         running = connections.download(ref, to: local) { [weak self, weak pane] result in
@@ -54,6 +64,7 @@ final class RemoteCoordinator {
             self.running = nil
             self.sheet?.close()
             self.sheet = nil
+            self.endActivity()
             switch result {
             case .success:
                 self.copies[local] = folder
@@ -67,7 +78,18 @@ final class RemoteCoordinator {
         if running == nil, sheet != nil {
             sheet?.close()
             sheet = nil
+            endActivity()
         }
+    }
+
+    private func stopDownload() {
+        running?.cancel()
+        if let activity { activities?.setStoppable(activity, false) }
+    }
+
+    private func endActivity() {
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
     }
 
     /// Whether `url` is one of this run's temporary copies.
@@ -85,6 +107,7 @@ final class RemoteCoordinator {
         running = nil
         sheet?.close()
         sheet = nil
+        endActivity()
         for folder in copies.values { try? FileManager.default.removeItem(at: folder) }
         copies = [:]
     }
@@ -97,6 +120,8 @@ final class RemoteCoordinator {
 final class DownloadSheet: NSObject {
     let panel: NSPanel
     var onStop: (() -> Void)?
+    /// 049 FR-023: the bytes so far, for the activity line.
+    var onGrow: ((Int64) -> Void)?
     private let total: Int64
     private let file: URL
     private let bar = NSProgressIndicator()
@@ -209,5 +234,6 @@ final class DownloadSheet: NSObject {
         bar.doubleValue = total > 0 ? min(1, Double(size) / Double(total)) : 0
         bytes.stringValue = CopyText.bytesOf(done: size, total: total)
         bar.setAccessibilityValueDescription(bytes.stringValue)
+        onGrow?(size)
     }
 }

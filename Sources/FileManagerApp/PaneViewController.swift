@@ -113,6 +113,21 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     private var lastMenu: NSMenu?
 
     private let noticeLabel = NSTextField(labelWithString: "")
+    /// 049: the running work of the window, drawn on the notice line (set by the window).
+    weak var activities: ActivityCenter? {
+        didSet {
+            networkList.activities = activities
+            networkList.side = model.side
+            renderActivity()
+        }
+    }
+    let activityLine = ActivityLineView() // internal for the app tests
+    /// 049 FR-003: "+N more" was clicked.
+    var onActivityMore: ((NSView) -> Void)?
+    /// 049 FR-029: a read longer than this shows on the activity line (tests shorten it).
+    var slowReadDelay: Duration = .seconds(1)
+    private var slowReadWait: Task<Void, Never>?
+    private var readActivity: ActivityID?
     /// 029: the Found tab's info line (hidden, zero height, on a folder).
     private let foundBar = FoundInfoBar()
     private var foundBarHeight: NSLayoutConstraint?
@@ -188,6 +203,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         root.addSubview(statusBar)
         root.addSubview(pathBar)
         root.addSubview(noticeLabel)
+        activityLine.translatesAutoresizingMaskIntoConstraints = false
+        activityLine.onStop = { [weak self] in self?.activities?.stop($0) }
+        activityLine.onOpen = { [weak self] in self?.activities?.open($0) }
+        activityLine.onMore = { [weak self] in self?.onActivityMore?($0) }
+        root.addSubview(activityLine)
         foundBar.translatesAutoresizingMaskIntoConstraints = false
         foundBar.isHidden = true
         foundBar.onSearchAgain = { [weak self] in self?.searchAgain() }
@@ -252,6 +272,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             noticeLabel.topAnchor.constraint(equalTo: pathBar.bottomAnchor, constant: 2),
             noticeLabel.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
             noticeLabel.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
+            noticeLabel.heightAnchor.constraint(greaterThanOrEqualToConstant: 16),
+            activityLine.topAnchor.constraint(equalTo: noticeLabel.topAnchor),
+            activityLine.bottomAnchor.constraint(equalTo: noticeLabel.bottomAnchor),
+            activityLine.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 10),
+            activityLine.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -10),
             foundBar.topAnchor.constraint(equalTo: noticeLabel.bottomAnchor, constant: 2),
             foundBar.leadingAnchor.constraint(equalTo: root.leadingAnchor),
             foundBar.trailingAnchor.constraint(equalTo: root.trailingAnchor),
@@ -340,6 +365,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         }
         table.onParent = { [weak self] in self?.model.goToParent() }
         table.onDelete = { [weak self] permanently in self?.startDelete(permanently ? .permanent : .trash) }
+        table.onBusyKey = { [weak self] in self?.noteBusyIfRunning() ?? false }
         table.onMoveCursor = { [weak self] index in self?.model.moveCursor(to: index) }
         table.onSwitchPane = { [weak self] backwards in self?.onSwitchPane?(backwards) }
         table.onFocusChange = { [weak self] focused in
@@ -499,6 +525,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     override func viewDidLoad() {
         super.viewDidLoad()
         model.onChange = { [weak self] change in self?.render(change) }
+        model.onNavigatingChange = { [weak self] in self?.navigatingChanged() }
         model.onOpenFile = { [weak self] url in
             guard let self else { return }
             // 030: a server file opens in the viewer through a private copy (US1-7), never in another app.
@@ -791,14 +818,40 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         statusBar.setTotals(StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) })
     }
 
-    private func renderNotice() {
+    /// 049 FR-029: a folder read that takes longer than `slowReadDelay` shows "Reading “X”…" with Stop (a one-shot wait).
+    private func navigatingChanged() {
+        slowReadWait?.cancel()
+        slowReadWait = nil
+        if let readActivity { activities?.finish(readActivity, .done(nil)) }
+        readActivity = nil
+        guard let target = model.navigating, activities != nil else { return }
+        slowReadWait = Task { [weak self, delay = slowReadDelay] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, self.model.navigating == target else { return }
+            self.slowReadWait = nil
+            self.readActivity = self.activities?.start(.read, text: ActivityText.reading(PathRules.displayName(of: target), items: 0),
+                                                       sides: [self.model.side],
+                                                       stop: { [weak self] in self?.model.cancelNavigation() })
+        }
+    }
+
+    /// 049: the window's work changed.
+    func renderActivity() {
+        guard isViewLoaded else { return }
+        renderNotice(announce: false)
+    }
+
+    private func renderNotice(announce: Bool = true) {
         // 030: a server listing in progress says so (shown at its start, cleared at its end; no timer).
         let loading = model.loadingRemotePath.map(RemoteText.loading)
         let text = model.notice ?? loading ?? (model.isEmptyFolder ? PanelText.emptyFolder : nil)
         noticeLabel.stringValue = text ?? ""
-        noticeLabel.isHidden = text == nil
+        // 049 FR-006: a notice shows over running work while it lasts; otherwise the work's line shows.
+        let working = model.notice == nil && activities?.line(on: model.side) != nil
+        noticeLabel.isHidden = text == nil || working
+        activityLine.show(model.notice == nil ? activities?.line(on: model.side) : nil)
         noticeLabel.textColor = model.notice != nil ? .systemOrange : .tertiaryLabelColor
-        if let notice = model.notice {
+        if announce, let notice = model.notice {
             NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
                 .announcement: notice,
                 .priority: NSAccessibilityPriorityLevel.high.rawValue,
@@ -1273,6 +1326,10 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             onPanel?(.info)
         case .quickViewPanel:
             onPanel?(.quickView)
+        case .newFolder:
+            model.showsRemote ? newFolderCommand(nil) : newLocalItem(folder: true)
+        case .newFile:
+            model.showsRemote ? newFileCommand(nil) : newLocalItem(folder: false)
         case .toggleSelection:
             model.toggleSelection(advance: false)
         case .selectAll:
@@ -1918,8 +1975,23 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         startDelete(.permanent)
     }
 
+    /// 049 FR-030: a key whose command waits for the running file operation says which one.
+    var isFileOperationBusy: (() -> Bool)?
+    var onFileOperationBusy: ((PaneViewController) -> Void)?
+
+    @discardableResult
+    private func noteBusyIfRunning() -> Bool {
+        guard isFileOperationBusy?() == true, view.window?.attachedSheet == nil else { return false }
+        onFileOperationBusy?(self)
+        return true
+    }
+
     private func startDelete(_ mode: DeleteMode) {
-        guard canDelete(mode), let window = view.window, window.attachedSheet == nil,
+        guard canDelete(mode) else {
+            if !model.commandEntries.isEmpty { noteBusyIfRunning() }
+            return
+        }
+        guard let window = view.window, window.attachedSheet == nil,
               window.firstResponder === table else { return }
         if model.showsRemote { return onServerCommand?(.delete, model.commandEntries) ?? () }
         onDelete?(model.commandEntries.map(DeleteItem.init(entry:)), mode)
@@ -1984,13 +2056,89 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     @objc func newFolderCommand(_ sender: Any?) {
+        // 049 FR-040: a local tab makes the folder itself.
+        guard model.showsRemote else { return newLocalItem(folder: true) }
         guard canChangeOnServer else { return }
         onServerCommand?(.newFolder, [])
     }
 
     @objc func newFileCommand(_ sender: Any?) {
+        guard model.showsRemote else { return newLocalItem(folder: false) }
         guard canChangeOnServer else { return }
         onServerCommand?(.newFile, [])
+    }
+
+    // MARK: 049 New Folder / New File on local tabs (FR-040–FR-045)
+
+    /// Tests: the open name sheet.
+    private(set) var newItemPrompt: NamePrompt?
+
+    /// The folder a new item goes into: the shown folder; in a tree, the folder under the cursor or the cursor
+    /// file's folder.
+    var newItemFolder: URL? {
+        guard !model.showsRemote, !showsNetwork, let folder = model.folder else { return nil }
+        if model.showsTree, let target = model.treeCopyTarget { return target }
+        return folder
+    }
+
+    /// F7 / ⇧F4: asks for a name, makes the item, puts the cursor on it. A failed write asks again, saying why.
+    func newLocalItem(folder isFolder: Bool, name: String = "", problem: String? = nil) {
+        guard FunctionKeyBar.isEnabled(isFolder ? .newFolder : .newFile, in: functionKeyContext),
+              let parent = newItemFolder, let window = view.window, window.attachedSheet == nil else { return }
+        let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: parent.path(percentEncoded: false))) ?? [])
+        let caseSensitive = (try? parent.resourceValues(forKeys: [.volumeSupportsCaseSensitiveNamesKey]))?
+            .volumeSupportsCaseSensitiveNames ?? false
+        let place = parent.path(percentEncoded: false) == "/" ? "/" : parent.lastPathComponent
+        let prompt = NamePrompt(title: LocalNames.title(folder: isFolder, in: place),
+                                detail: DisplayHome.abbreviate(parent.path(percentEncoded: false)), name: name,
+                                button: L10n.tr("srv.create"), note: problem) {
+            LocalNames.problem($0, existing: existing, caseSensitive: caseSensitive)
+        }
+        newItemPrompt = prompt
+        prompt.present(on: window) { [weak self] typed in
+            guard let self else { return }
+            self.newItemPrompt = nil
+            guard let typed else { return self.activate() }
+            let url = parent.appending(path: typed, directoryHint: isFolder ? .isDirectory : .notDirectory)
+            if let failure = Self.create(url, folder: isFolder) {
+                // FR-042: the sheet comes back with the name and the system's reason; nothing was overwritten.
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        self.newLocalItem(folder: isFolder, name: typed, problem: L10n.tr("new.failed", typed, failure))
+                    }
+                }
+                return
+            }
+            self.landOnNewItem(url, in: parent)
+        }
+    }
+
+    /// Makes the folder or the empty file; never replaces anything (O_EXCL). Returns the reason it failed.
+    nonisolated static func create(_ url: URL, folder: Bool) -> String? {
+        let path = url.path(percentEncoded: false)
+        if folder {
+            guard mkdir(path, 0o777) == 0 else { return String(cString: strerror(errno)) }
+            return nil
+        }
+        let fd = Darwin.open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o666)
+        guard fd >= 0 else { return String(cString: strerror(errno)) }
+        Darwin.close(fd)
+        return nil
+    }
+
+    /// FR-044: the list re-reads at once with the cursor on the new item (in a tree, its folder opens).
+    private func landOnNewItem(_ url: URL, in parent: URL) {
+        activate()
+        let name = url.lastPathComponent
+        guard model.showsTree, let root = model.folder,
+              parent.standardizedFileURL.path != root.standardizedFileURL.path else {
+            model.refresh(placingCursorOn: name)
+            return
+        }
+        let rootPath = root.standardizedFileURL.path
+        let relative = String(parent.standardizedFileURL.path.dropFirst(rootPath.count)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        model.openFolder(parent)
+        model.refresh(placingCursorOn: relative.isEmpty ? name : relative + "/" + name)
     }
 
     /// ⌥F6: a link to the cursor item (or the menu's item).
@@ -2217,6 +2365,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         case #selector(duplicateOnServerCommand(_:)):
             return FunctionKeyBar.isEnabled(.duplicateOnServer, in: functionKeyContext) && functionKeyContext.isRemote
         case #selector(newFolderCommand(_:)), #selector(newFileCommand(_:)):
+            // 049 FR-043: local tabs through the one enabled rule.
+            if !model.showsRemote {
+                let isFolder = menuItem.action == #selector(newFolderCommand(_:))
+                return FunctionKeyBar.isEnabled(isFolder ? .newFolder : .newFile, in: functionKeyContext)
+            }
             return canChangeOnServer
         case #selector(newLinkCommand(_:)):
             return canChangeOnServer && model.cursorRow?.entry != nil
@@ -2458,6 +2611,7 @@ extension PaneViewController {
         }
         networkList.onClose = { [weak self] in self?.hideNetwork(refocus: true) }
         networkList.onNotice = { [weak self] text in self?.model.showNotice(text) }
+        networkList.onFailure = { [weak self] text in self?.model.showNotice(text, lasting: .untilReplaced) }
         networkList.onConnectToServer = { [weak self] in self?.askForServerAddress() }
         networkList.onCursorChange = { [weak self] in
             guard let self else { return }

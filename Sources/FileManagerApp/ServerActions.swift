@@ -21,6 +21,13 @@ final class ServerActions {
     private var progress: OperationProgressSheet?
     /// ⌥F3 on a server (a notice, not a sheet: Esc or ⌥F3 stops it).
     private var sizeTask: ServerTask?
+    /// 049 FR-022: the window's activity line, the running operation's item and the size's item.
+    var activities: ActivityCenter?
+    private var activity: ActivityID?
+    private var sizeActivity: ActivityID?
+    private var progressInBackground = false
+    /// Tests: the operation's progress sheet.
+    var shownProgress: OperationProgressSheet? { progress }
 
     init(connections: ConnectionManager) {
         self.connections = connections
@@ -73,6 +80,9 @@ final class ServerActions {
         task = nil
         progress?.close()
         progress = nil
+        progressInBackground = false
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
         isBusy = false
     }
 
@@ -84,11 +94,47 @@ final class ServerActions {
         ])
     }
 
-    private func showProgress(_ title: String, on window: NSWindow) {
+    private func showProgress(_ title: String, on window: NSWindow, sides: Set<Side>) {
         let sheet = OperationProgressSheet(title: title)
-        sheet.onStop = { [weak self] in self?.task?.cancel() }
+        sheet.onStop = { [weak self] in self?.stopOperation() }
+        sheet.onBackground = { [weak self, weak window] in
+            guard let self, let window else { return }
+            self.operationToBackground(window: window)
+        }
         sheet.present(on: window)
         progress = sheet
+        progressInBackground = false
+        activity = activities?.start(.serverOperation, text: title, sides: sides, stop: { [weak self] in self?.stopOperation() })
+    }
+
+    private func stopOperation() {
+        task?.cancel()
+        progress?.setStopping()
+        if let activity { activities?.setStoppable(activity, false) }
+    }
+
+    /// 049 FR-022: the sheet goes; a click on the line brings it back.
+    private func operationToBackground(window: NSWindow) {
+        guard let sheet = progress, !progressInBackground else { return }
+        progressInBackground = true
+        sheet.close()
+        if let activity {
+            activities?.setOpen(activity) { [weak self, weak window] in
+                guard let self, let window, self.progressInBackground, let sheet = self.progress,
+                      window.attachedSheet == nil else { return }
+                self.progressInBackground = false
+                if let activity = self.activity { self.activities?.setOpen(activity, nil) }
+                sheet.present(on: window)
+            }
+        }
+        onBusyChange?()
+    }
+
+    private func report(done: Int, total: Int) {
+        progress?.update(done: done, total: total)
+        if let activity, let sheet = progress {
+            activities?.update(activity, text: sheet.lineText, fraction: .some(sheet.lineFraction))
+        }
     }
 
     /// "“name”" for one item, "3 items" for several.
@@ -309,14 +355,14 @@ final class ServerActions {
         guard let window = window() else { return end() }
         let task = ServerTask()
         self.task = task
-        if plan.count > 1 { showProgress(title, on: window) }
+        if plan.count > 1 { showProgress(title, on: window, sides: Set([place.pane, destination].map(\.model.side))) }
         Task { @MainActor in
             var landed: String?
             var skipped: [String] = []
             var failure: String?
             var done = 0
             for (index, (entry, target)) in plan.enumerated() {
-                self.progress?.update(done: index, total: plan.count)
+                self.report(done: index, total: plan.count)
                 let result = await ServerOps.copyOnServer(place.session, source: self.path(entry), target: target, task: task)
                 switch result {
                 case .success(.done):
@@ -381,10 +427,10 @@ final class ServerActions {
             }
             let task = ServerTask()
             self.task = task
-            self.showProgress(L10n.tr("srv.delete.progress", place.connection.name), on: window)
+            self.showProgress(L10n.tr("srv.delete.progress", place.connection.name), on: window, sides: [pane.model.side])
             Task { @MainActor in
                 let outcome = await ServerOps.delete(place.session, tops: entries, task: task) { done, total in
-                    self.progress?.update(done: done, total: total)
+                    self.report(done: done, total: total)
                 }
                 self.end()
                 let names = entries.map(\.name)
@@ -459,13 +505,13 @@ final class ServerActions {
         self.task = task
         let targets = entries.filter { !$0.kind.isLink }
         if answer.recursive || targets.count > 1 {
-            showProgress(L10n.tr("srv.perm.progress", place.connection.name), on: window)
+            showProgress(L10n.tr("srv.perm.progress", place.connection.name), on: window, sides: [place.pane.model.side])
         }
         Task { @MainActor in
             let outcome = await ServerOps.changeMode(place.session, tops: targets, edit: answer.edit,
                                                      recursive: answer.recursive, onlyFoldersX: answer.onlyFoldersX,
                                                      task: task) { done, total in
-                self.progress?.update(done: done, total: total)
+                self.report(done: done, total: total)
             }
             self.end()
             let pane = place.pane
@@ -497,18 +543,36 @@ final class ServerActions {
         guard !entries.isEmpty, let place = place(pane) else { return NSSound.beep() }
         let task = ServerTask()
         sizeTask = task
-        pane.model.showNotice(L10n.tr("srv.size.calculating", place.connection.name), lasting: .untilReplaced)
+        // 049 FR-022: "Calculating the size on …" is the activity line now; its result the notice.
+        let calculating = L10n.tr("srv.size.calculating", place.connection.name)
+        let id = activities?.start(.size, text: calculating, sides: [pane.model.side], stop: { [weak self] in self?.stopSize() })
+        if id == nil { pane.model.showNotice(calculating, lasting: .untilReplaced) }
+        sizeActivity = id
         Task { @MainActor in
             let result = await ServerOps.size(place.session, tops: entries, task: task)
-            guard self.sizeTask === task else { return }
-            self.sizeTask = nil
+            let stopped: Bool
+            if case .failure(.cancelled) = result { stopped = true } else { stopped = false }
+            guard self.sizeTask === task || stopped else { return }
+            if self.sizeTask === task { self.sizeTask = nil }
             let text: String
+            let end: ActivityEnd
             switch result {
-            case .success(let size): text = L10n.tr("srv.size.result", self.what(entries), Self.sizeText(size))
-            case .failure(.cancelled): text = L10n.tr("srv.size.stopped")
-            case .failure(let error): text = self.message(error, place)
+            case .success(let size):
+                text = L10n.tr("srv.size.result", self.what(entries), Self.sizeText(size))
+                end = .done(text)
+            case .failure(.cancelled):
+                text = L10n.tr("srv.size.stopped")
+                end = .stopped(text)
+            case .failure(let error):
+                text = self.message(error, place)
+                end = .failed(text)
             }
-            pane.model.showNotice(text)
+            if let id {
+                self.activities?.finish(id, end)
+                if self.sizeActivity == id { self.sizeActivity = nil }
+            } else {
+                pane.model.showNotice(text)
+            }
             self.announce(text)
         }
     }

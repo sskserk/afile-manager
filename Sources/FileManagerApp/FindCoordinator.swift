@@ -12,6 +12,8 @@ final class FindCoordinator {
         case finished
         /// The sheet is put aside while the viewer or editor shows a found file (FR-021).
         case aside
+        /// 049 FR-026: the search runs with its sheet put away; the activity line counts.
+        case background
     }
 
     /// What the window offers the coordinator.
@@ -43,6 +45,10 @@ final class FindCoordinator {
     private var summary = FindSummary()
     /// The state the results were in when put aside (running or finished).
     private var asideFrom = Phase.finished
+    /// 049 FR-026: the window's activity line, the pane the search reports on and its item there.
+    var activities: ActivityCenter?
+    var side: () -> Side = { .left }
+    private var activity: ActivityID?
 
     init(window: NSWindow, host: Host) {
         self.window = window
@@ -51,6 +57,8 @@ final class FindCoordinator {
 
     /// Whether the sheet is on the window (form or results).
     var isShowing: Bool { phase == .form || phase == .running || phase == .finished }
+    /// 049: a search runs with its sheet put away.
+    var inBackground: Bool { phase == .background }
     var isActive: Bool { phase != .closed }
     var panelSheet: NSWindow? { sheet?.panel }
 
@@ -63,6 +71,8 @@ final class FindCoordinator {
             sheet?.panel.makeKeyAndOrderFront(nil)
             return
         }
+        // 049: ⌥F7 brings a background search back.
+        if phase == .background { return bringBack() }
         guard phase == .closed, window.attachedSheet == nil else { return }
         let sheet = makeSheet()
         phase = .form
@@ -92,6 +102,7 @@ final class FindCoordinator {
         sheet.onEdit = { [weak self] row in self?.viewOrEdit(row, edit: true) }
         sheet.onPanel = { [weak self] in self?.panel() }
         sheet.onNewSearch = { [weak self] in self?.newSearch() }
+        sheet.onBackground = { [weak self] in self?.goToBackground() }
         self.sheet = sheet
         return sheet
     }
@@ -139,6 +150,9 @@ final class FindCoordinator {
         summary.checked = progress.checked
         summary.foldersFound = progress.foldersFound
         summary.filesFound = progress.filesFound
+        if phase == .background, let activity {
+            activities?.update(activity, text: lineText)
+        }
         guard phase == .running, let sheet else { return }
         sheet.appendRows(from: old, to: items.count)
         sheet.setProgress(reading: progress.currentFolder,
@@ -157,9 +171,46 @@ final class FindCoordinator {
             sheet?.announce(FindText.endLine(final))
         case .aside:
             asideFrom = .finished
+        case .background:
+            // 049 FR-026: the results become a Found tab in the pane the search reports on; the end line is the
+            // result.
+            if let activity { activities?.finish(activity, .done(FindText.endLine(final))) }
+            activity = nil
+            let found = items
+            phase = .closed
+            items = []
+            if let roots, !found.isEmpty {
+                host.panel(FoundList(query: query, roots: roots, items: found, summary: final))
+            }
         default:
             break
         }
+    }
+
+    private var lineText: String {
+        "\(FindText.title) · \(FindText.counts(checked: summary.checked, folders: summary.foldersFound, files: summary.filesFound))"
+    }
+
+    /// 049 FR-026: the sheet goes; the search goes on; a click on the line brings the results back.
+    private func goToBackground() {
+        guard phase == .running, let window, let sheet else { return }
+        phase = .background
+        window.endSheet(sheet.panel)
+        activity = activities?.start(.find, text: lineText, sides: [side()],
+                                     stop: { [weak self] in self?.cancel?.cancel() },
+                                     open: { [weak self] in self?.bringBack() })
+        host.refocus()
+    }
+
+    private func bringBack() {
+        guard phase == .background, let window, let sheet, window.attachedSheet == nil else { return }
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
+        phase = .running
+        window.beginSheet(sheet.panel, keeping: sheet)
+        sheet.setProgress(reading: nil, counts: FindText.counts(checked: summary.checked, folders: summary.foldersFound,
+                                                                files: summary.filesFound))
+        sheet.reshowResults()
     }
 
     /// Esc / Stop while running; Esc / Close when finished (FR-019).
@@ -240,6 +291,8 @@ final class FindCoordinator {
 
     /// The window closes or the app quits: the search is cancelled, without asking.
     func cancelAll() {
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
         stopSearch()
         if let sheet, sheet.panel.sheetParent != nil { sheet.panel.sheetParent?.endSheet(sheet.panel) }
         phase = .closed

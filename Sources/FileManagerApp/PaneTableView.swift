@@ -10,6 +10,8 @@ final class PaneTableView: NSTableView {
     var onParent: (() -> Void)?
     /// 022: F8 / ⌦ (false) and ⇧F8 / ⇧⌦ (true, permanently), Far's delete keys.
     var onDelete: ((_ permanently: Bool) -> Void)?
+    /// 049 FR-030: F5 / F6 reached the list (their menu items are off): true when a running file operation said so.
+    var onBusyKey: (() -> Bool)?
     var onMoveCursor: ((Int) -> Void)?
     var onSwitchPane: ((_ backwards: Bool) -> Void)?
     var onFocusChange: ((Bool) -> Void)?
@@ -153,6 +155,8 @@ final class PaneTableView: NSTableView {
         case (100, []), (117, []):
             onDelete?(false)
             return
+        case (96, []), (97, []), (96, [.shift]), (97, [.shift]):
+            if onBusyKey?() == true { return }
         case (100, [.shift]), (117, [.shift]):
             onDelete?(true)
             return

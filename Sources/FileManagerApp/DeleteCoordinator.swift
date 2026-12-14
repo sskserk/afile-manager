@@ -19,6 +19,14 @@ final class DeleteCoordinator {
     private var quitting = false
     private var whenStopped: [() -> Void] = []
     private var refocus: (() -> Void)?
+    /// 049: the window's activity line, the pane the delete shows on and its item there.
+    var activities: ActivityCenter?
+    private var side: Side?
+    private var activity: ActivityID?
+    /// 049 FR-021: the progress sheet was put away with In Background.
+    private(set) var inBackground = false
+    /// Tests: the progress sheet.
+    var shownProgressSheet: DeleteProgressSheet? { progressSheet }
 
     /// How long an operation runs before its progress sheet appears (research R6).
     private static let progressDelay: DispatchTimeInterval = .milliseconds(300)
@@ -26,11 +34,12 @@ final class DeleteCoordinator {
     /// Opens the sheet for `items` (all in `folder`). `finished` is called with the summary once the
     /// operation ends (not when the sheet is cancelled).
     func start(items: [DeleteItem], mode: DeleteMode, folder: URL, relativeFolder: ((URL) -> String?)? = nil,
-               window: NSWindow, refocus: @escaping () -> Void,
+               window: NSWindow, side: Side? = nil, refocus: @escaping () -> Void,
                finished: @escaping @MainActor (DeleteSummary) -> Void) {
         guard !isBusy, !items.isEmpty else { return }
         isBusy = true
         self.refocus = refocus
+        self.side = side
         if case .homeFolder(let url) = DeleteRules.refusal(for: items.map(\.url)) {
             return showAlert(title: DeleteText.homeFolderTitle, text: DeleteText.homeFolderMessage(url), on: window)
         }
@@ -52,14 +61,24 @@ final class DeleteCoordinator {
         let operation = DeleteOperation(items: urls, mode: mode)
         let sheet = DeleteProgressSheet(mode: mode)
         sheet.onCancel = { [weak self] in self?.cancel() }
+        sheet.onBackground = { [weak self, weak window] in
+            guard let self, let window else { return }
+            self.goToBackground(window: window)
+        }
         self.operation = operation
         progressSheet = sheet
-        // One one-shot dispatch (no timer): a quick delete never flashes a sheet.
+        inBackground = false
+        // One one-shot dispatch (no timer): a quick delete never flashes a sheet, nor a line (049 FR-021).
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.progressDelay) { [weak self] in
             MainActor.assumeIsolated {
                 guard let self, self.operation === operation, !self.quitting else { return }
                 sheet.isShown = true
                 window.beginSheet(sheet.panel, keeping: sheet)
+                if let side = self.side {
+                    self.activity = self.activities?.start(mode == .trash ? .trash : .delete, text: sheet.lineText,
+                                                           sides: [side], fraction: sheet.lineFraction,
+                                                           stop: { [weak self] in self?.cancel() })
+                }
             }
         }
         let latest = LatestProgress()
@@ -68,7 +87,13 @@ final class DeleteCoordinator {
                 // Coalesced: at most one update waits on the main queue.
                 guard latest.set(progress) else { return }
                 DispatchQueue.main.async {
-                    MainActor.assumeIsolated { if let value = latest.take() { sheet.update(value) } }
+                    MainActor.assumeIsolated {
+                        guard let value = latest.take() else { return }
+                        sheet.update(value)
+                        if let self, let id = self.activity {
+                            self.activities?.update(id, text: sheet.lineText, fraction: .some(sheet.lineFraction))
+                        }
+                    }
                 }
             }
             DispatchQueue.main.async {
@@ -83,12 +108,36 @@ final class DeleteCoordinator {
     private func cancel() {
         operation?.cancel()
         progressSheet?.setCancelling()
+        if let activity { activities?.setStoppable(activity, false) }
+    }
+
+    /// 049 FR-021: the sheet goes; a click on the line brings it back.
+    private func goToBackground(window: NSWindow) {
+        guard let sheet = progressSheet, sheet.isShown, !inBackground else { return }
+        inBackground = true
+        window.endSheet(sheet.panel)
+        if let activity {
+            activities?.setOpen(activity) { [weak self, weak window] in
+                guard let self, let window, self.inBackground, let sheet = self.progressSheet,
+                      window.attachedSheet == nil else { return }
+                self.inBackground = false
+                if let activity = self.activity { self.activities?.setOpen(activity, nil) }
+                window.beginSheet(sheet.panel, keeping: sheet)
+            }
+        }
+        refocus?()
+        onBusyChange?()
     }
 
     private func finish(_ summary: DeleteSummary, window: NSWindow) {
-        if let sheet = progressSheet, sheet.isShown { window.endSheet(sheet.panel) }
+        if let sheet = progressSheet, sheet.isShown, sheet.panel.sheetParent != nil { window.endSheet(sheet.panel) }
         progressSheet = nil
         operation = nil
+        if inBackground { refocus = nil }
+        inBackground = false
+        // 049 FR-005: the delete's own notice and report alert are its result.
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
         if quitting || summary.isCleanSuccess { return stopped() }
         showAlert(title: DeleteText.reportTitle(summary), text: DeleteText.report(summary), on: window)
     }
@@ -159,8 +208,13 @@ private final class LatestProgress: Sendable {
 final class DeleteProgressSheet: NSObject {
     let panel: NSPanel
     var onCancel: (() -> Void)?
+    /// 049 FR-021: In Background.
+    var onBackground: (() -> Void)?
     /// Whether the sheet was put on the window (after the 0.3 s delay).
     var isShown = false
+    /// 049: what the activity line says.
+    private(set) var lineText = ""
+    private(set) var lineFraction: Double?
 
     private let mode: DeleteMode
     private let titleLabel = NSTextField(labelWithString: "")
@@ -168,6 +222,7 @@ final class DeleteProgressSheet: NSObject {
     private let bar = NSProgressIndicator()
     private let countLabel = NSTextField(labelWithString: "")
     private let cancelButton = NSButton(title: L10n.tr("common.cancel"), target: nil, action: nil)
+    private let backgroundButton = NSButton(title: ActivityText.inBackground, target: nil, action: nil)
     private var cancelling = false
 
     init(mode: DeleteMode) {
@@ -178,6 +233,7 @@ final class DeleteProgressSheet: NSObject {
         titleLabel.stringValue = DeleteText.progressTitle(mode)
         titleLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
         panel.title = titleLabel.stringValue
+        lineText = titleLabel.stringValue
         current.lineBreakMode = .byTruncatingMiddle
         current.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         bar.style = .bar
@@ -191,7 +247,10 @@ final class DeleteProgressSheet: NSObject {
         cancelButton.action = #selector(cancel(_:))
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.setStandardTip()
-        let buttons = NSStackView(views: [NSView(), cancelButton])
+        backgroundButton.target = self
+        backgroundButton.action = #selector(goBackground(_:))
+        backgroundButton.toolTip = L10n.tr("tip.transfer.background")
+        let buttons = NSStackView(views: [NSView(), backgroundButton, cancelButton])
 
         let stack = NSStackView(views: [titleLabel, current, bar, countLabel, buttons])
         stack.orientation = .vertical
@@ -222,17 +281,29 @@ final class DeleteProgressSheet: NSObject {
         bar.doubleValue = progress.total > 0 ? Double(progress.done) / Double(progress.total) : 0
         countLabel.stringValue = DeleteText.progressCount(done: progress.done, total: progress.total)
         bar.setAccessibilityValueDescription(countLabel.stringValue)
+        if !cancelling { lineText = "\(titleLabel.stringValue) · \(countLabel.stringValue)" }
+        lineFraction = progress.total > 0 ? bar.doubleValue : nil
     }
 
     func setCancelling() {
         guard !cancelling else { return }
         cancelling = true
         cancelButton.isEnabled = false
+        backgroundButton.isEnabled = false
         titleLabel.stringValue = DeleteText.progressTitle(mode, cancelling: true)
         panel.title = titleLabel.stringValue
+        lineText = titleLabel.stringValue
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: titleLabel.stringValue, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
+    }
+
+    /// Tests: the In Background button.
+    func pressBackground() { goBackground(nil) }
+
+    @objc private func goBackground(_ sender: Any?) {
+        guard !cancelling else { return }
+        onBackground?()
     }
 
     @objc private func cancel(_ sender: Any?) {

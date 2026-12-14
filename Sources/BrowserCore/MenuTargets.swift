@@ -9,7 +9,8 @@ public enum MenuTargets {
             kind == .file || kind == .linkToFile
         case .openWith, .share, .quickLook:
             kind != .brokenLink
-        case .copy, .move, .rename, .moveToTrash, .deletePermanently, .showInFinder, .openTerminalHere, .copyName, .copyPath, .getInfo:
+        case .copy, .move, .rename, .moveToTrash, .deletePermanently, .showInFinder, .openTerminalHere, .copyName, .copyPath, .getInfo,
+             .newFolder, .newFile:
             true
         case .openInOtherPane:
             kind.isFolderLike

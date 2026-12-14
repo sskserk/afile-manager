@@ -38,6 +38,8 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     var onEdit: ((Int) -> Void)?
     var onPanel: (() -> Void)?
     var onNewSearch: (() -> Void)?
+    /// 049 FR-026: In Background while the search runs.
+    var onBackground: (() -> Void)?
     /// The rows the results view shows (the coordinator's list).
     var items: () -> [FoundItem] = { [] }
 
@@ -84,6 +86,7 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
     private let panelButton = NSButton(title: FindText.panel, target: nil, action: nil)
     private let stopButton = NSButton(title: FindText.stop, target: nil, action: nil)
     private let goToButton = NSButton(title: FindText.goTo, target: nil, action: nil)
+    private let backgroundButton = NSButton(title: ActivityText.inBackground, target: nil, action: nil)
     private var running = false
 
     override init() {
@@ -387,10 +390,14 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         panelButton.setTip(L10n.tr("tip.find.panel"))
         goToButton.setTip(L10n.tr("tip.find.goTo"))
         stopButton.setTip(L10n.tr("tip.find.stop"))
+        backgroundButton.target = self
+        backgroundButton.action = #selector(backgroundPressed(_:))
+        backgroundButton.toolTip = L10n.tr("tip.transfer.background")
+        backgroundButton.isHidden = true
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let buttons = NSStackView(views: [newSearchButton, viewButton, editButton, panelButton, spacer, stopButton,
-                                          goToButton])
+        let buttons = NSStackView(views: [newSearchButton, viewButton, editButton, panelButton, spacer, backgroundButton,
+                                          stopButton, goToButton])
         buttons.spacing = 8
 
         let progress = NSStackView(views: [spinner, readingLabel])
@@ -469,6 +476,7 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         running = on
         if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
         stopButton.title = on ? FindText.stop : FindText.close
+        backgroundButton.isHidden = !on
         if on { stopButton.setTip(L10n.tr("tip.find.stop")) } else { stopButton.setStandardTip() }
     }
 
@@ -504,6 +512,9 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
         onPanel?()
     }
     @objc private func newSearchPressed(_ sender: Any?) { onNewSearch?() }
+    @objc private func backgroundPressed(_ sender: Any?) { if running { onBackground?() } }
+    /// Tests: In Background.
+    func pressBackground() { backgroundPressed(nil) }
 
     @objc private func viewPressed(_ sender: Any?) {
         guard viewButton.isEnabled else { return }

@@ -151,14 +151,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// half-written file is left behind (003 FR-047).
     /// Then a command still running in the terminal is asked about (012).
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let controller = windowController, controller.hasUnsavedEdits || controller.shell.isCommandRunning else {
+        // 049 FR-031: running work is asked about too (once; not again after Stop and Close).
+        guard let controller = windowController,
+              controller.hasUnsavedEdits || controller.shell.isCommandRunning
+                || (!controller.activities.isEmpty && !controller.workStopConfirmed) else {
             return stopCopies()
         }
         controller.confirmBeforeClosing { [weak self] proceed in
             guard proceed, let self else { return self?.cancelQuit() ?? NSApp.reply(toApplicationShouldTerminate: false) }
             controller.confirmStopShell { proceed in
                 guard proceed else { return self.cancelQuit() }
-                if self.stopCopies() == .terminateNow { NSApp.reply(toApplicationShouldTerminate: true) }
+                controller.confirmStopWork(quitting: true) { proceed in
+                    guard proceed else { return self.cancelQuit() }
+                    if self.stopCopies() == .terminateNow { NSApp.reply(toApplicationShouldTerminate: true) }
+                }
             }
         }
         return .terminateLater
