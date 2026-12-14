@@ -49,6 +49,11 @@ final class RemoteTransferCoordinator {
     private weak var noticePane: PaneModel?
     private var growth: FileGrowthWatch?
     private var lastDraw: ContinuousClock.Instant?
+    /// 049 FR-022: the window's activity line and the transfer's item there.
+    var activities: ActivityCenter?
+    private var activity: ActivityID?
+    private var sheetTitle = ""
+    private weak var sheetWindow: NSWindow?
 
     init(connections: ConnectionManager) {
         self.connections = connections
@@ -57,7 +62,8 @@ final class RemoteTransferCoordinator {
     // MARK: - Starting
 
     /// The approved dialog (FR-080), then the transfer. `finished` re-lists the panes.
-    func start(_ request: Request, window: NSWindow, sourcePane: PaneModel, finished: @escaping (Outcome) -> Void) {
+    func start(_ request: Request, window: NSWindow, sourcePane: PaneModel, sides: Set<Side>? = nil,
+               finished: @escaping (Outcome) -> Void) {
         guard !isBusy else { return sourcePane.showNotice(RemoteText.transferBusy) }
         let files: Int, folders: Int, bytes: Int64?
         let destinationText: String, sourceText: String
@@ -97,7 +103,8 @@ final class RemoteTransferCoordinator {
             options.move = request.move
             Task { @MainActor in
                 self.activeConnection = request.connection.id
-                let outcome = await self.run(request, options: options, window: window, sourcePane: sourcePane)
+                let outcome = await self.run(request, options: options, window: window, sourcePane: sourcePane,
+                                             sides: sides ?? [sourcePane.side])
                 self.activeConnection = nil
                 self.isBusy = false
                 finished(outcome)
@@ -119,7 +126,7 @@ final class RemoteTransferCoordinator {
         Task { @MainActor in
             self.activeConnection = request.connection.id
             let outcome = await self.run(request, options: TransferOptions(keepBothAlways: true), window: window,
-                                         sourcePane: sourcePane)
+                                         sourcePane: sourcePane, sides: [sourcePane.side])
             self.activeConnection = nil
             self.isBusy = false
             finished(outcome)
@@ -131,6 +138,7 @@ final class RemoteTransferCoordinator {
         guard isBusy else { return }
         stopping = true
         sheet?.setStopping()
+        if let activity { activities?.setStoppable(activity, false) }
         current?.cancel()
     }
 
@@ -142,7 +150,8 @@ final class RemoteTransferCoordinator {
         case failed(String)
     }
 
-    private func run(_ request: Request, options: TransferOptions, window: NSWindow, sourcePane: PaneModel) async -> Outcome {
+    private func run(_ request: Request, options: TransferOptions, window: NSWindow, sourcePane: PaneModel,
+                     sides: Set<Side>) async -> Outcome {
         stopping = false
         background = false
         progress = TransferProgress()
@@ -165,7 +174,15 @@ final class RemoteTransferCoordinator {
         sheet.onBackground = { [weak self] in self?.goToBackground() }
         self.sheet = sheet
         sheet.present(on: window)
-        defer { closeSheet() }
+        sheetTitle = sheet.panel.title
+        sheetWindow = window
+        activity = activities?.start(request.direction == .upload ? .upload : .download, text: sheetTitle, sides: sides,
+                                     stop: { [weak self] in self?.stop() })
+        defer {
+            closeSheet()
+            if let activity { activities?.finish(activity, .done(nil)) }
+            activity = nil
+        }
 
         var outcome = Outcome()
         var summary = CopySummary()
@@ -351,7 +368,9 @@ final class RemoteTransferCoordinator {
                 continue
             }
             let remaining = clashes.count - position - 1
-            let host = sheet?.panel ?? window
+            let host = (background ? nil : sheet?.panel) ?? window
+            if let activity { activities?.setWaiting(activity, true) }
+            defer { if let activity { activities?.setWaiting(activity, false) } }
             let answer: (ClashChoice?, Bool) = await withCheckedContinuation { continuation in
                 let prompt = TransferClashPrompt(clash, direction: request.direction, connection: request.connection.name,
                                                  localFolder: request.localFolder.path(percentEncoded: false),
@@ -604,10 +623,14 @@ final class RemoteTransferCoordinator {
                                                       + Double((now - started).components.attoseconds) / 1e18) {
             rate = RemoteText.rateLine(perSecond: figures.perSecond, secondsLeft: figures.secondsLeft)
         }
-        if background {
-            noticePane?.showNotice(RemoteText.backgroundNotice(sheetDirection, progress), lasting: .untilReplaced)
-        } else {
-            sheet?.update(progress, rate: rate)
+        // 049 FR-022: the activity line replaces the old background notice.
+        if !background { sheet?.update(progress, rate: rate) }
+        if let activity, progress.phase != .preparing {
+            var text = "\(sheetTitle) · \(RemoteText.progressCounts(progress))"
+            if let rate { text += " · \(rate)" }
+            let fraction = progress.bytesTotal > 0 ? Double(progress.bytesDone) / Double(progress.bytesTotal)
+                : (progress.filesTotal > 0 ? Double(progress.filesDone) / Double(progress.filesTotal) : nil)
+            activities?.update(activity, text: text, fraction: .some(fraction))
         }
     }
 
@@ -616,8 +639,23 @@ final class RemoteTransferCoordinator {
     private func goToBackground() {
         background = true
         sheet?.close()
+        if let activity {
+            activities?.setOpen(activity) { [weak self] in self?.bringBack() }
+        }
         draw()
     }
+
+    /// 049 FR-002: a click on the line puts the sheet back.
+    private func bringBack() {
+        guard background, let sheet, let window = sheetWindow, window.attachedSheet == nil else { return }
+        background = false
+        if let activity { activities?.setOpen(activity, nil) }
+        sheet.present(on: window)
+        draw()
+    }
+
+    /// Tests: In Background on the sheet.
+    func pressBackground() { goToBackground() }
 
     private func closeSheet() {
         growth = nil

@@ -9,6 +9,8 @@ public enum NameProblem: Sendable, Equatable {
     /// `.` or `..`.
     case dots
     case slash
+    /// 049: ":" (Finder shows it as "/"; local names only).
+    case colon
     /// A line break, a NUL or bytes that aren't UTF-8 (030's unusable names).
     case unusable
     /// Longer than 255 bytes.
@@ -22,6 +24,7 @@ public enum NameProblem: Sendable, Equatable {
         case .empty: L10n.tr("srv.name.empty")
         case .dots: L10n.tr("srv.name.dots")
         case .slash: L10n.tr("srv.name.slash")
+        case .colon: L10n.tr("new.name.colon")
         case .unusable: L10n.tr("srv.name.unusable")
         case .tooLong: L10n.tr("srv.name.tooLong")
         case .exists(let name): L10n.tr("srv.name.exists", name)
@@ -126,5 +129,33 @@ public enum ClipboardFiles {
             guard url.isFileURL, exists(url) else { return false }
             return seen.insert(url.standardizedFileURL.path(percentEncoded: false)).inserted
         }
+    }
+}
+
+/// 049 FR-040–FR-042: New Folder and New File on local tabs. Pure rules.
+public enum LocalNames {
+    /// The first problem of `name` for a new item in a folder holding `existing`; nil: usable. `caseSensitive` is the
+    /// volume's (APFS and HFS+ usually compare without case, so "Notes" clashes with "notes").
+    public static func problem(_ name: String, existing: Set<String>, caseSensitive: Bool = false) -> NameProblem? {
+        if name.trimmingCharacters(in: .whitespaces).isEmpty { return .empty }
+        if name == "." || name == ".." { return .dots }
+        if name.contains("/") { return .slash }
+        if name.contains(":") { return .colon }
+        if name.contains("\n") || name.contains("\r") || name.contains("\0") { return .unusable }
+        if name.utf8.count > 255 { return .tooLong }
+        if caseSensitive {
+            if existing.contains(name) { return .exists(name) }
+        } else {
+            let folded = name.precomposedStringWithCanonicalMapping.lowercased()
+            if let found = existing.first(where: { $0.precomposedStringWithCanonicalMapping.lowercased() == folded }) {
+                return .exists(found)
+            }
+        }
+        return nil
+    }
+
+    /// The prompt's title: "New folder in Downloads".
+    public static func title(folder: Bool, in place: String) -> String {
+        L10n.tr(folder ? "new.folder.title" : "new.file.title", place)
     }
 }

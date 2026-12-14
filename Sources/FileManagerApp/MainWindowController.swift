@@ -21,6 +21,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     let copier = CopyCoordinator()
     /// 022: F8 / ⇧F8. One file operation at a time: copy, move and delete share the busy gate.
     let deleter = DeleteCoordinator()
+    /// 049: the window's running work, drawn on the panes' top lines.
+    let activities = ActivityCenter()
+    /// 049 FR-003: the "+N more" list while it shows.
+    private(set) var activityList: ActivityListPopover?
     /// The function key bar under both panes (008), and its in-memory state: shown at each
     /// launch, never remembered (FR-015); the Shift row while Shift is held in this window.
     private let functionKeyBar = FunctionKeyBarView()
@@ -81,6 +85,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// ⌥F3: the running calculation, the targets it measures, and results kept while the panel shows.
     private var sizeCancel: SizeCancel?
     private var sizeRunning: String?
+    /// 049 FR-027: the running size's activity item (after 1 s) and its name.
+    private var sizeActivity: ActivityID?
+    private var sizeLineWait: Task<Void, Never>?
+    private var sizeName = ""
     private var sizeResults: [String: SizeState] = [:]
     private lazy var computerName: String? = SCDynamicStoreCopyComputerName(nil, nil) as String?
     /// 014: observes Settings changes (UserDefaults notifications; no timer).
@@ -308,6 +316,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
 
         copier.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
         deleter.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
+        configureActivities()
         configureFavoritesBar()
         observeFavorites()
         observeConnections()
@@ -680,6 +689,58 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
     }
 
+    // MARK: - 049 Activity line
+
+    private func configureActivities() {
+        activities.onChange = { [weak self] in
+            guard let self else { return }
+            self.left.renderActivity()
+            self.right.renderActivity()
+            self.activityList?.refresh()
+            DockProgress.shared.refresh()
+        }
+        activities.onAnnounce = { text in
+            NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
+                .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
+            ])
+        }
+        activities.onResult = { [weak self] sides, text, lifetime in
+            guard let self else { return }
+            for side in sides { self.pane(on: side).model.showNotice(text, lasting: lifetime) }
+        }
+        for pane in [left, right] {
+            pane.activities = activities
+            pane.onActivityMore = { [weak self] anchor in self?.showActivityList(from: anchor) }
+            pane.isFileOperationBusy = { [weak self] in self?.fileOperationBusy ?? false }
+            pane.onFileOperationBusy = { [weak self] pane in self?.noteBusy(in: pane) }
+        }
+        copier.activities = activities
+        transfers.activities = activities
+        servers.activities = activities
+        remoteFiles.activities = activities
+        deleter.activities = activities
+        DockProgress.shared.add(activities)
+    }
+
+    /// FR-007: the sides work between `source` and `destination` shows on.
+    func sides(_ panes: PaneViewController...) -> Set<Side> { Set(panes.map(\.model.side)) }
+
+    private func showActivityList(from anchor: NSView) {
+        if let list = activityList, list.isShown { return list.close() }
+        let list = ActivityListPopover(center: activities)
+        list.onClose = { [weak self, weak list] in
+            if self?.activityList === list { self?.activityList = nil }
+        }
+        activityList = list
+        list.show(relativeTo: anchor)
+    }
+
+    /// FR-030: a file operation runs: say which, instead of starting another.
+    func noteBusy(in pane: PaneViewController) {
+        let running = activities.items.last { [.copy, .move, .trash, .delete, .upload, .download, .serverOperation].contains($0.kind) }
+        pane.model.showNotice(running.map { ActivityText.busy($0.text) } ?? RemoteText.transferBusy)
+    }
+
     /// A copy, move or delete is open or running.
     var fileOperationBusy: Bool {
         copier.isBusy || deleter.isBusy || remoteFiles.isBusy || transfers.isBusy || servers.isBusy
@@ -724,7 +785,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             let request = RemoteTransferCoordinator.Request(direction: .download, move: move, connection: connection,
                                                             remoteFolder: sourceRef, localFolder: folder, localSources: [],
                                                             remoteSources: entries)
-            transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+            transfers.start(request, window: window, sourcePane: source.model, sides: sides(source, destination)) { [weak self] outcome in
                 self?.afterRemoteTransfer(outcome, source: source, destination: destination)
             }
         } else if let destinationRef, let connection = connections.connection(destinationRef.connection) {
@@ -735,7 +796,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                                                             remoteFolder: destinationRef,
                                                             localFolder: source.model.folder ?? first.deletingLastPathComponent(),
                                                             localSources: local, remoteSources: [])
-            transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+            transfers.start(request, window: window, sourcePane: source.model, sides: sides(source, destination)) { [weak self] outcome in
                 self?.afterRemoteTransfer(outcome, source: source, destination: destination)
             }
         }
@@ -765,7 +826,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let oldRows = model.rows
         let oldCursor = model.cursor
         let shownFolder = model.folder?.standardizedFileURL.path
-        deleter.start(items: items, mode: mode, folder: folder, window: window,
+        deleter.start(items: items, mode: mode, folder: folder, window: window, side: pane.model.side,
                       refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
             guard let self, let pane else { return }
             let model = pane.model
@@ -792,7 +853,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         let identities = pane.model.identities(of: remaining.map(\.url))
         deleter.start(items: remaining, mode: mode, folder: root, relativeFolder: { url in
             TreeRules.deletePrefix(of: url, root: root)
-        }, window: window, refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
+        }, window: window, side: pane.model.side, refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
             guard let pane else { return }
             pane.model.deselect(names: identities)
             pane.model.refresh()
@@ -817,7 +878,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             return
         }
         deleter.start(items: remaining, mode: mode, folder: list.roots.searchRoot,
-                      relativeFolder: { list.relativeFolder(of: $0) }, window: window,
+                      relativeFolder: { list.relativeFolder(of: $0) }, window: window, side: pane.model.side,
                       refocus: { [weak pane] in pane?.activate() }) { [weak self, weak pane] summary in
             guard let pane else { return }
             pane.tabs.pruneFound()
@@ -951,14 +1012,52 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         editor.confirmDiscard(done)
     }
 
+    /// 049 FR-031: the user agreed to stop the running work (Quit then doesn't ask again).
+    private(set) var workStopConfirmed = false
+    /// Tests: the open question.
+    private(set) var workQuestion: NSAlert?
+
+    /// 049 FR-031: running work is asked about once: Stop and Quit (or Close) / Cancel. Cancel is the default.
+    func confirmStopWork(quitting: Bool, _ done: @escaping (Bool) -> Void) {
+        guard !activities.isEmpty, !workStopConfirmed, let window else { return done(true) }
+        let alert = NSAlert()
+        alert.messageText = ActivityText.quitTitle
+        let running = activities.items.reversed().prefix(5).map { "• \($0.text)" }.joined(separator: "\n")
+        alert.informativeText = running + "\n\n" + ActivityText.quitMessage
+        // Cancel first: the default (Return); Esc cancels too.
+        alert.addButton(withTitle: L10n.tr("common.cancel"))
+        let stop = alert.addButton(withTitle: quitting ? ActivityText.quitStop : ActivityText.closeStop)
+        stop.hasDestructiveAction = true
+        alert.setTips()
+        workQuestion = alert
+        let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            self?.workQuestion = nil
+            let yes = response == .alertSecondButtonReturn
+            if yes {
+                self?.workStopConfirmed = true
+                self?.activities.stopAll()
+            }
+            done(yes)
+        }
+        // A progress sheet in front: the question can't queue behind it (it ends only with the work).
+        if window.attachedSheet != nil {
+            answer(alert.runModal())
+        } else {
+            alert.beginSheetModal(for: window) { response in MainActor.assumeIsolated { answer(response) } }
+        }
+    }
+
     /// The close button with unsaved edits asks first (010 FR-005).
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard hasUnsavedEdits || shell.isCommandRunning else { return true }
+        guard hasUnsavedEdits || shell.isCommandRunning || (!activities.isEmpty && !workStopConfirmed) else { return true }
         confirmBeforeClosing { [weak self] proceed in
             guard proceed, let self else { return }
             // 012: a command still running in the terminal is asked about too.
             self.confirmStopShell { stop in
-                if stop {
+                guard stop else { return }
+                // 049 FR-031: and running work.
+                self.confirmStopWork(quitting: false) { stop in
+                    guard stop else { return }
                     self.shell.stop()
                     sender.close()
                 }
@@ -1005,6 +1104,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// pins stay (004 FR-032).
     private func swapPanes() {
         PaneTabs.swapActive(left.tabs, right.tabs)
+        // 049 FR-008: running work moves with the panes' contents.
+        activities.swapSides()
         swapPanel()
         noteSessionChange()
     }
@@ -1145,7 +1246,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                 remoteSources: [])
             let noticePane = fromPane ?? pane
             Task { @MainActor [weak self] in
-                self?.transfers.start(request, window: window, sourcePane: noticePane.model) { [weak self] outcome in
+                self?.transfers.start(request, window: window, sourcePane: noticePane.model,
+                                      sides: Set([noticePane, pane].map(\.model.side))) { [weak self] outcome in
                     self?.afterDrop(outcome, from: fromPane, source: first.deletingLastPathComponent(),
                                     destination: RemoteURL.make(ref), focus: noticePane)
                 }
@@ -1160,7 +1262,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                 direction: .download, move: operation == .move, connection: connection, remoteFolder: sourceRef,
                 localFolder: folder, localSources: [], remoteSources: entries)
             Task { @MainActor [weak self] in
-                self?.transfers.start(request, window: window, sourcePane: source.model) { [weak self] outcome in
+                self?.transfers.start(request, window: window, sourcePane: source.model,
+                                      sides: Set([source, pane].map(\.model.side))) { [weak self] outcome in
                     self?.afterDrop(outcome, from: source, source: RemoteURL.make(sourceRef), destination: folder,
                                     focus: source)
                 }
@@ -1662,7 +1765,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             view: { [unowned self] url in self.openViewer(url) },
             edit: { [unowned self] url in self.openEditor(url) },
             refocus: { [unowned self] in self.activePane.activate() })
-        return FindCoordinator(window: window ?? NSWindow(), host: host)
+        let finder = FindCoordinator(window: window ?? NSWindow(), host: host)
+        finder.activities = activities
+        finder.side = { [unowned self] in self.activePane.model.side }
+        return finder
     }
 
     /// The active pane's places (FR-003, US4): a Found tab offers its search root and its selected found
@@ -3110,6 +3216,18 @@ extension MainWindowController {
         sizeRunning = signature
         sizeResults[signature] = .calculating(FolderSize())
         renderSize()
+        // 049 FR-027: a size that takes longer than 1 s shows on the activity line (a one-shot wait).
+        sizeName = targets.count == 1 ? targets[0].lastPathComponent : CopyText.count(targets.count, .item)
+        let side = pane.model.side
+        sizeLineWait = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled, let self, self.sizeCancel === cancel else { return }
+            var bytes: Int64 = 0
+            if case .calculating(let size)? = self.sizeResults[signature] { bytes = size.bytes }
+            self.sizeActivity = self.activities.start(.size, text: ActivityText.sizing(self.sizeName, bytes: bytes),
+                                                      sides: [side],
+                                                      stop: { [weak self] in self?.stopSizeCalculation(record: true) })
+        }
         Task { [weak self] in
             let result = await Task.detached(priority: .utility) {
                 FolderSizer.measure(targets, cancel: cancel) { progress in
@@ -3121,6 +3239,7 @@ extension MainWindowController {
             guard let self, self.sizeCancel === cancel else { return }
             self.sizeCancel = nil
             self.sizeRunning = nil
+            self.endSizeLine()
             let state: SizeState = result.map { .done($0, Date()) } ?? .cancelled
             self.sizeResults[signature] = state
             self.renderSize()
@@ -3145,6 +3264,15 @@ extension MainWindowController {
         guard sizeCancel === cancel, !cancel.isCancelled else { return }
         sizeResults[signature] = .calculating(progress)
         renderSize()
+        if let sizeActivity { activities.update(sizeActivity, text: ActivityText.sizing(sizeName, bytes: progress.bytes)) }
+    }
+
+    /// 049 FR-027: the size's line goes (its result shows in the panel, as before).
+    private func endSizeLine() {
+        sizeLineWait?.cancel()
+        sizeLineWait = nil
+        if let sizeActivity { activities.finish(sizeActivity, .done(nil)) }
+        sizeActivity = nil
     }
 
     /// Stops a running calculation (Esc, ⌥F3, item change, panel hidden or closed, window closing).
@@ -3152,6 +3280,7 @@ extension MainWindowController {
         guard let cancel = sizeCancel else { return }
         cancel.cancel()
         sizeCancel = nil
+        endSizeLine()
         if let sizeRunning {
             if record { sizeResults[sizeRunning] = .cancelled } else { sizeResults[sizeRunning] = nil }
         }
@@ -3317,8 +3446,11 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
         guard let connection = connections.connection(id) else { return }
         pane.activate()
         let alreadyConnected = connections.state(id).isConnected
+        // 049 FR-028: "Connecting to ‹server›…" with Stop on the activity line.
+        var connecting: ActivityID?
         if !alreadyConnected {
-            pane.model.showNotice(RemoteText.connectingTo(connection.name))
+            connecting = activities.start(.connect, text: RemoteText.connectingTo(connection.name), sides: [pane.model.side],
+                                          stop: { [weak self, weak pane] in if let pane { self?.cancelConnect(pane) } })
             announce(RemoteText.connectingAnnouncement(connection.name))
         }
         let inTab = !alreadyConnected && (newTab || pane.model.showsConnections)
@@ -3335,6 +3467,7 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
             }
             let result = await self.connections.connect(id, ui: self.prompts, oneTimePassword: oneTimePassword, hold: hold)
             defer { self.connections.release(hold, of: id) }
+            if let connecting { self.activities.finish(connecting, .done(nil)) }
             guard let pane else { return }
             self.pendingConnects[ObjectIdentifier(pane)] = nil
             switch result {
@@ -3372,7 +3505,8 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
         let text = error == .cancelled ? RemoteText.cancelledNotice
             : RemoteText.message(error, connections.context(connection.id))
         if pane.model.remote?.connection == connection.id { pane.model.setRemoteState(connections.state(connection.id)) }
-        pane.model.showNotice(text)
+        // 049 FR-005: a failure stays until replaced; a cancel is timed.
+        pane.model.showNotice(text, lasting: error == .cancelled ? .timed : .untilReplaced)
         announce(text)
     }
 
@@ -3387,11 +3521,14 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
         }
         pane.model.setRemoteState(.connecting(.resolving))
         announce(RemoteText.connectingAnnouncement(connection.name))
+        let connecting = activities.start(.connect, text: RemoteText.connectingTo(connection.name), sides: [pane.model.side],
+                                          stop: { [weak self, weak pane] in if let pane { self?.cancelConnect(pane) } })
         let hold = UserToken()
         Task { [weak self, weak pane] in
             guard let self else { return }
             let result = await self.connections.connect(ref.connection, ui: self.prompts, hold: hold)
             defer { self.connections.release(hold, of: ref.connection) }
+            self.activities.finish(connecting, .done(nil))
             guard let pane else { return }
             self.syncConnections()
             switch result {
@@ -3802,6 +3939,12 @@ extension MainWindowController: ServerWindowCommands {
                                      RemoteText.message(.connectionLost, connections.context(ref.connection))), on: window)
         }
         editUploads.insert(copy)
+        // 049 FR-024: a server save always reports: on the line, and in the subtitle while the editor shows.
+        let name = copy.lastPathComponent
+        let saving = ActivityText.savingTo(name, connection.name)
+        let side = (paneBeforeFileView ?? activePane).model.side
+        let activity = activities.start(.save, text: saving, sides: [side])
+        if fileView === editor { window.subtitle = saving }
         Task { @MainActor in
             let result = await ServerOps.uploadEdited(session, copy: copy, to: ref.path, expected: expected(), force: force,
                                                       tag: ConnectionManager.randomTag(6))
@@ -3809,6 +3952,7 @@ extension MainWindowController: ServerWindowCommands {
             let again = self.editUploadsAgain.remove(copy) != nil
             switch result {
             case .uploaded(let stamp):
+                self.activities.finish(activity, again ? .done(nil) : .done(ActivityText.saved(name)))
                 landed(stamp)
                 if again {
                     // The copy changed while it went up: its newest text goes up too.
@@ -3823,6 +3967,8 @@ extension MainWindowController: ServerWindowCommands {
                     pane.model.refresh()
                 }
             case .changed:
+                self.activities.finish(activity, .done(nil))
+                if self.fileView === editor { window.subtitle = "" }
                 let alert = NSAlert()
                 alert.messageText = L10n.tr("srv.edit.changed.title", copy.lastPathComponent)
                 alert.informativeText = L10n.tr("srv.edit.changed.text")
@@ -3837,9 +3983,12 @@ extension MainWindowController: ServerWindowCommands {
                     }
                 }
             case .failed(let error):
-                self.editAlert(L10n.tr("srv.edit.uploadFailed", copy.lastPathComponent,
-                                       RemoteText.message(error, self.connections.context(ref.connection, path: ref.path))),
-                               on: window)
+                let text = L10n.tr("srv.edit.uploadFailed", copy.lastPathComponent,
+                                   RemoteText.message(error, self.connections.context(ref.connection, path: ref.path)))
+                // 049 FR-024: never silent: a lasting line in the pane and the subtitle, besides the alert.
+                self.activities.finish(activity, .failed(text))
+                if self.fileView === editor { window.subtitle = text }
+                self.editAlert(text, on: window)
             }
         }
     }

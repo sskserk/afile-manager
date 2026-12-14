@@ -44,6 +44,14 @@ final class CopyCoordinator {
     private var lowSpaceAlert: NSAlert?
     private var quitting = false
     private var whenStopped: [() -> Void] = []
+    /// 049: the window's activity line; the running copy's item there.
+    var activities: ActivityCenter?
+    private var activity: ActivityID?
+    private var refocusAtEnd = true
+    /// 049 FR-020: the progress sheet was put away with In Background.
+    private(set) var inBackground = false
+    /// Tests: the progress sheet.
+    var shownProgressSheet: CopyProgressSheet? { progressSheet }
 
     struct Panes: Sendable {
         let source: PaneModel
@@ -94,18 +102,33 @@ final class CopyCoordinator {
         sheet.onCancel = { [weak self] in self?.cancel() }
         self.operation = operation
         progressSheet = sheet
+        inBackground = false
         window.beginSheet(sheet.panel, keeping: sheet)
+        // 049 FR-020, FR-007: the copy's line in both panes; In Background puts the sheet away.
+        activity = activities?.start(request.kind == .move ? .move : .copy, text: sheet.lineText,
+                                     sides: [panes.source.side, panes.destination.side],
+                                     stop: { [weak self] in self?.cancel() })
+        sheet.onBackground = { [weak self, weak window] in
+            guard let self, let window else { return }
+            self.goToBackground(window: window, panes: panes)
+        }
 
         let callbacks = CopyCallbacks(
-            progress: { progress in
-                DispatchQueue.main.async { MainActor.assumeIsolated { sheet.update(progress) } }
+            progress: { [weak self] progress in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        sheet.update(progress)
+                        guard let self, let id = self.activity else { return }
+                        self.activities?.update(id, text: sheet.lineText, fraction: .some(sheet.lineFraction))
+                    }
+                }
             },
             resolve: { [weak self] clash in
                 let handoff = Handoff(ConflictAnswer.cancel)
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, !self.quitting else { return handoff.give(.cancel) }
-                        self.ask(clash, on: sheet.panel) { handoff.give($0) }
+                        self.ask(clash, on: self.questionWindow(sheet, window)) { handoff.give($0) }
                     }
                 }
                 return handoff.take()
@@ -115,7 +138,8 @@ final class CopyCoordinator {
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
                         guard let self, !self.quitting else { return handoff.give(false) }
-                        self.askLowSpace(needed: needed, available: available, on: sheet.panel, handoff: handoff)
+                        self.askLowSpace(needed: needed, available: available, on: self.questionWindow(sheet, window),
+                                         handoff: handoff)
                     }
                 }
                 return handoff.take()
@@ -132,9 +156,43 @@ final class CopyCoordinator {
         }
     }
 
+    /// 049 FR-004: a question goes on the progress sheet, or on the window while the copy runs in the background,
+    /// and the line says it waits.
+    private func questionWindow(_ sheet: CopyProgressSheet, _ window: NSWindow) -> NSWindow {
+        if let activity { activities?.setWaiting(activity, true) }
+        return inBackground ? window : sheet.panel
+    }
+
+    private func answered() {
+        if let activity { activities?.setWaiting(activity, false) }
+    }
+
+    /// 049 FR-020: the sheet goes; the window is free; a click on the line brings the sheet back.
+    private func goToBackground(window: NSWindow, panes: Panes) {
+        guard let sheet = progressSheet, !inBackground, prompt == nil, lowSpaceAlert == nil else { return }
+        inBackground = true
+        window.endSheet(sheet.panel)
+        if let activity {
+            activities?.setOpen(activity) { [weak self, weak window] in
+                guard let self, let window else { return }
+                self.bringBack(window: window)
+            }
+        }
+        panes.refocus()
+        onBusyChange?()
+    }
+
+    private func bringBack(window: NSWindow) {
+        guard inBackground, let sheet = progressSheet, window.attachedSheet == nil else { return }
+        inBackground = false
+        if let activity { activities?.setOpen(activity, nil) }
+        window.beginSheet(sheet.panel, keeping: sheet)
+    }
+
     private func ask(_ clash: Clash, on window: NSWindow, answer: @escaping (ConflictAnswer) -> Void) {
         let prompt = ClashPrompt(clash) { [weak self] choice in
             self?.prompt = nil
+            self?.answered()
             if choice == .cancel { self?.progressSheet?.setCancelling() }
             answer(choice)
         }
@@ -155,6 +213,7 @@ final class CopyCoordinator {
             MainActor.assumeIsolated {
                 self?.lowSpaceAnswer = nil
                 self?.lowSpaceAlert = nil
+                self?.answered()
             }
             handoff.give(response == .alertFirstButtonReturn)
         }
@@ -164,14 +223,21 @@ final class CopyCoordinator {
     private func cancel() {
         operation?.cancel()
         progressSheet?.setCancelling()
+        if let activity { activities?.setStoppable(activity, false) }
     }
 
     // MARK: - Ending
 
     private func finish(_ outcome: CopyOutcome, request: CopyRequest, panes: Panes, window: NSWindow) {
-        if let sheet = progressSheet?.panel { window.endSheet(sheet) }
+        if let sheet = progressSheet?.panel, sheet.sheetParent != nil { window.endSheet(sheet) }
         progressSheet = nil
         operation = nil
+        let wasInBackground = inBackground
+        inBackground = false
+        // 049 FR-005: the results below are the copy's own notice and alerts (an alert can't be missed).
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
+        if wasInBackground { refocusAtEnd = false }
 
         // FR-042: the destination re-reads, with the cursor on the copy when it shows its folder.
         let targetFolder = request.target.deletingLastPathComponent().standardizedFileURL.path
@@ -238,7 +304,9 @@ final class CopyCoordinator {
 
     private func stopped(_ panes: Panes) {
         isBusy = false
-        if !quitting { panes.refocus() }
+        // 049: after a background copy the keyboard stays where the user put it.
+        if !quitting, refocusAtEnd { panes.refocus() }
+        refocusAtEnd = true
         let waiting = whenStopped
         whenStopped = []
         for action in waiting { action() }

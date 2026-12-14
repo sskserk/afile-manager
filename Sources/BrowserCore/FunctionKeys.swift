@@ -63,8 +63,8 @@ public enum FunctionKeyAction: Sendable, Equatable, Hashable, CaseIterable {
         case .delete, .deletePermanently: true
         case .view: Self.viewerBuilt
         case .edit: Self.editorBuilt
-        // 031: F7 / ⇧F4 are built on server tabs only (`isBuiltOnServer`); local tabs keep the placeholders.
-        case .newFolder, .newFile: false
+        // 031: F7 / ⇧F4 on server tabs; 049 FR-040/FR-041: on local tabs too.
+        case .newFolder, .newFile: true
         case .duplicateOnServer: true
         case .wrap, .unwrap, .quit, .hex, .text, .media, .search, .save: true
         case .switchToEditor, .switchToViewer: true
@@ -275,8 +275,10 @@ public enum FunctionKeyBar {
         // The viewer's and editor's keys are decided by their own rows below.
         case .wrap, .unwrap, .quit, .hex, .text, .media, .search, .save: true
         case .switchToEditor, .switchToViewer: true
-        // 031: not built on local tabs (server tabs only).
-        case .newFolder, .newFile, .duplicateOnServer: false
+        // 049 FR-043: a folder shown (not a Found tab) and no file operation running.
+        case .newFolder, .newFile: context.hasFolder && context.canStartTransfer
+        // 031: server tabs only.
+        case .duplicateOnServer: false
         // Only on the Connections tab's own row (`connectionCells`).
         case .connectionEdit, .connectionDuplicate, .connectionRename, .connectionNewGroup, .connectionDelete,
              .connectionNew: false

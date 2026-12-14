@@ -37,12 +37,12 @@ import Testing
         #expect(plain[2].accessibilityLabel == "F5, Copy")
         #expect(plain[3].accessibilityLabel == "F6, Move")
         #expect(plain[0].accessibilityLabel == (viewBuilt ? "F3, View" : "F3, View, not available yet"))
-        #expect(plain[4].accessibilityLabel == "F7, New folder, not available yet")
+        #expect(plain[4].accessibilityLabel == "F7, New folder")
         #expect(plain[6].accessibilityLabel == "F9, Terminal")
         let shift = FunctionKeyBar.cells(shift: true, context: idle)
         #expect(shift[3].accessibilityLabel == "Shift-F6, Rename")
         #expect(shift[0].accessibilityLabel == "Shift-F3, no action")
-        #expect(shift[1].accessibilityLabel == "Shift-F4, New file, not available yet")
+        #expect(shift[1].accessibilityLabel == "Shift-F4, New file")
     }
 
     @Test func outOfRangeKeysHaveNoAction() {
@@ -55,9 +55,9 @@ import Testing
     // MARK: Enabled rules
 
     @Test func idleWithAFileEnablesOnlyBuiltActions() {
-        let expected = (viewBuilt ? ["F3"] : []) + (editBuilt ? ["F4"] : []) + ["F5", "F6", "F8", "F9"]
+        let expected = (viewBuilt ? ["F3"] : []) + (editBuilt ? ["F4"] : []) + ["F5", "F6", "F7", "F8", "F9"]
         #expect(enabled(FunctionKeyBar.cells(shift: false, context: idle)) == expected)
-        #expect(enabled(FunctionKeyBar.cells(shift: true, context: idle)) == ["⇧F6", "⇧F8"])
+        #expect(enabled(FunctionKeyBar.cells(shift: true, context: idle)) == ["⇧F4", "⇧F6", "⇧F8"])
     }
 
     @Test func placeholdersAndEmptySlotsAreNeverEnabled() {
@@ -67,7 +67,8 @@ import Testing
             }
         }
         let placeholders = FunctionKeyAction.allCases.filter { !$0.isBuilt }
-        #expect(placeholders.contains(.newFolder) && placeholders.contains(.newFile))
+        // 049: F7 / ⇧F4 are built on local tabs too.
+        #expect(!placeholders.contains(.newFolder) && !placeholders.contains(.newFile))
         // 022: F8 / ⇧F8 are built.
         #expect(!placeholders.contains(.delete) && !placeholders.contains(.deletePermanently))
         #expect(FunctionKeyAction.delete.shortcut == Shortcut(.f8))
@@ -88,15 +89,16 @@ import Testing
     @Test func parentRowWithNothingSelected() {
         let context = FunctionKeyContext(hasFolder: true, cursorOnItem: false, hasCommandItems: false,
                                          canStartTransfer: true)
-        #expect(enabled(FunctionKeyBar.cells(shift: false, context: context)) == ["F9"])
-        #expect(enabled(FunctionKeyBar.cells(shift: true, context: context)).isEmpty)
+        // 049: F7 / ⇧F4 need only a folder.
+        #expect(enabled(FunctionKeyBar.cells(shift: false, context: context)) == ["F7", "F9"])
+        #expect(enabled(FunctionKeyBar.cells(shift: true, context: context)) == ["⇧F4"])
     }
 
     @Test func parentRowWithASelectionAllowsCopyAndMoveButNotRename() {
         let context = FunctionKeyContext(hasFolder: true, cursorOnItem: false, hasCommandItems: true,
                                          canStartTransfer: true)
-        #expect(enabled(FunctionKeyBar.cells(shift: false, context: context)) == ["F5", "F6", "F8", "F9"])
-        #expect(enabled(FunctionKeyBar.cells(shift: true, context: context)) == ["⇧F8"])
+        #expect(enabled(FunctionKeyBar.cells(shift: false, context: context)) == ["F5", "F6", "F7", "F8", "F9"])
+        #expect(enabled(FunctionKeyBar.cells(shift: true, context: context)) == ["⇧F4", "⇧F8"])
     }
 
     @Test func busyDisablesTransfersAndRenameButNotTerminalViewOrEdit() {
@@ -192,13 +194,14 @@ import Testing
         #expect(!FunctionKeyBar.isEnabled(.copy, in: context))
     }
 
-    @Test func emptyFolderOffersOnlyTerminal() async throws {
+    /// 049: and New Folder.
+    @Test func emptyFolderOffersOnlyTerminalAndNewFolder() async throws {
         let tree = try TempTree()
         let model = PaneModel(side: .left, startFolder: tree.root, watchFolders: false)
         await model.start().value
         let context = FunctionKeyContext(pane: model, canStartTransfer: true)
         let on = FunctionKeyBar.cells(shift: false, context: context).filter(\.enabled).map(\.keyText)
-        #expect(on == ["F9"])
+        #expect(on == ["F7", "F9"])
     }
 }
 
@@ -291,7 +294,7 @@ import Testing
     }
 
     /// 031: ⇧F5 Duplicate appears on a server tab only with a shell; F5 needs one between two tabs of one server
-    /// and then reads Copy; F7 / ⇧F4 are real cells there and placeholders on local tabs.
+    /// and then reads Copy; F7 / ⇧F4 are real cells there and (049) on local tabs.
     @Test func serverShellKeys() {
         var live = context(connected: true)
         #expect(FunctionKeyBar.cells(shift: true, context: live).first { $0.number == 5 }?.action == nil)
@@ -313,7 +316,7 @@ import Testing
         let local = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,
                                        canStartTransfer: true)
         let f7 = FunctionKeyBar.cells(shift: false, context: local).first { $0.number == 7 }
-        #expect(f7?.isPlaceholder == true && f7?.enabled == false)
+        #expect(f7?.isPlaceholder == false && f7?.enabled == true)
         #expect(FunctionKeyBar.cells(shift: true, context: local).first { $0.number == 5 }?.action == nil)
     }
 

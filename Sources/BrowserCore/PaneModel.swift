@@ -110,6 +110,10 @@ public final class PaneModel {
     public private(set) var showsConnections = false
     private var remoteLoad: Cancellable?
 
+    /// 049 FR-029: the folder a navigation is reading now (nil: none); `onNavigatingChange` tells when it changes.
+    public private(set) var navigating: URL?
+    public var onNavigatingChange: (() -> Void)?
+
     private var generation = 0
     private var readInFlight = false
     private var needsReread = false
@@ -409,6 +413,8 @@ public final class PaneModel {
                 : await Self.load(folder, showHidden: showHidden, sort: sort)
             guard gen == self.generation else { return }
             self.readInFlight = false
+            // A navigation that landed while this read ran shows another folder now: drop the old folder's rows.
+            guard self.listing?.folder == folder else { return }
             switch result {
             case .success(let (listing, rows)):
                 // Settings may have changed while reading; rebuild if so. 035: a tree is built here.
@@ -689,6 +695,21 @@ public final class PaneModel {
         return result.map { listing in (listing, listing.rows(showHidden: showHidden, sort: sort)) }
     }
 
+    private func setNavigating(_ url: URL?) {
+        guard navigating != url else { return }
+        navigating = url
+        onNavigatingChange?()
+    }
+
+    /// 049 FR-029: Stop on a slow folder read: its result is dropped and the pane stays where it was.
+    public func cancelNavigation() {
+        guard navigating != nil else { return }
+        if remoteLoad != nil { return cancelLoading() }
+        generation += 1
+        setNavigating(nil)
+        onChange?(.notice)
+    }
+
     /// Esc while a server listing runs: it stops and the pane stays where it was (US1-8).
     public func cancelLoading() {
         guard let remoteLoad else { return }
@@ -698,6 +719,7 @@ public final class PaneModel {
         self.remoteLoad = nil
         remoteLoad.cancel()
         loadingRemotePath = nil
+        setNavigating(nil)
         onChange?(.notice)
     }
 
@@ -1166,12 +1188,14 @@ public final class PaneModel {
         let showHidden = showHidden
         let sort = sort
         let isRemote = RemoteURL.isRemote(target)
+        setNavigating(target)
         return Task { [weak self] in
             guard let self else { return }
             let result = isRemote
                 ? await self.loadRemote(target, showHidden: showHidden, sort: sort)
                 : await Self.load(target, showHidden: showHidden, sort: sort)
             guard gen == self.generation else { return }
+            self.setNavigating(nil)
             switch result {
             case .success(let (listing, rows)):
                 let newRows = (self.showHidden == showHidden && self.sort == sort)

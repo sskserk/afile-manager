@@ -58,7 +58,8 @@ import Testing
         let plain = FunctionKeyBar.cells(shift: false, context: context)
         #expect(plain.first { $0.number == 5 }?.tooltip == "Copy the selected items to the other pane F5")
         #expect(plain.first { $0.number == 8 }?.tooltip == "Move the selected items to the Trash F8")
-        #expect(plain.first { $0.number == 7 }?.tooltip == "New folder: not available here F7", "a placeholder")
+        // 049: built on local tabs.
+        #expect(plain.first { $0.number == 7 }?.tooltip == "Create a folder here F7")
         let shift = FunctionKeyBar.cells(shift: true, context: context)
         #expect(shift.first { $0.number == 3 }?.tooltip == "⇧F3: no command")
         let server = FunctionKeyContext(hasFolder: true, cursorOnItem: true, cursorOnFile: true, hasCommandItems: true,

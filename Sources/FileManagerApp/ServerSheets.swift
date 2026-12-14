@@ -266,9 +266,17 @@ final class DownloadToSheet: NSObject, NSTextFieldDelegate {
 final class OperationProgressSheet: NSObject {
     let panel: NSPanel
     var onStop: (() -> Void)?
+    /// 049 FR-022: In Background.
+    var onBackground: (() -> Void)? {
+        didSet { backgroundButton.isHidden = onBackground == nil }
+    }
     private let counts = NSTextField(labelWithString: "")
     private let bar = NSProgressIndicator()
     private let stopButton = NSButton(title: L10n.tr("common.stop"), target: nil, action: nil)
+    private let backgroundButton = NSButton(title: ActivityText.inBackground, target: nil, action: nil)
+    /// 049: what the activity line says.
+    private(set) var lineText = ""
+    private(set) var lineFraction: Double?
 
     init(title: String) {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 420, height: 130), styleMask: [.titled],
@@ -290,7 +298,12 @@ final class OperationProgressSheet: NSObject {
         stopButton.action = #selector(stop(_:))
         stopButton.keyEquivalent = "\u{1b}"
         stopButton.setTip(L10n.tr("tip.stop"))
-        let buttons = NSStackView(views: [NSView(), stopButton])
+        backgroundButton.target = self
+        backgroundButton.action = #selector(goBackground(_:))
+        backgroundButton.toolTip = L10n.tr("tip.transfer.background")
+        backgroundButton.isHidden = true
+        lineText = title
+        let buttons = NSStackView(views: [NSView(), backgroundButton, stopButton])
         let stack = NSStackView(views: [heading, counts, bar, buttons])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -330,9 +343,19 @@ final class OperationProgressSheet: NSObject {
         bar.doubleValue = Double(min(done, total)) / Double(total)
         counts.stringValue = L10n.tr("srv.progress.count", L10n.number(min(done, total)), L10n.number(total))
         bar.setAccessibilityValueDescription(counts.stringValue)
+        lineText = "\(panel.title) · \(counts.stringValue)"
+        lineFraction = bar.doubleValue
     }
 
-    func setStopping() { stopButton.isEnabled = false }
+    func setStopping() {
+        stopButton.isEnabled = false
+        backgroundButton.isEnabled = false
+    }
+
+    /// Tests: In Background.
+    func pressBackground() { goBackground(nil) }
+
+    @objc private func goBackground(_ sender: Any?) { onBackground?() }
 
     func close() { panel.sheetParent?.endSheet(panel) }
 

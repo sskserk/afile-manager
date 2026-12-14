@@ -6,6 +6,8 @@ import BrowserCore
 final class CopyProgressSheet: NSObject {
     let panel: NSPanel
     var onCancel: (() -> Void)?
+    /// 049 FR-020: In Background hides the sheet; the copy goes on and reports on the activity line.
+    var onBackground: (() -> Void)?
 
     private let titleLabel = NSTextField(labelWithString: "")
     /// Move wording (007).
@@ -17,7 +19,11 @@ final class CopyProgressSheet: NSObject {
     private let filesLabel = NSTextField(labelWithString: "")
     private let detail = NSTextField(labelWithString: "")
     private let cancelButton = NSButton(title: L10n.tr("common.cancel"), target: nil, action: nil)
+    private let backgroundButton = NSButton(title: ActivityText.inBackground, target: nil, action: nil)
     private var cancelling = false
+    /// 049: what the activity line says (the title, the counts).
+    private(set) var lineText = ""
+    private(set) var lineFraction: Double?
 
     /// `route`: `‹source› → ‹target›` for one item, `‹source folder› → ‹destination folder›` for
     /// several (006).
@@ -29,6 +35,7 @@ final class CopyProgressSheet: NSObject {
         titleLabel.stringValue = CopyText.progressTitle(.scanning, moving: moving)
         titleLabel.font = .boldSystemFont(ofSize: NSFont.systemFontSize + 2)
         panel.title = titleLabel.stringValue
+        lineText = titleLabel.stringValue
 
         let route = NSTextField(labelWithString: route)
         route.lineBreakMode = .byTruncatingMiddle
@@ -51,7 +58,11 @@ final class CopyProgressSheet: NSObject {
         cancelButton.action = #selector(cancel(_:))
         cancelButton.keyEquivalent = "\u{1b}"
         cancelButton.setStandardTip()
-        let buttons = NSStackView(views: [NSView(), cancelButton])
+        backgroundButton.target = self
+        backgroundButton.action = #selector(goBackground(_:))
+        backgroundButton.toolTip = L10n.tr("tip.transfer.background")
+        backgroundButton.setAccessibilityIdentifier("copy.background")
+        let buttons = NSStackView(views: [NSView(), backgroundButton, cancelButton])
 
         let stack = NSStackView(views: [titleLabel, route, current, sizeBar, sizeLabel, filesBar, filesLabel, detail, buttons])
         stack.orientation = .vertical
@@ -91,11 +102,16 @@ final class CopyProgressSheet: NSObject {
         sizeBar.setAccessibilityValueDescription(sizeLabel.stringValue)
         filesBar.setAccessibilityValueDescription(filesLabel.stringValue)
         detail.stringValue = CopyText.detailLine(progress)
+        lineText = progress.filesTotal > 0 && (progress.phase == .copying || progress.phase == .removingOriginals)
+            ? "\(titleLabel.stringValue) · \(filesLabel.stringValue) · \(sizeLabel.stringValue)" : titleLabel.stringValue
+        lineFraction = progress.bytesTotal > 0 ? bytes : (progress.filesTotal > 0 ? files : nil)
     }
 
     func setCancelling() {
         cancelling = true
         cancelButton.isEnabled = false
+        backgroundButton.isEnabled = false
+        lineText = CopyText.progressTitle(.cancelling, moving: moving)
         setTitle(CopyText.progressTitle(.cancelling, moving: moving))
     }
 
@@ -106,6 +122,14 @@ final class CopyProgressSheet: NSObject {
         NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
             .announcement: text, .priority: NSAccessibilityPriorityLevel.medium.rawValue,
         ])
+    }
+
+    /// Tests: the In Background button.
+    func pressBackground() { goBackground(nil) }
+
+    @objc private func goBackground(_ sender: Any?) {
+        guard !cancelling else { return }
+        onBackground?()
     }
 
     @objc private func cancel(_ sender: Any?) {

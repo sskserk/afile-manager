@@ -53,6 +53,12 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     var onClose: (() -> Void)?
     /// A notice on the pane's line (046: it goes after 5 s).
     var onNotice: ((String) -> Void)?
+    /// 049 FR-005: a failure, shown until replaced.
+    var onFailure: ((String) -> Void)?
+    /// 049 FR-025: the window's activity line, the pane's side, and the running work's item there.
+    weak var activities: ActivityCenter?
+    var side: Side = .left
+    private var activity: ActivityID?
     /// The list's last row: the window asks for an address.
     var onConnectToServer: (() -> Void)?
     var onCursorChange: (() -> Void)?
@@ -566,9 +572,11 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             open(share, of: computer, at: endpoint)
         case .eject(let share):
             guard let point = share.mountPoint else { return }
+            let ejecting = activities?.start(.eject, text: ActivityText.ejecting(share.title), sides: [side])
             mounter.unmount(point) { [weak self] done in
                 guard let self else { return }
-                if !done { self.onNotice?(NetworkText.ejectFailed(share.title)) }
+                if let ejecting { self.activities?.finish(ejecting, .done(nil)) }
+                if !done { self.fail(NetworkText.ejectFailed(share.title)) }
                 self.refreshMounts()
             }
         case .ejectAll(_, let shares):
@@ -610,14 +618,23 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     }
 
     /// FR-045: one after another; what stays mounted is named in one notice.
-    private func ejectAll(_ shares: ArraySlice<MountedShare>, failed: [String]) {
+    private func ejectAll(_ shares: ArraySlice<MountedShare>, failed: [String], activity: ActivityID? = nil) {
         guard let share = shares.first else {
-            if !failed.isEmpty { onNotice?(NetworkText.ejectFailed(failed.joined(separator: ", "))) }
+            if let activity { activities?.finish(activity, .done(nil)) }
+            if !failed.isEmpty { fail(NetworkText.ejectFailed(failed.joined(separator: ", "))) }
             return refreshMounts()
         }
+        let text = ActivityText.ejecting(share.share)
+        let id = activity ?? activities?.start(.eject, text: text, sides: [side])
+        if let id { activities?.update(id, text: text) }
         mounter.unmount(share.point) { [weak self] done in
-            self?.ejectAll(shares.dropFirst(), failed: done ? failed : failed + [share.share])
+            self?.ejectAll(shares.dropFirst(), failed: done ? failed : failed + [share.share], activity: id)
         }
+    }
+
+    /// 049 FR-005: failures last until replaced (a plain notice without an activity line).
+    private func fail(_ text: String) {
+        if let onFailure, activities != nil { onFailure(text) } else { onNotice?(text) }
     }
 
     /// FR-022 of 047 and 048 FR-020, FR-021: a mounted share opens; another is mounted as its settings say.
@@ -659,13 +676,13 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     /// Where `computer` answers: the user's address, else looked up (a notice when it isn't found).
     private func place(of computer: NetworkComputer, then next: @escaping (NetworkEndpoint) -> Void) {
         if let endpoint = computer.fixedEndpoint { return next(endpoint) }
-        let id = begin(nil)
+        let id = begin(nil, .list, NetworkText.listing(computer.title))
         Task { @MainActor [weak self] in
             guard let self else { return }
             let found = await self.resolve(computer.service)
             guard self.isBusy, self.workID == id else { return }
             self.end()
-            guard let found else { return self.onNotice?(NetworkText.unreachable(computer.title)) ?? () }
+            guard let found else { return self.fail(NetworkText.unreachable(computer.title)) }
             self.browser.remember(found, for: computer)
             next(computer.adjusted(found))
         }
@@ -674,7 +691,7 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
     /// FR-020 / FR-021: resolve, then list the shares; a server that wants a password goes to macOS's own dialog.
     private func open(_ computer: NetworkComputer) {
         guard !isBusy else { return }
-        onNotice?(NetworkText.listing(computer.title))
+        if activities == nil { onNotice?(NetworkText.listing(computer.title)) }
         place(of: computer) { [weak self] endpoint in
             guard let self, self.isShowing else { return }
             self.list(endpoint, name: computer.title, computer: computer)
@@ -688,7 +705,7 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
             end()
             return mount(signIn, name: name, signInTried: true)
         }
-        let id = begin(nil)
+        let id = begin(nil, .list, NetworkText.listing(name))
         let request = listShares(endpoint) { [weak self] result in
             guard let self, self.isBusy, self.workID == id else { return }
             self.end()
@@ -703,7 +720,7 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
                 // macOS's own sign-in, then its share chooser (FR-021).
                 self.mount(signIn, name: name, signInTried: true)
             case .failure(let failure):
-                if let text = NetworkText.failure(failure, name: name) { self.onNotice?(text) }
+                if let text = NetworkText.failure(failure, name: name) { self.fail(text) }
             }
         }
         if isBusy, workID == id { work = request }
@@ -711,8 +728,8 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     /// FR-022: guest without UI first; then macOS's sign-in (once). A mounted share opens in the pane.
     func mount(_ url: URL, name: String, signInTried: Bool, readOnly: Bool = false) {
-        let id = begin(nil)
-        onNotice?(NetworkText.mounting(name))
+        let id = begin(nil, .mount, NetworkText.mounting(name))
+        if activities == nil { onNotice?(NetworkText.mounting(name)) }
         let request = mounter.mount(url, guest: !signInTried, allowUI: signInTried, readOnly: readOnly) { [weak self] result in
             guard let self, self.isBusy, self.workID == id else { return }
             self.end()
@@ -727,7 +744,7 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
                 case .retryWithSignIn:
                     self.mount(url, name: name, signInTried: true, readOnly: readOnly)
                 case .report(let failure):
-                    if let text = NetworkText.failure(failure, name: name) { self.onNotice?(text) }
+                    if let text = NetworkText.failure(failure, name: name) { self.fail(text) }
                 }
             }
         }
@@ -744,17 +761,28 @@ final class NetworkListView: NSView, NSTableViewDataSource, NSTableViewDelegate,
         return true
     }
 
+    /// `kind` and `text`: what the activity line says while the work runs (049 FR-025); Stop there cancels it.
     @discardableResult
-    private func begin(_ request: Cancellable?) -> Int {
+    private func begin(_ request: Cancellable?, _ kind: ActivityKind? = nil, _ text: String? = nil) -> Int {
         isBusy = true
         work = request
         workID += 1
+        finishActivity()
+        if let kind, let text {
+            activity = activities?.start(kind, text: text, sides: [side], stop: { [weak self] in self?.cancelWork() })
+        }
         return workID
+    }
+
+    private func finishActivity() {
+        if let activity { activities?.finish(activity, .done(nil)) }
+        activity = nil
     }
 
     private func end() {
         isBusy = false
         work = nil
+        finishActivity()
         // 048 FR-051: nothing follows (a failure, a cancel): the computers are searched for from now.
         if discoveryWaits {
             DispatchQueue.main.async { [weak self] in

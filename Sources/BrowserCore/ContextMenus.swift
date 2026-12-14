@@ -58,6 +58,9 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
     case treeMakeRoot
     case treeCopyHere
     case treeMoveHere
+    /// 049 FR-043: New Folder (F7) and New File (⇧F4) in the shown folder.
+    case newFolder
+    case newFile
 
     /// FileManager's English label. `name` is the target's name, used by Copy “‹name›” only.
     public func label(name: String = "") -> String {
@@ -101,6 +104,8 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .treeMakeRoot: TreeText.makeRoot
         case .treeCopyHere: TreeText.copyHere
         case .treeMoveHere: TreeText.moveHere
+        case .newFolder: L10n.tr("srv.menu.newFolder")
+        case .newFile: L10n.tr("srv.menu.newFile")
         }
     }
 
@@ -137,6 +142,8 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case (.row, .invertSelection): Shortcut.invertSelection
         case (.row, .selectFiles): Shortcut.selectFiles
         case (.row, .deselectFiles): Shortcut.deselectFiles
+        case (_, .newFolder): Shortcut.newFolder
+        case (_, .newFile): Shortcut.newFile
         default: nil
         }
     }
@@ -347,6 +354,7 @@ public enum ContextMenus {
         ] + treeGroups + [
             [],
             [.copy, .move] + (targets.count > 1 ? [] : [.rename]) + [.moveToTrash, .deletePermanently],
+            [.newFolder, .newFile],
             [.showInFinder, .openTerminalHere, .share, .copyName, .copyPath],
             [.openInOtherPane] + favoriteItem(favorite),
             [.getInfo, .quickLook],
@@ -369,6 +377,8 @@ public enum ContextMenus {
     /// Show Hidden Files and Show Thumbnails (FR-012); their states come from `state(of:view:)`.
     public static func folderMenu(favorite: Bool? = nil, view: FolderMenuView? = nil) -> [MenuRow] {
         tidy([
+            .item(.newFolder), .item(.newFile),
+            .separator,
             .item(.openTerminalHere), .item(.openWith), .item(.showInFinder), .item(.copyPath),
             .item(.copyFolderName), .item(.getInfo), .item(.share),
             .separator,

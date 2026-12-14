@@ -14,6 +14,7 @@ import Testing
             .item(.open), .item(.openWith), .separator,
             .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
             .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
+            .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
             .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
             .separator,
             .item(.getInfo), .item(.quickLook),
@@ -28,6 +29,7 @@ import Testing
                 .item(.openWith), .separator,
                 .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
                 .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
+                .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
                 .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
                 .separator, .item(.openInOtherPane),
                 .separator, .item(.getInfo), .item(.quickLook),
@@ -47,6 +49,7 @@ import Testing
             .header("broken"), .separator,
             .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
             .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
+            .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
             .item(.showInFinder), .item(.openTerminalHere), .item(.copyName), .item(.copyPath),
             .separator, .item(.getInfo),
         ])
@@ -62,6 +65,7 @@ import Testing
 
     @Test func folderMenuMatchesFileManager() {
         #expect(ContextMenus.folderMenu() == [
+            .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
             .item(.openTerminalHere), .item(.openWith), .item(.showInFinder), .item(.copyPath),
             .item(.copyFolderName), .item(.getInfo), .item(.share), .separator,
             .item(.openFolderInOtherPane), .item(.swapPanes), .item(.newTabHere),
@@ -123,13 +127,15 @@ import Testing
                                            .toggleSelection, .selectAll, .deselectAll, .selectSameKind,
                                            .invertSelection, .selectFiles, .deselectFiles,
                                            // 035: a tree's folder row.
-                                           .treeExpand, .treeCollapse, .treeExpandAll, .treeCopyHere, .treeMoveHere]
+                                           .treeExpand, .treeCollapse, .treeExpandAll, .treeCopyHere, .treeMoveHere,
+                                           .newFolder, .newFile] // 049
         #expect(Set(row) == expectedRow)
         let folder = MenuItem.allCases.filter { $0.shortcutHint(in: .folder) != nil }
         let expectedFolder: Set<MenuItem> = [.openTerminalHere, .openFolderInOtherPane, .swapPanes, .newTabHere,
                                               .infoPanel, .quickViewPanel, .addToFavorites, .removeFromFavorites,
                                               .showHiddenFiles, .showThumbnails, // 033: the view group
-                                              .showTree] // 035
+                                              .showTree, // 035
+                                              .newFolder, .newFile] // 049
         #expect(Set(folder) == expectedFolder)
         #expect(MenuItem.openTerminalHere.shortcutHint(in: .row) == Shortcut(.f9))
         #expect(MenuItem.copy.shortcutHint(in: .row) == Shortcut(.f5))
