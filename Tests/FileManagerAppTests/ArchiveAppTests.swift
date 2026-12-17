@@ -160,3 +160,38 @@ import Testing
         #expect(ArchiveSessions.shared.kept(archive) == nil)
     }
 }
+
+/// FR-125: the Archive sheet says why a format takes no password, in the sheet (not only as a tooltip), and warns to
+/// keep the password only when one is on.
+@MainActor
+@Suite struct ArchiveSheetPasswordNoteTests {
+    init() { TestApp.start() }
+
+    @Test("tar.gz: the password rows are off and the sheet says why; ZIP with a password: keep it safe")
+    func noteFollowsTheFormat() throws {
+        let folder = try TempFolder()
+        let sheet = ArchiveSheet(items: [folder.url.appending(path: "a.txt")], settings: ArchiveSettings(),
+                                 target: folder.url.appending(path: "a.zip"), hint: false)
+        let root = sheet.panel.contentView
+        let labels = { SheetDriver.views(NSTextField.self, in: root).filter { !$0.isEditable }.map(\.stringValue) }
+        let popup = try #require(SheetDriver.views(NSPopUpButton.self, in: root)
+            .first { $0.itemTitles.contains(ArchiveFormat.tarGz.displayName) })
+        let protect = try #require(SheetDriver.views(NSButton.self, in: root).first { $0.title == ArchiveText.protect })
+        let secure = SheetDriver.views(NSSecureTextField.self, in: root)
+
+        #expect(!labels().contains(ArchiveText.keepSafe), "no password yet: no warning")
+        popup.selectItem(withTitle: ArchiveFormat.tarGz.displayName)
+        _ = popup.target?.perform(popup.action, with: popup)
+        #expect(!protect.isEnabled)
+        #expect(secure.allSatisfy { !$0.isEnabled })
+        #expect(labels().contains(ArchiveText.tarNoPassword), "the reason is in the sheet")
+        #expect(!labels().contains(ArchiveText.keepSafe))
+
+        popup.selectItem(withTitle: ArchiveFormat.zip.displayName)
+        _ = popup.target?.perform(popup.action, with: popup)
+        SheetDriver.press(protect)
+        #expect(secure.allSatisfy { $0.isEnabled })
+        #expect(labels().contains(ArchiveText.keepSafe))
+        #expect(!labels().contains(ArchiveText.tarNoPassword))
+    }
+}

@@ -206,6 +206,9 @@ final class ArchiveSheet: ArchiveFormSheet {
     private let matchNote: NSTextField
     private let encryptionPopup = NSPopUpButton()
     private let hideNames: NSButton
+    /// Under the password rows: why the format takes no password, or, with one on, to keep it safe (FR-125).
+    private var passwordNote: NSTextField!
+    private var suggest: NSButton!
     private let leaveOutPatterns: String
     private var done: ((Choice?) -> Void)?
     private let formats = ArchiveFormat.creatable
@@ -250,7 +253,7 @@ final class ArchiveSheet: ArchiveFormSheet {
         protect.action = #selector(formatChanged)
         split.target = self
         split.action = #selector(formatChanged)
-        let suggest = NSButton(title: ArchiveText.suggest, target: self, action: #selector(suggestPressed))
+        suggest = NSButton(title: ArchiveText.suggest, target: self, action: #selector(suggestPressed))
 
         row(ArchiveText.archiveLabel, targetField)
         row(ArchiveText.formatLabel, formatPopup)
@@ -266,7 +269,8 @@ final class ArchiveSheet: ArchiveFormSheet {
         row(ArchiveText.againLabel, again, matchNote)
         row(ArchiveText.encryptionLabel, encryptionPopup)
         row(nil, hideNames)
-        row(nil, note(ArchiveText.keepSafe, color: .systemOrange))
+        passwordNote = note("")
+        row(nil, passwordNote)
         finish(buttons: [], okTitle: ArchiveText.archiveButton)
         formatChanged()
         _ = items
@@ -281,7 +285,10 @@ final class ArchiveSheet: ArchiveFormSheet {
         set(protect, refused: protectReason)
         if protectReason != nil { protect.state = .off }
         let on = protect.state == .on && protectReason == nil
-        for control in [password, again] as [NSControl] { set(control, refused: on ? nil : protectReason ?? "") }
+        for control in [password, again, suggest] as [NSControl] { set(control, refused: on ? nil : protectReason ?? "") }
+        // The reason shows in the sheet, not only as a tooltip: a dimmed checkbox alone doesn't say why.
+        passwordNote.stringValue = protectReason ?? (on ? ArchiveText.keepSafe : "")
+        passwordNote.textColor = protectReason == nil ? .systemOrange : .secondaryLabelColor
         set(encryptionPopup, refused: on && format == .zip ? nil : (format == .zip ? "" : ArchiveText.onlySevenZipHides))
         if case .refused(let reason) = ArchiveCapabilities.verdict(.hideNames, format: format) {
             set(hideNames, refused: reason)
