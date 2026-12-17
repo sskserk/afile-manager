@@ -14,6 +14,7 @@ import Testing
             .item(.open), .item(.openWith), .separator,
             .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
             .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
+            .item(.archive), .item(.quickArchive), .item(.archiveEach), .item(.extractArchive), .separator, // 050 FR-042
             .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
             .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
             .separator,
@@ -29,6 +30,7 @@ import Testing
                 .item(.openWith), .separator,
                 .submenu(SelectionText.submenu, ContextMenus.selectionRows), .separator,
                 .item(.copy), .item(.move), .item(.rename), .item(.moveToTrash), .item(.deletePermanently), .separator,
+                .item(.archive), .item(.quickArchive), .item(.archiveEach), .separator, // 050 FR-042
                 .item(.newFolder), .item(.newFile), .separator, // 049 FR-043
                 .item(.showInFinder), .item(.openTerminalHere), .item(.share), .item(.copyName), .item(.copyPath),
                 .separator, .item(.openInOtherPane),
@@ -128,7 +130,8 @@ import Testing
                                            .invertSelection, .selectFiles, .deselectFiles,
                                            // 035: a tree's folder row.
                                            .treeExpand, .treeCollapse, .treeExpandAll, .treeCopyHere, .treeMoveHere,
-                                           .newFolder, .newFile] // 049
+                                           .newFolder, .newFile, // 049
+                                           .archive, .quickArchive, .extractArchive] // 050
         #expect(Set(row) == expectedRow)
         let folder = MenuItem.allCases.filter { $0.shortcutHint(in: .folder) != nil }
         let expectedFolder: Set<MenuItem> = [.openTerminalHere, .openFolderInOtherPane, .swapPanes, .newTabHere,

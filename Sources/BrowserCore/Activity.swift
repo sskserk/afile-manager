@@ -3,6 +3,8 @@ import Foundation
 /// 049: what kind of work an activity is; picks its icon.
 public enum ActivityKind: String, Sendable, CaseIterable {
     case copy, move, trash, delete, upload, download, serverOperation, size, find, list, mount, eject, save, connect, read
+    /// 050: archiving, extracting or testing, and changing an archive.
+    case archive, extract
 
     /// The SF Symbol the line shows.
     public var symbol: String {
@@ -22,6 +24,8 @@ public enum ActivityKind: String, Sendable, CaseIterable {
         case .save: "square.and.arrow.down"
         case .connect: "network"
         case .read: "folder"
+        case .archive: "archivebox"
+        case .extract: "arrow.up.bin"
         }
     }
 }

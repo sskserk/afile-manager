@@ -51,6 +51,9 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     var fileDragLeft: (() -> Void)?
     /// 030 follow-up (FR-109): the pasteboard writer of a server tab's dragged item (a file promise).
     var remoteDragWriter: ((Entry) -> (any NSPasteboardWriting)?)?
+    /// 050 FR-026: the pasteboard writer of an open archive's dragged item (a file promise), or nil when the drag
+    /// can't start (its password isn't in memory).
+    var archiveDragWriter: ((Entry) -> (any NSPasteboardWriting)?)?
     /// 012: the list took the keyboard (this pane is now the active one).
     var onBecameActive: (() -> Void)?
     /// 012: whether something was typed into the command line (the bare selection keys then type).
@@ -346,6 +349,16 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         rights.resizingMask = [.autoresizingMask, .userResizingMask]
         rights.isHidden = true
         table.addTableColumn(rights)
+        // 050 FR-002: the Compressed column after Size, only inside archives that record it.
+        let packed = NSTableColumn(identifier: ColumnID.packed.identifier)
+        packed.title = ColumnID.packed.title
+        packed.width = 90
+        packed.minWidth = 40
+        packed.resizingMask = [.autoresizingMask, .userResizingMask]
+        packed.headerCell.alignment = .right
+        packed.headerCell.setAccessibilityLabel(ArchiveText.compressedColumn)
+        packed.isHidden = true
+        table.addTableColumn(packed)
         syncingSort = true
         table.autosaveName = model.side == .left ? "LeftPaneColumns" : "RightPaneColumns"
         table.autosaveTableColumns = true
@@ -435,8 +448,8 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.registerForDraggedTypes(DragSupport.droppedTypes)
         table.pasteboardWriter = { [weak self] url in
-            guard let self, RemoteURL.isRemote(url) else { return nil }
-            return self.model.rows.lazy.compactMap(\.entry).first { $0.url == url }.flatMap { self.remoteDragWriter?($0) }
+            guard let self, RemoteURL.isRemote(url) || ArchiveURL.isArchive(url) else { return nil }
+            return self.model.rows.lazy.compactMap(\.entry).first { $0.url == url }.flatMap { self.dragWriter(for: $0) }
         }
         table.draggingDestinationFeedbackStyle = .regular
         table.onFileDragLeft = { [weak self] in self?.fileDragLeft?() }
@@ -531,6 +544,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             // 030: a server file opens in the viewer through a private copy (US1-7), never in another app.
             if RemoteURL.isRemote(url) {
                 self.remoteHost?.viewRemoteFile(url, from: self)
+                return
+            }
+            // 050 FR-009: a file inside an archive: an inner archive opens in the pane, another file in its app.
+            if ArchiveURL.isArchive(url) {
+                self.archives?.openFile(url, from: self)
                 return
             }
             ItemActions.open(url, report: self.report)
@@ -739,11 +757,20 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// The Rights column, the stale dimming, the not-connected placeholder and the Connections list follow
     /// what the model shows.
+    /// 050: Settings › Archives changed (the Compressed column).
+    func refreshColumns() { applyRemoteMode() }
+
     private func applyRemoteMode() {
         guard isViewLoaded else { return }
         let remote = model.showsRemote
         if let column = table.tableColumn(withIdentifier: ColumnID.rights.identifier), column.isHidden == remote {
             column.isHidden = !remote
+        }
+        // 050 FR-002: Compressed inside archives that record it (Settings › Archives can turn it off).
+        let packed = model.archiveListing?.totalPacked != nil
+            && ArchiveSettingsStore.load(from: UserDefaults.standard).showCompressed
+        if let column = table.tableColumn(withIdentifier: ColumnID.packed.identifier), column.isHidden == packed {
+            column.isHidden = !packed
         }
         // FR-032: a lost connection keeps the rows, dimmed and read-only.
         scrollView.alphaValue = model.isStale ? 0.5 : 1
@@ -814,6 +841,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
         // 035 FR-012: "N marked in M folders · size" in a tree.
         if model.showsTree {
             return statusBar.setTotals(TreeRules.totals(rows: model.rows, selection: model.selection) { known?($0) })
+        }
+        // 050 FR-002 / FR-003: inside an archive, the selection, then the badge and the whole archive's totals.
+        if let listing = model.archiveListing, let facts = ArchiveKeyFacts(pane: model) {
+            let totals = StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) }
+            let badge = ArchiveCapabilities.badge(format: facts.format, state: facts.state)
+            let whole = ArchiveFolder.summary(listing)
+            let text = totals.isSelection ? totals.text + " · " + badge : badge + " · " + whole
+            return statusBar.setTotals(StatusTotals(text: text, isSelection: totals.isSelection))
         }
         statusBar.setTotals(StatusLine.totals(rows: model.rows, selection: model.selection) { known?($0) })
     }
@@ -1082,10 +1117,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     /// What the function key bar and the File menu's validation read (008 FR-011).
+    /// 050: the window's archive work, and the other pane's open archive (F5 / F6 add / move in).
+    weak var archives: ArchiveCoordinator?
+    var otherArchive: (() -> ArchiveKeyFacts?)?
+
     var functionKeyContext: FunctionKeyContext {
         // 047: no file command acts while the Network list covers the tab.
         if showsNetwork { return .none }
         var context = FunctionKeyContext(pane: model, canStartTransfer: canStartCopy?() ?? false)
+        if context.archive == nil { context.otherArchive = otherArchive?() }
         // 035 FR-014: towards a tree with no single folder, F5 / F6 are off.
         context.otherTreeNeedsFolder = !model.showsRemote && (otherTreeNeedsFolder?() ?? false)
         // 031: ⇧F5 and same-server F5 need a shell on the server.
@@ -1154,7 +1194,15 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     /// tab's item drags as a file promise with the app's own item type.
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
         guard model.rows.indices.contains(row), let entry = model.rows[row].entry else { return nil }
+        return dragWriter(for: entry)
+    }
+
+    /// What a dragged item puts on the pasteboard: a local file its URL; a server's or (050 FR-026) an archive's
+    /// item a file promise; nothing for anything else.
+    private func dragWriter(for entry: Entry) -> (any NSPasteboardWriting)? {
         if RemoteURL.isRemote(entry.url) { return remoteDragWriter?(entry) }
+        if ArchiveURL.isArchive(entry.url) { return archiveDragWriter?(entry) }
+        guard entry.url.isFileURL else { return nil }
         return DragSupport.pasteboardItem(for: entry.url)
     }
 
@@ -1330,6 +1378,14 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
             model.showsRemote ? newFolderCommand(nil) : newLocalItem(folder: true)
         case .newFile:
             model.showsRemote ? newFileCommand(nil) : newLocalItem(folder: false)
+        case .archive:
+            NSApp.sendAction(#selector(ArchiveCommands.archiveCommand(_:)), to: nil, from: nil)
+        case .quickArchive:
+            NSApp.sendAction(#selector(ArchiveCommands.quickArchiveCommand(_:)), to: nil, from: nil)
+        case .archiveEach:
+            NSApp.sendAction(#selector(ArchiveCommands.archiveEachCommand(_:)), to: nil, from: nil)
+        case .extractArchive:
+            NSApp.sendAction(#selector(ArchiveCommands.extractCommand(_:)), to: nil, from: nil)
         case .toggleSelection:
             model.toggleSelection(advance: false)
         case .selectAll:
@@ -2056,6 +2112,11 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
     }
 
     @objc func newFolderCommand(_ sender: Any?) {
+        // 050: F7 in an open archive makes the folder inside it.
+        if model.archiveRef != nil {
+            guard FunctionKeyBar.isEnabled(.newFolder, in: functionKeyContext) else { return }
+            return archives?.newFolder(in: self) ?? ()
+        }
         // 049 FR-040: a local tab makes the folder itself.
         guard model.showsRemote else { return newLocalItem(folder: true) }
         guard canChangeOnServer else { return }
@@ -2083,6 +2144,7 @@ final class PaneViewController: NSViewController, NSTableViewDataSource, NSTable
 
     /// F7 / ⇧F4: asks for a name, makes the item, puts the cursor on it. A failed write asks again, saying why.
     func newLocalItem(folder isFolder: Bool, name: String = "", problem: String? = nil) {
+        guard model.archiveRef == nil else { return }
         guard FunctionKeyBar.isEnabled(isFolder ? .newFolder : .newFile, in: functionKeyContext),
               let parent = newItemFolder, let window = view.window, window.attachedSheet == nil else { return }
         let existing = Set((try? FileManager.default.contentsOfDirectory(atPath: parent.path(percentEncoded: false))) ?? [])

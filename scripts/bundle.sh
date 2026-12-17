@@ -4,6 +4,12 @@
 set -eu
 cd "$(dirname "$0")/.."
 
+# 050: the archive libraries are built from source into Vendor/ first (scripts/archive-libs.sh, checksummed).
+if [ ! -d Vendor/ArchiveKit.xcframework ] || [ ! -d Vendor/Licenses ]; then
+    echo "Vendor/ArchiveKit.xcframework is missing: run scripts/archive-libs.sh first" >&2
+    exit 1
+fi
+
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/FileManager"
 
@@ -15,6 +21,15 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 # The app icon (design option A, "Twin panes"; regenerate with scripts/make_icon.swift + iconutil).
 cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
+# 050: the licences of the archive libraries compiled into the binary (listed in Settings › Archives).
+mkdir -p "$APP/Contents/Resources/Licenses"
+for file in libarchive.txt zstd.txt lz4.txt xz.txt lzma-sdk.txt; do
+    if [ ! -s "Vendor/Licenses/$file" ]; then
+        echo "Missing Vendor/Licenses/$file" >&2
+        exit 1
+    fi
+    cp "Vendor/Licenses/$file" "$APP/Contents/Resources/Licenses/"
+done
 
 # 026: the app's string tables (Localizable.strings/.stringsdict, from BrowserCore) and its translated
 # Info.plist usage descriptions (InfoPlist.strings, from Support) go into the main bundle, one folder per

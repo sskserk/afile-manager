@@ -108,6 +108,9 @@ final class PaneStatusBar: NSView {
         updateAccessibility()
     }
 
+    /// The right part's text (app tests).
+    var totalsText: String { totals.text }
+
     private func updateAccessibility() {
         let value = StatusLine.accessibilityValue(item: item, totals: totals)
         setAccessibilityValue(connection.map { $0.text + StatusLine.separator + value } ?? value)

@@ -116,6 +116,8 @@ public struct PanelSession: Sendable, Equatable {
 public enum SettingsPane: String, Sendable, Equatable, CaseIterable {
     /// 043: Appearance sits between General and Terminal.
     case general, appearance, terminal
+    /// 050 FR-100–FR-101: after Terminal.
+    case archives
 }
 
 /// Everything restored at launch (spec restore table, "Yes" rows).

@@ -162,6 +162,10 @@ public struct FunctionKeyContext: Sendable, Equatable {
     public var otherSameServer = false
     /// 035 FR-014: the other pane shows a tree with no single target folder: F5 / F6 towards it are off.
     public var otherTreeNeedsFolder = false
+    /// 050: the active pane shows a folder inside an archive.
+    public var archive: ArchiveKeyFacts?
+    /// 050: the other pane shows a folder inside an archive (F5 / F6 add / move in).
+    public var otherArchive: ArchiveKeyFacts?
 
     public init(hasFolder: Bool, cursorOnItem: Bool, cursorOnFile: Bool = false, hasCommandItems: Bool,
                 canStartTransfer: Bool, isRemote: Bool = false, remoteConnected: Bool = false) {
@@ -185,6 +189,7 @@ public struct FunctionKeyContext: Sendable, Equatable {
         self.init(hasFolder: pane.folder != nil, cursorOnItem: kind != nil,
                   cursorOnFile: kind == .file || kind == .linkToFile, hasCommandItems: !pane.commandEntries.isEmpty,
                   canStartTransfer: canStartTransfer, isRemote: pane.showsRemote, remoteConnected: pane.remoteConnected)
+        archive = ArchiveKeyFacts(pane: pane)
     }
 }
 
@@ -263,6 +268,11 @@ public enum FunctionKeyBar {
 
     /// The one enabled rule for the bar and the menu (FR-007–FR-010).
     public static func isEnabled(_ action: FunctionKeyAction, in context: FunctionKeyContext) -> Bool {
+        // 050 FR-120–FR-125: inside an archive, and towards one, the capability table decides.
+        if let archive = context.archive { return archiveVerdict(action, archive, in: context) == .allowed }
+        if let other = context.otherArchive, action == .copy || action == .move, !context.isRemote {
+            return archiveVerdict(action, other, towards: true, in: context) == .allowed
+        }
         if context.isRemote { return action.isBuiltOnServer && isEnabledOnServer(action, in: context) }
         guard action.isBuilt else { return false }
         return switch action {
@@ -335,12 +345,99 @@ public enum FunctionKeyBar {
                 }
             }
             // 035: F5 / F6 towards a tree with no single folder say why they are off.
-            let note = (action == .copy || action == .move) && context.otherTreeNeedsFolder && !context.isRemote
+            var note = (action == .copy || action == .move) && context.otherTreeNeedsFolder && !context.isRemote
                 ? TreeText.chooseOneFolder : nil
+            // 050 FR-121: Extract / Move out inside an archive, Add / Move in towards one; a dimmed key says why.
+            if let action, let facts = context.archive ?? (action == .copy || action == .move ? context.otherArchive : nil) {
+                let towards = context.archive == nil
+                label = ArchiveKeys.label(action, facts, towards: towards) ?? label
+                if case .refused(let reason) = archiveVerdict(action, facts, towards: towards, in: context) { note = reason }
+            }
             return FunctionKeyCell(number: key, shift: shift, action: action,
                                    enabled: action.map { isEnabled($0, in: context) } ?? false, label: label,
                                    builtHere: context.isRemote ? action?.isBuiltOnServer : nil, note: note)
         }
+    }
+}
+
+/// 050: what a function key needs to know about an open archive.
+public struct ArchiveKeyFacts: Sendable, Equatable {
+    public var format: ArchiveFormat
+    public var state: ArchiveState
+
+    public init(format: ArchiveFormat, state: ArchiveState) {
+        self.format = format
+        self.state = state
+    }
+
+    /// The pane's open archive, if it shows a folder inside one (cheap: the kept listing and one `access`).
+    @MainActor
+    public init?(pane: PaneModel) {
+        guard let ref = pane.archiveRef, let listing = pane.archiveListing else { return nil }
+        var state = listing.state
+        state.insideArchive = ref.outer != nil
+        state.onReadOnlyVolume = access(ref.archive.deletingLastPathComponent().path, W_OK) != 0
+        self.init(format: listing.format, state: state)
+    }
+}
+
+/// 050 FR-121: the keys' archive words.
+public enum ArchiveKeys {
+    public static func command(_ action: FunctionKeyAction, towards: Bool) -> ArchiveCommand? {
+        if towards {
+            return switch action {
+            case .copy: .add
+            case .move: .add
+            default: nil
+            }
+        }
+        return switch action {
+        case .view: .view
+        case .edit: .view
+        case .copy: .extract
+        case .move: .moveOut
+        case .newFolder: .makeFolder
+        case .rename: .rename
+        case .delete, .deletePermanently: .delete
+        default: nil
+        }
+    }
+
+    public static func label(_ action: FunctionKeyAction, _ facts: ArchiveKeyFacts, towards: Bool) -> String? {
+        switch (action, towards) {
+        case (.copy, false): ArchiveText.keyExtract
+        case (.move, false): ArchiveText.keyMoveOut
+        case (.copy, true):
+            ArchiveCapabilities.offersArchiveAgain(format: facts.format, state: facts.state) ? ArchiveText.keyArchive
+                : ArchiveText.keyAdd
+        case (.move, true): ArchiveText.keyMoveIn
+        default: nil
+        }
+    }
+}
+
+extension FunctionKeyBar {
+    /// 050 FR-125: a key against the open archive (`towards`: the other pane's, for F5 / F6).
+    public static func archiveVerdict(_ action: FunctionKeyAction, _ facts: ArchiveKeyFacts, towards: Bool = false,
+                                      in context: FunctionKeyContext) -> ArchiveVerdict {
+        let busy = ArchiveVerdict.refused(ArchiveText.busyArchive)
+        switch action {
+        case .wrap, .unwrap, .quit, .hex, .text, .media, .search, .save, .switchToEditor, .switchToViewer: return .allowed
+        default: break
+        }
+        guard let command = ArchiveKeys.command(action, towards: towards) else { return .refused(ArchiveText.notInArchive) }
+        switch action {
+        case .view, .edit: guard context.cursorOnFile else { return .refused("") }
+        case .rename: guard context.cursorOnItem else { return .refused("") }
+        case .copy, .move, .delete, .deletePermanently: guard context.hasCommandItems else { return .refused("") }
+        default: break
+        }
+        if action != .view, action != .edit, !context.canStartTransfer { return busy }
+        // F5 into a compressed tar archives again (FR-063).
+        if towards, action == .copy, ArchiveCapabilities.offersArchiveAgain(format: facts.format, state: facts.state) {
+            return .allowed
+        }
+        return ArchiveCapabilities.verdict(command, format: facts.format, state: facts.state)
     }
 }
 

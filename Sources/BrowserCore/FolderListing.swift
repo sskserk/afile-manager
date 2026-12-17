@@ -28,6 +28,10 @@ public struct FolderListing: Sendable {
     public let parent: URL?
     /// All entries, hidden ones included, in read order.
     public let entries: [Entry]
+    /// 050: inside an archive, the archive's whole entry list (the same object `ArchiveSessions` keeps, no copy). The
+    /// pane holds it while it shows the folder, so the sessions' limit can't drop a listing a pane shows (045 "views
+    /// keep what they show"; F5, drags and the status line read it).
+    public internal(set) var archive: ArchiveListing?
 
     public init(folder: URL, entries: [Entry]) {
         self.folder = folder
@@ -38,6 +42,7 @@ public struct FolderListing: Sendable {
     /// The `..` target: the parent folder; 030: on a server its parent path, and at the server's `/` the
     /// pane's Connections list (Far NetBox: going above the root returns to the sessions).
     static func parent(of folder: URL) -> URL? {
+        if let archive = ArchiveURL.ref(of: folder) { return archive.parent }
         guard let ref = RemoteURL.ref(of: folder) else { return PathRules.parent(of: folder) }
         guard let up = RemotePath.parent(of: ref.path) else { return RemoteURL.connectionsList }
         return RemoteURL.make(ref.with(path: up))

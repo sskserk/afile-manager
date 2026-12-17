@@ -689,8 +689,12 @@ final class RibbonStripView: NSView, NSDraggingSource {
         guard let entry = row.entry else { return }
         let urls = model.selection.isSelected(row) ? model.selectedEntries.map(\.url) : [entry.url]
         let frame = tileRect(index)
-        let items = urls.map { url -> NSDraggingItem in
-            let item = NSDraggingItem(pasteboardWriter: DragSupport.pasteboardItem(for: url))
+        // 030 / 050: a server's or an archive's item drags as the list's writer gives it (a file promise); an
+        // archive item it refuses (password not in memory) doesn't drag.
+        let items = urls.compactMap { url -> NSDraggingItem? in
+            let writer = sourceTable?.pasteboardWriter?(url) ?? (url.isFileURL ? DragSupport.pasteboardItem(for: url) : nil)
+            guard let writer else { return nil }
+            let item = NSDraggingItem(pasteboardWriter: writer)
             item.setDraggingFrame(frame, contents: tileImage(row))
             return item
         }

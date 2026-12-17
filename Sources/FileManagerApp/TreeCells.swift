@@ -111,6 +111,11 @@ final class FolderCountLoader {
         cache.removeAll()
     }
 
+    /// 052 FR-005: drops the counts of folders whose path matches (a closed tab's tree).
+    func drop(where matches: (String) -> Bool) {
+        cache.removeAll { key in matches(String(key[..<(key.lastIndex(of: "|") ?? key.endIndex)])) }
+    }
+
     /// How many folders' counts are cached (tests).
     var cachedCount: Int { cache.count }
 }

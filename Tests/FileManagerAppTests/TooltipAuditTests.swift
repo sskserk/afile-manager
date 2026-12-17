@@ -269,6 +269,7 @@ struct TooltipAuditTests {
         expectNoneMissing(general.view, "Settings › General")
         let terminal = TerminalSettingsViewController()
         expectNoneMissing(terminal.view, "Settings › Terminal")
+        expectNoneMissing(ArchiveSettingsViewController().view, "Settings › Archives") // 050
     }
 
     @Test func viewerAndEditor() throws {

@@ -20,8 +20,12 @@ enum DragSupport {
     /// Only this app's panes read it; it carries no `sftp://` address and no secret.
     nonisolated static let remoteItemType = NSPasteboard.PasteboardType("com.afilemanager.remote-item")
 
-    /// The types a pane's list and the tab strip accept: files, and this app's server items.
-    static let droppedTypes: [NSPasteboard.PasteboardType] = [.fileURL, remoteItemType]
+    /// 050 FR-026: the app's own type for an open archive's dragged item: its internal `x-afm-archive` URL. Only
+    /// this app's panes read it (to extract as F5 does); other apps see the file promise.
+    nonisolated static let archiveItemType = NSPasteboard.PasteboardType("com.afilemanager.archive-item")
+
+    /// The types a pane's list and the tab strip accept: files, this app's server items and archive items.
+    static let droppedTypes: [NSPasteboard.PasteboardType] = [.fileURL, remoteItemType, archiveItemType]
 
     /// The keys held right now; AppKit sends a new drag update when they change (FR-010).
     static var currentModifiers: DragModifiers {
@@ -43,6 +47,8 @@ struct DragPayload {
     let sourceTable: PaneTableView?
     /// 030 follow-up: items of a server tab of this app (their internal URLs), when the drag started there.
     let remoteItems: [URL]
+    /// 050 FR-026: items of an open archive of this app (their internal URLs), when the drag started there.
+    let archiveItems: [URL]
 
     init(_ info: NSDraggingInfo) {
         let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self],
@@ -57,6 +63,9 @@ struct DragPayload {
         remoteItems = (info.draggingPasteboard.pasteboardItems ?? []).compactMap {
             $0.string(forType: DragSupport.remoteItemType).flatMap(URL.init(string:))
         }.filter(RemoteURL.isRemote)
+        archiveItems = (info.draggingPasteboard.pasteboardItems ?? []).compactMap {
+            $0.string(forType: DragSupport.archiveItemType).flatMap(URL.init(string:))
+        }.filter(ArchiveURL.isArchive)
     }
 }
 
@@ -86,6 +95,37 @@ final class RemoteFilePromise: NSFilePromiseProvider {
 
     override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
         if type == DragSupport.remoteItemType { return remoteURL.absoluteString }
+        return super.pasteboardPropertyList(forType: type)
+    }
+}
+
+/// 050 FR-026: an open archive's dragged item. Other apps (Finder, the Desktop, Mail…) see a file promise: nothing is
+/// extracted until they ask for the file at the drop, and then straight into the folder they name. This app's panes
+/// read the private type with the item's internal URL instead and extract as F5 does.
+final class ArchiveFilePromise: NSFilePromiseProvider {
+    let archiveURL: URL
+
+    init(entry: Entry, delegate: NSFilePromiseProviderDelegate) {
+        archiveURL = entry.url
+        super.init()
+        let type: UTType = entry.kind.isFolderLike ? .folder
+            : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data)
+        fileType = type.conforms(to: .data) || type.conforms(to: .directory) ? type.identifier : UTType.data.identifier
+        self.delegate = delegate
+        userInfo = entry
+    }
+
+    override func writableTypes(for pasteboard: NSPasteboard) -> [NSPasteboard.PasteboardType] {
+        super.writableTypes(for: pasteboard) + [DragSupport.archiveItemType]
+    }
+
+    override func writingOptions(forType type: NSPasteboard.PasteboardType,
+                                 pasteboard: NSPasteboard) -> NSPasteboard.WritingOptions {
+        type == DragSupport.archiveItemType ? [] : super.writingOptions(forType: type, pasteboard: pasteboard)
+    }
+
+    override func pasteboardPropertyList(forType type: NSPasteboard.PasteboardType) -> Any? {
+        if type == DragSupport.archiveItemType { return archiveURL.absoluteString }
         return super.pasteboardPropertyList(forType: type)
     }
 }

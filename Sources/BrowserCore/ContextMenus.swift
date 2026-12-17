@@ -61,6 +61,11 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
     /// 049 FR-043: New Folder (F7) and New File (⇧F4) in the shown folder.
     case newFolder
     case newFile
+    /// 050 FR-042: Archive… (⌥F5), Archive to “‹name›.zip” (⌥⇧F5), each into its own ZIP; Extract… (⌥F9) on a file.
+    case archive
+    case quickArchive
+    case archiveEach
+    case extractArchive
 
     /// FileManager's English label. `name` is the target's name, used by Copy “‹name›” only.
     public func label(name: String = "") -> String {
@@ -106,12 +111,20 @@ public enum MenuItem: Sendable, Equatable, Hashable, CaseIterable {
         case .treeMoveHere: TreeText.moveHere
         case .newFolder: L10n.tr("srv.menu.newFolder")
         case .newFile: L10n.tr("srv.menu.newFile")
+        case .archive: ArchiveText.menuArchive
+        case .quickArchive:
+            ArchiveText.menuArchiveTo(MenuTargets.middleTruncate(UniqueName.split(name: name, isFolder: false).stem + ".zip"))
+        case .archiveEach: ArchiveText.menuEachOwn
+        case .extractArchive: ArchiveText.menuExtract
         }
     }
 
     /// The shortcut printed next to the item, exactly where FileManager prints one (FR-024).
     public func shortcutHint(in kind: MenuKind) -> Shortcut? {
         switch (kind, self) {
+        case (.row, .archive): Shortcut.archive
+        case (.row, .quickArchive): Shortcut.quickArchive
+        case (.row, .extractArchive): Shortcut.extract
         case (.row, .copy): Shortcut.copy
         case (.row, .move): Shortcut.move
         case (.row, .rename): Shortcut.rename
@@ -296,6 +309,14 @@ public struct Shortcut: Sendable, Equatable, Hashable {
     public static let goNetwork = Shortcut(.character("k"), command: true, option: true)
     public static let ejectShare = Shortcut(.character("e"), command: true)
 
+    /// 050 FR-120: archives.
+    public static let archive = Shortcut(.f5, option: true)
+    public static let archiveAlt = Shortcut(.f1, shift: true)
+    public static let quickArchive = Shortcut(.f5, option: true, shift: true)
+    public static let extract = Shortcut(.f9, option: true)
+    public static let extractAlt = Shortcut(.f2, shift: true)
+    public static let openInPane = Shortcut(.character("\u{F701}"), command: true)
+
     /// Every named shortcut of the menus and lists (tests: no two collide).
     public static let all: [(name: String, shortcut: Shortcut)] = [
         ("showInFinder", showInFinder), ("copyPath", copyPath), ("getInfo", getInfo),
@@ -317,6 +338,8 @@ public struct Shortcut: Sendable, Equatable, Hashable {
         ("treeCollapse", treeCollapse), ("treeExpandAll", treeExpandAll), ("treeCollapseAll", treeCollapseAll),
         ("ribbonMode", ribbonMode), ("ribbonFullScreen", ribbonFullScreen),
         ("goNetwork", goNetwork), ("ejectShare", ejectShare),
+        ("archive", archive), ("archiveAlt", archiveAlt), ("quickArchive", quickArchive), ("extract", extract),
+        ("extractAlt", extractAlt), ("openInPane", openInPane),
     ]
 }
 
@@ -354,6 +377,7 @@ public enum ContextMenus {
         ] + treeGroups + [
             [],
             [.copy, .move] + (targets.count > 1 ? [] : [.rename]) + [.moveToTrash, .deletePermanently],
+            [.archive, .quickArchive, .archiveEach, .extractArchive],
             [.newFolder, .newFile],
             [.showInFinder, .openTerminalHere, .share, .copyName, .copyPath],
             [.openInOtherPane] + favoriteItem(favorite),

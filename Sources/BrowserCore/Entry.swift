@@ -63,6 +63,10 @@ public struct Entry: Sendable, Equatable, Hashable {
     public var remoteRights: String?
     /// 030: the server listed this name with escapes (a line break, invalid UTF-8): commands refuse it.
     public var isUnusableName = false
+    /// 050 FR-002: inside an archive, the entry's compressed size (nil when the format doesn't record it).
+    public var packed: Int64?
+    /// 050 FR-081: inside an archive, the entry is protected (a lock in the list).
+    public var isProtected = false
 
     public init(url: URL, name: String, kind: EntryKind, size: Int64?, modified: Date?, isHidden: Bool,
                 isOnlineOnly: Bool = false, permissions: UInt16? = nil, identity: String? = nil) {

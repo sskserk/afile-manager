@@ -8,6 +8,8 @@ enum ColumnID: String, CaseIterable {
     case folder
     /// 030: a server item's rights (`rwxr-xr-x`); shown only on remote tabs, not sortable.
     case rights
+    /// 050 FR-002: an archive entry's compressed size; shown only inside archives that record it, sorts by size.
+    case packed
 
     var identifier: NSUserInterfaceItemIdentifier { NSUserInterfaceItemIdentifier(rawValue) }
 
@@ -19,6 +21,7 @@ enum ColumnID: String, CaseIterable {
         case .modified: L10n.tr("panel.row.modified")
         case .folder: FindText.folderColumn
         case .rights: RemoteText.rightsColumn
+        case .packed: ArchiveText.compressedColumn
         }
     }
 
@@ -29,7 +32,7 @@ enum ColumnID: String, CaseIterable {
         switch self {
         case .name, .folder, .rights: .name
         case .ext: .ext
-        case .size: .size
+        case .size, .packed: .size
         case .modified: .modified
         }
     }
@@ -163,6 +166,7 @@ enum EntryCells {
         let cell = EntryCellView()
         cell.isNameColumn = column == .name
         cell.isAttributeColumn = column == .size || column == .modified || column == .folder || column == .rights
+            || column == .packed
         cell.identifier = column.identifier
         let text = NSTextField(labelWithString: "")
         text.translatesAutoresizingMaskIntoConstraints = false
@@ -188,13 +192,13 @@ enum EntryCells {
                 text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
                 text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
             ])
-        case .ext, .size, .modified, .folder, .rights:
+        case .ext, .size, .modified, .folder, .rights, .packed:
             if column == .folder { text.lineBreakMode = .byTruncatingHead }
             if column == .rights { text.font = .monospacedSystemFont(ofSize: NSFont.smallSystemFontSize, weight: .regular) }
-            if column == .size || column == .modified {
+            if column == .size || column == .modified || column == .packed {
                 text.font = .monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
             }
-            text.alignment = column == .size ? .right : .left
+            text.alignment = column == .size || column == .packed ? .right : .left
             NSLayoutConstraint.activate([
                 text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
                 text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
@@ -227,6 +231,15 @@ enum EntryCells {
             cell.toolTip = entry.kind == .brokenLink ? L10n.tr("cells.brokenLinkTooltip", entry.name)
                 : entry.isOnlineOnly ? CloudText.onlineOnlyTooltip(entry.name) : entry.name
             cell.setAccessibilityLabel(AccessibilityText.row(row, selected: marked))
+            // 050 FR-081: a protected entry carries a lock.
+            if entry.isProtected, let lock = NSImage(systemSymbolName: "lock.fill", accessibilityDescription: ArchiveText.lockLabel) {
+                let attachment = NSTextAttachment()
+                attachment.image = lock
+                let line = NSMutableAttributedString(string: text.stringValue + " ")
+                line.append(NSAttributedString(attachment: attachment))
+                text.attributedStringValue = line
+                cell.setAccessibilityLabel(AccessibilityText.row(row, selected: marked) + ", " + ArchiveText.lockLabel)
+            }
         case (.ext, .entry(let entry)):
             text.stringValue = entry.ext
         case (.size, .entry(let entry)):
@@ -236,6 +249,8 @@ enum EntryCells {
             text.stringValue = DateText.string(entry.modified, precision: entry.modifiedPrecision)
         case (.rights, .entry(let entry)):
             text.stringValue = entry.remoteRights ?? ""
+        case (.packed, .entry(let entry)):
+            text.stringValue = entry.packed.map { SizeText.string(bytes: $0) } ?? ""
         case (.folder, .entry(let entry)):
             // A found entry's identity is its relative folder plus its name (029).
             text.stringValue = entry.identity == entry.name ? "" : String(entry.identity.dropLast(entry.name.count))

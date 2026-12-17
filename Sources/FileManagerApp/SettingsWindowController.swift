@@ -36,6 +36,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         terminal.toolTip = L10n.tr("tip.settings.terminal")
         terminal.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: L10n.tr("keys.terminal"))
         tabs.addTabViewItem(terminal)
+        // 050: Archives, after Terminal.
+        let archives = NSTabViewItem(viewController: ArchiveSettingsViewController())
+        archives.label = ArchiveText.settingsTab
+        archives.toolTip = ArchiveText.settingsTab
+        archives.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: ArchiveText.settingsTab)
+        tabs.addTabViewItem(archives)
         tabs.selectedTabViewItemIndex = SettingsPane.allCases.firstIndex(of: pane) ?? 0
 
         let window = SettingsWindow(contentViewController: tabs)
@@ -76,7 +82,8 @@ final class SettingsTabsController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         guard let item = tabViewItem else { return }
-        let pane: SettingsPane = item.viewController is TerminalSettingsViewController ? .terminal
+        let pane: SettingsPane = item.viewController is ArchiveSettingsViewController ? .archives
+            : item.viewController is TerminalSettingsViewController ? .terminal
             : item.viewController is AppearanceSettingsViewController ? .appearance : .general
         onPaneChange?(pane)
     }

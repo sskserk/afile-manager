@@ -14,7 +14,9 @@ public enum CursorRules {
 
     /// The row of the folder just left, else 0 (FR-018).
     public static func afterGoingUp(from child: URL, newRows: [Row]) -> Int {
-        let name = child.standardizedFileURL.lastPathComponent
+        // 050: a folder inside an archive is named by its inner path; the archive's top by the archive.
+        let name = ArchiveURL.ref(of: child).map { $0.inner.isEmpty ? $0.archiveName : ArchivePath.lastComponent($0.inner) }
+            ?? child.standardizedFileURL.lastPathComponent
         // 035: in a tree a nested row can share the name; the root-level one (identity == name) comes first.
         return newRows.firstIndex { $0.entry?.identity == name } ?? newRows.firstIndex { $0.entry?.name == name } ?? 0
     }
