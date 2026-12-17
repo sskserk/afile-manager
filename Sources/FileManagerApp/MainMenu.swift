@@ -67,6 +67,21 @@ import BrowserCore
     func ribbonFullScreenCommand(_ sender: Any?)
 }
 
+/// 050: archives (File › Archive, the item menu, View › Name Encoding); handled by the window controller.
+@MainActor
+@objc protocol ArchiveCommands {
+    func archiveCommand(_ sender: Any?)
+    func quickArchiveCommand(_ sender: Any?)
+    func archiveEachCommand(_ sender: Any?)
+    func extractCommand(_ sender: Any?)
+    func testArchiveCommand(_ sender: Any?)
+    func addPasswordCommand(_ sender: Any?)
+    func changePasswordCommand(_ sender: Any?)
+    func removePasswordCommand(_ sender: Any?)
+    func openInPaneCommand(_ sender: Any?)
+    func nameEncodingCommand(_ sender: Any?)
+}
+
 /// 035: a tree's commands on the pane whose list has the keyboard (View › Expand All Inside / Collapse All).
 @MainActor
 @objc protocol TreeCommands {
@@ -302,12 +317,57 @@ enum MainMenu {
                               String(Character(UnicodeScalar(NSF6FunctionKey)!)), [])
         menu.addItem(switchItem)
         menu.addItem(.separator())
+        menu.addItem(submenuItem(archiveMenu()))
+        menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.showInFinder"), #selector(ItemCommands.showInFinderCommand(_:)), .showInFinder))
         menu.addItem(shortcutItem(L10n.tr("menu.openTerminalHere"), #selector(ItemCommands.openTerminalHereCommand(_:)), .openTerminalHere))
         menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.getInfo"), #selector(ItemCommands.getInfoCommand(_:)), .getInfo))
         menu.addItem(shortcutItem(L10n.tr("menu.quickLook"), #selector(ItemCommands.quickLookCommand(_:)), .quickLook))
         return menu
+    }
+
+    /// 050 FR-122: File › Archive, each item enabled by the same rule as its key. ⇧F1 / ⇧F2 are second keys for
+    /// Archive… and Extract… (hidden alternates, as Far's).
+    static func archiveMenu() -> NSMenu {
+        let menu = NSMenu(title: ArchiveText.menuSubmenu)
+        menu.addItem(shortcutItem(ArchiveText.menuArchive, #selector(ArchiveCommands.archiveCommand(_:)), .archive))
+        let archiveAlt = shortcutItem(ArchiveText.menuArchive, #selector(ArchiveCommands.archiveCommand(_:)), .archiveAlt)
+        archiveAlt.isAlternate = false
+        archiveAlt.isHidden = true
+        archiveAlt.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(archiveAlt)
+        menu.addItem(shortcutItem(ArchiveText.menuQuick, #selector(ArchiveCommands.quickArchiveCommand(_:)), .quickArchive))
+        menu.addItem(shortcutItem(ArchiveText.menuEachOwn, #selector(ArchiveCommands.archiveEachCommand(_:)), nil))
+        menu.addItem(.separator())
+        menu.addItem(shortcutItem(ArchiveText.menuExtract, #selector(ArchiveCommands.extractCommand(_:)), .extract))
+        let extractAlt = shortcutItem(ArchiveText.menuExtract, #selector(ArchiveCommands.extractCommand(_:)), .extractAlt)
+        extractAlt.isHidden = true
+        extractAlt.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(extractAlt)
+        menu.addItem(shortcutItem(ArchiveText.menuTest, #selector(ArchiveCommands.testArchiveCommand(_:)), nil))
+        menu.addItem(shortcutItem(ArchiveText.menuOpenInPane, #selector(ArchiveCommands.openInPaneCommand(_:)), .openInPane))
+        menu.addItem(.separator())
+        menu.addItem(shortcutItem(ArchiveText.menuAddPassword, #selector(ArchiveCommands.addPasswordCommand(_:)), nil))
+        menu.addItem(shortcutItem(ArchiveText.menuChangePassword, #selector(ArchiveCommands.changePasswordCommand(_:)), nil))
+        menu.addItem(shortcutItem(ArchiveText.menuRemovePassword, #selector(ArchiveCommands.removePasswordCommand(_:)), nil))
+        return menu
+    }
+
+    /// 050 FR-005: View › Name Encoding (an open archive's legacy names).
+    static func nameEncodingItem() -> NSMenuItem {
+        let encoding = NSMenuItem(title: ArchiveText.nameEncodingMenu, action: nil, keyEquivalent: "")
+        let encodings = NSMenu(title: ArchiveText.nameEncodingMenu)
+        let auto = NSMenuItem(title: ArchiveText.nameEncodingAuto, action: #selector(ArchiveCommands.nameEncodingCommand(_:)),
+                              keyEquivalent: "")
+        encodings.addItem(auto)
+        for value in NameEncoding.allCases {
+            let item = NSMenuItem(title: value.label, action: #selector(ArchiveCommands.nameEncodingCommand(_:)), keyEquivalent: "")
+            item.representedObject = value.rawValue
+            encodings.addItem(item)
+        }
+        encoding.submenu = encodings
+        return encoding
     }
 
     private static func editMenu() -> NSMenu {
@@ -395,6 +455,7 @@ enum MainMenu {
         menu.addItem(shortcutItem(PanelText.calculateSize, #selector(PanelCommands.calculateSizeCommand(_:)), .calculateSize))
         menu.addItem(.separator())
         menu.addItem(item(L10n.tr("menu.refresh"), #selector(PaneCommands.refresh(_:)), "r"))
+        menu.addItem(nameEncodingItem())
         menu.addItem(.separator())
         menu.addItem(shortcutItem(L10n.tr("menu.swapPanes"), #selector(ItemCommands.swapPanesCommand(_:)), .swapPanes))
         menu.addItem(shortcutItem(L10n.tr("menu.clonePane"), #selector(ItemCommands.clonePaneCommand(_:)), .clonePane))

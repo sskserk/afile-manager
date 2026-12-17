@@ -15,3 +15,6 @@ Package.resolved.bak
 .claude/
 .specify/
 specs/
+
+# Archive libraries (spec 050): built by scripts/archive-libs.sh, never checked in
+Vendor/

@@ -1,7 +1,11 @@
 // swift-tools-version: 6.2
 // FileManager: a native two-pane file manager for macOS.
-// Pure Swift and Apple frameworks, plus one approved exception: SwiftTerm (MIT), pinned exactly,
-// for the embedded terminal (constitution Principle I, spec 012).
+// Pure Swift and Apple frameworks, plus two approved exceptions (constitution Principle I):
+// - SwiftTerm (MIT), pinned exactly, for the embedded terminal (spec 012);
+// - the archive libraries of spec 050, compiled into the app's own binary: libarchive 3.8.1, zstd 1.5.7,
+//   lz4 1.10.0, xz 5.8.1 and the LZMA SDK 25.01 (its 7z handler behind scripts/archivekit/sz.h). They are
+//   built from pinned, checksummed sources by scripts/archive-libs.sh into Vendor/ArchiveKit.xcframework,
+//   which is not checked in: run that script once before `swift build`.
 import PackageDescription
 
 let package = Package(
@@ -17,7 +21,14 @@ let package = Package(
     targets: [
         // UI-free rules and state: Foundation + Dispatch only, never AppKit. It also holds the app's
         // one string table (026): Resources/<language>.lproj, copied into the .app by scripts/bundle.sh.
-        .target(name: "BrowserCore", resources: [.process("Resources")]),
+        .target(name: "BrowserCore", dependencies: ["CArchive"], resources: [.process("Resources")]),
+        // 050: the archive libraries (static, one library for arm64 + x86_64) and their C interface. Only
+        // BrowserCore's archive layer (Archive*.swift) imports CArchive.
+        .binaryTarget(name: "ArchiveKit", path: "Vendor/ArchiveKit.xcframework"),
+        .target(
+            name: "CArchive",
+            dependencies: ["ArchiveKit"],
+            linkerSettings: [.linkedLibrary("c++"), .linkedLibrary("z"), .linkedLibrary("bz2")]),
         // Thin AppKit layer on top of BrowserCore.
         .executableTarget(
             name: "FileManagerApp",

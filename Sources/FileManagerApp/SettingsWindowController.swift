@@ -36,7 +36,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         terminal.toolTip = L10n.tr("tip.settings.terminal")
         terminal.image = NSImage(systemSymbolName: "terminal", accessibilityDescription: L10n.tr("keys.terminal"))
         tabs.addTabViewItem(terminal)
+        // 050: Archives, after Terminal.
+        let archives = NSTabViewItem(viewController: ArchiveSettingsViewController())
+        archives.label = ArchiveText.settingsTab
+        archives.toolTip = ArchiveText.settingsTab
+        archives.image = NSImage(systemSymbolName: "archivebox", accessibilityDescription: ArchiveText.settingsTab)
+        tabs.addTabViewItem(archives)
         tabs.selectedTabViewItemIndex = SettingsPane.allCases.firstIndex(of: pane) ?? 0
+        tabs.useOneSize()
 
         let window = SettingsWindow(contentViewController: tabs)
         window.styleMask = [.titled, .closable]
@@ -44,6 +51,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
         window.isRestorable = false
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        window.setContentSize(tabs.paneSize)
         super.init(window: window)
         window.delegate = self
         window.center()
@@ -73,10 +81,43 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
 final class SettingsTabsController: NSTabViewController {
     var onPaneChange: ((SettingsPane) -> Void)?
 
+    /// The one content size every pane gets (`useOneSize`).
+    private(set) var paneSize: NSSize = .zero
+
+    /// One window size for every pane, so switching panes never resizes the window: the largest pane's own size in
+    /// this language, measured once when the window is made. A narrower or shorter pane sits at the top, centred. (Before, each
+    /// pane asked for its own size and Archives asked for none, so the window kept whatever the last pane left.)
+    func useOneSize() {
+        var hosts: [(NSViewController, NSView)] = []
+        for item in tabViewItems {
+            guard let pane = item.viewController else { continue }
+            let content = pane.view
+            content.translatesAutoresizingMaskIntoConstraints = false
+            let host = NSView()
+            host.addSubview(content)
+            NSLayoutConstraint.activate([
+                content.topAnchor.constraint(equalTo: host.topAnchor),
+                content.centerXAnchor.constraint(equalTo: host.centerXAnchor),
+                content.leadingAnchor.constraint(greaterThanOrEqualTo: host.leadingAnchor),
+                content.bottomAnchor.constraint(lessThanOrEqualTo: host.bottomAnchor),
+            ])
+            let size = content.fittingSize
+            paneSize = NSSize(width: max(paneSize.width, ceil(size.width)), height: max(paneSize.height, ceil(size.height)))
+            hosts.append((pane, host))
+        }
+        for (pane, host) in hosts {
+            host.setFrameSize(paneSize)
+            pane.view = host
+            pane.preferredContentSize = paneSize
+        }
+        preferredContentSize = paneSize
+    }
+
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         guard let item = tabViewItem else { return }
-        let pane: SettingsPane = item.viewController is TerminalSettingsViewController ? .terminal
+        let pane: SettingsPane = item.viewController is ArchiveSettingsViewController ? .archives
+            : item.viewController is TerminalSettingsViewController ? .terminal
             : item.viewController is AppearanceSettingsViewController ? .appearance : .general
         onPaneChange?(pane)
     }
@@ -363,7 +404,7 @@ private final class SettingsWindow: NSWindow {
 @MainActor
 final class TerminalSettingsViewController: NSViewController {
     private static let width: CGFloat = 640
-    private static let systemFontTitle = L10n.tr("settings.term.systemFont")
+    private static var systemFontTitle: String { L10n.tr("settings.term.systemFont") }
     private var settings = TerminalSettingsStore.load(from: UserDefaults.standard)
     private let store: PreferenceStore = UserDefaults.standard
 

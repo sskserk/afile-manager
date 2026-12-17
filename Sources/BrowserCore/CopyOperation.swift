@@ -62,6 +62,15 @@ public struct Clash: Sendable, Equatable {
     public let shape: ClashShape
     public let existing: ItemFacts
     public let incoming: ItemFacts
+
+    /// 050: an extraction's clash goes through the same prompt.
+    public init(name: String, destination: URL, shape: ClashShape, existing: ItemFacts, incoming: ItemFacts) {
+        self.name = name
+        self.destination = destination
+        self.shape = shape
+        self.existing = existing
+        self.incoming = incoming
+    }
 }
 
 /// Where a copy is, for the progress sheet (data-model.md `CopyProgress`).

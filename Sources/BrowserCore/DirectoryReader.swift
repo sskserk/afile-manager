@@ -10,6 +10,8 @@ public enum ListingError: Error, Sendable, Equatable {
     case cloud(drive: String, app: String?, problem: CloudProblem)
     /// 030: a server folder could not be listed; the message names the app's own path (R13).
     case remote(RemoteError, RemoteErrorContext)
+    /// 050: an archive could not be listed (FR-004, FR-086, FR-115).
+    case archive(ArchiveError)
 
     /// The short text a pane shows (FR-021).
     public func message(folderName: String) -> String {
@@ -21,6 +23,7 @@ public enum ListingError: Error, Sendable, Equatable {
         case .notAFolder: L10n.tr("reader.notAFolder", folderName)
         case .unreadable(let reason): L10n.tr("reader.unreadable", folderName, reason)
         case .remote(let error, let context): RemoteText.message(error, context)
+        case .archive(let error): error.message(archive: folderName)
         }
     }
 }
@@ -144,7 +147,7 @@ public enum DirectoryReader {
             return rootIsShut(drive) ? named(.accessNotGranted) : base
         case .unreadable:
             return named(.providerUnavailable)
-        case .notFound, .notAFolder, .cloud, .remote:
+        case .notFound, .notAFolder, .cloud, .remote, .archive:
             return base
         }
     }

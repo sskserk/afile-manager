@@ -103,6 +103,10 @@ public enum DropRules {
                 return DropTarget(folder: parent, place: .row(row))
             case .entry(let entry) where entry.kind == .folder || entry.kind == .linkToFolder:
                 return DropTarget(folder: entry.url, place: .row(row))
+            case .entry(let entry) where entry.kind == .file && entry.url.isFileURL
+                && ArchiveFolder.opensOnReturnByName(entry.name):
+                // 050 FR-060: an archive file row takes the drop into its top (the capability table decides).
+                return DropTarget(folder: ArchiveURL.top(of: entry.url), place: .row(row))
             case .entry:
                 break
             }

@@ -67,11 +67,15 @@ AFile Manager stands on the shoulders of the orthodox file managers:
 - macOS 26 or later.
 - Xcode 26 or later (Swift 6.2+), selected with `xcode-select` (`xcode-select -p` should print a path inside
   `Xcode.app`). The Command Line Tools alone are not enough for the tests, which use Swift Testing.
-- No other dependencies: the package uses only Apple frameworks.
+- Archives (spec 050) use open-source libraries compiled into the app: libarchive, zstd, lz4, xz and the LZMA SDK.
+  `scripts/archive-libs.sh` downloads their sources (checked against SHA-256 sums), builds them as static libraries and
+  writes `Vendor/ArchiveKit.xcframework` and `Vendor/Licenses/` (not checked in). Run it once before the first build.
+  Nothing else is needed; there are no helper programs.
 
 ### Build, test and run
 
 ```sh
+scripts/archive-libs.sh              # once: the archive libraries into Vendor/
 swift build                          # debug build
 swift test                           # all tests: logic (BrowserCore) and offscreen AppKit tests (FileManagerApp)
 scripts/bundle.sh                    # release build → "build/AFile Manager.app" (ad-hoc signed)
@@ -79,7 +83,7 @@ open "build/AFile Manager.app"       # run it
 ```
 
 `scripts/bundle.sh` builds the release binary, assembles the app bundle (Info.plist, icon, the string tables of all
-13 languages), signs it ad hoc and verifies the signature. A few timing tests (`PerformanceTests`,
+13 languages, the archive libraries' licences in `Contents/Resources/Licenses`), signs it ad hoc and verifies the signature. A few timing tests (`PerformanceTests`,
 `FolderWatcherTests`) can fail on a busy machine; they pass when run alone, e.g.
 `swift test --filter PerformanceTests`.
 

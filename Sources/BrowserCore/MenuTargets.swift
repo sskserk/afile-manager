@@ -14,6 +14,10 @@ public enum MenuTargets {
             true
         case .openInOtherPane:
             kind.isFolderLike
+        case .archive, .quickArchive, .archiveEach:
+            kind != .brokenLink
+        case .extractArchive:
+            kind == .file || kind == .linkToFile
         case .addToFavorites, .removeFromFavorites:
             // 017: real folders only; a package (`.app`) is not a favourite folder.
             kind == .folder || kind == .linkToFolder

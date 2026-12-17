@@ -23,6 +23,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     let deleter = DeleteCoordinator()
     /// 049: the window's running work, drawn on the panes' top lines.
     let activities = ActivityCenter()
+    /// 050: archives (open, extract, archive, change); its work is a file operation (FR-116).
+    lazy var archives = ArchiveCoordinator(activities: activities)
     /// 049 FR-003: the "+N more" list while it shows.
     private(set) var activityList: ActivityListPopover?
     /// The function key bar under both panes (008), and its in-memory state: shown at each
@@ -150,8 +152,21 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         }
         return promises
     }()
+    /// 050 FR-026: the file promises of open archives' drags to other apps (extracted only when one asks).
+    lazy var archivePromises: ArchiveFilePromises = {
+        let promises = ArchiveFilePromises()
+        promises.run = { [weak self] items, folder, finished in
+            guard let self else { return finished(L10n.tr("arc.error.cantRead", items.first?.lastPathComponent ?? "")) }
+            self.archives.extractPromised(items, into: folder, finished: finished)
+        }
+        return promises
+    }()
+    /// 050: the mouse-down event of the last drag refused at its start (one beep per drag, not per item).
+    var lastRefusedDragEvent: NSEvent?
+    /// 050: the archive file a drop last hovered and what its first bytes said (one read per row, not per move).
+    var lastDropArchive: (url: URL, facts: ArchiveKeyFacts?)?
     /// 030 follow-up (FR-112): the refusal notice already shown during this hover.
-    private var lastDropNotice: String?
+    var lastDropNotice: String?
     /// 030: the open connection sheet.
     private(set) var connectionSheet: ConnectionSheet?
     /// 030 FR-068: the connect each pane started and still waits for (Esc cancels it).
@@ -315,6 +330,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         window.initialFirstResponder = left.table
 
         copier.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
+        configureArchives()
         deleter.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
         configureActivities()
         configureFavoritesBar()
@@ -611,6 +627,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// from here (F6, File › Move…, Move… in the context menu) opens the "Move or copy" form (021).
     private func copy(_ urls: [URL], from source: PaneViewController, kind: TransferKind = .copy) {
         let destination = other(than: source)
+        // 050 FR-020 / FR-060: out of an open archive (extract), or into one (add).
+        if source.model.archiveRef != nil || destination.model.archiveRef != nil {
+            return archiveTransfer(urls, from: source, to: destination, move: kind == .move)
+        }
         // 030 US2: a server on either side.
         if source.model.showsRemote || destination.model.showsRemote {
             return remoteTransfer(urls, from: source, to: destination, move: kind == .move)
@@ -743,7 +763,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
 
     /// A copy, move or delete is open or running.
     var fileOperationBusy: Bool {
-        copier.isBusy || deleter.isBusy || remoteFiles.isBusy || transfers.isBusy || servers.isBusy
+        copier.isBusy || deleter.isBusy || remoteFiles.isBusy || transfers.isBusy || servers.isBusy || archives.isBusy
     }
 
     /// 030 US2 (FR-033, FR-037, FR-080): F5 / F6 between a server tab and a local folder, or F6 between two tabs
@@ -818,6 +838,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// pane deselects what is gone, re-reads with the cursor on the nearest remaining row (FR-012), and
     /// the other pane re-reads when it shows the same folder.
     private func delete(_ items: [DeleteItem], mode: DeleteMode, from pane: PaneViewController) {
+        if pane.model.archiveRef != nil { return archives.delete(in: pane) }
         if pane.model.showsFound { return deleteFound(items, mode: mode, from: pane) }
         if pane.model.showsTree { return deleteFromTree(items, mode: mode, from: pane) }
         guard let window, !fileOperationBusy, let first = items.first else { return }
@@ -930,6 +951,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private func openViewer(_ url: URL) {
         // 030: a server file is viewed through a private copy (US1-7).
         if RemoteURL.isRemote(url) { return viewRemoteFile(url, from: activePane) }
+        // 050 FR-007: a file in an archive is viewed through a private copy.
+        if ArchiveURL.isArchive(url) {
+            return archives.viewFile(url, edit: false, from: activePane) { [weak self] copy in
+                guard let self else { return }
+                let viewer = ViewerViewController(url: copy, start: FileViewStart(wrap: self.fileViewWrap))
+                viewer.allowsSwitch = false
+                self.present(viewer)
+            }
+        }
         present(ViewerViewController(url: url, start: FileViewStart(wrap: fileViewWrap)))
     }
 
@@ -937,6 +967,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     private func openEditor(_ url: URL) {
         // 031: a server file is edited through a private copy that each save uploads.
         if RemoteURL.isRemote(url) { return editRemoteFile(url, from: activePane) }
+        if ArchiveURL.isArchive(url) {
+            return archives.viewFile(url, edit: true, from: activePane) { [weak self] copy in
+                guard let self else { return }
+                let editor = EditorViewController(url: copy, start: FileViewStart(wrap: self.fileViewWrap))
+                editor.allowsSwitch = false
+                self.present(editor)
+            }
+        }
         present(EditorViewController(url: url, start: FileViewStart(wrap: fileViewWrap)))
     }
 
@@ -1071,6 +1109,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         guard let controller = fileView else { return }
         // 030: a server file's copy is deleted as its viewer closes (FR-042).
         remoteFiles.closed(controller.url)
+        // 050 FR-007: an archive file's copy goes (an edited one may go back into the archive first).
+        archives.closed(controller.url)
         controller.tearDown()
         controller.view.removeFromSuperview()
         fileView = nil
@@ -1083,6 +1123,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         for pane in [left, right] where pane !== coveredPane { pane.model.resume() }
         (paneBeforeFileView ?? activePane).activate()
         paneBeforeFileView = nil
+        // 013: the side panel was hidden with the panes and skipped every change meanwhile (the file may have been
+        // edited): back over its slot, then refreshed to the file pane's cursor.
+        if sidePanel != nil {
+            positionPanel()
+            panelStale = true
+            refreshPanelIfStale()
+        }
         refreshFunctionKeyBar()
         // 016: the shell catches up with a pane that moved while the file view covered it.
         tellShell(about: activePane)
@@ -1093,6 +1140,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// Rename (008 FR-013): 007's Move of one item into its own folder, worded Rename. The pane
     /// is both source and destination, so it is refreshed and keeps the cursor on the new name.
     private func rename(_ url: URL, in pane: PaneViewController) {
+        if pane.model.archiveRef != nil { return archives.rename(in: pane) }
         guard let window else { return }
         copier.start(sources: [url], into: url.deletingLastPathComponent(), kind: .move, renaming: true,
                      panes: CopyCoordinator.Panes(source: pane.model, destination: pane.model,
@@ -1119,10 +1167,13 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
         pane.fileDrop = { [weak self, unowned pane] target, info in
             self?.fileDrop(target, info, on: pane) ?? false
         }
-        pane.fileDragLeft = { [weak self] in self?.lastDropNotice = nil }
+        pane.fileDragLeft = { [weak self] in self?.dropLeft() }
         pane.remoteDragWriter = { [weak self] entry in
             guard let self else { return nil }
             return RemoteFilePromise(entry: entry, delegate: self.promises)
+        }
+        pane.archiveDragWriter = { [weak self, unowned pane] entry in
+            self?.archiveDragWriter(entry, in: pane)
         }
 
         let bar = pane.tabBar
@@ -1139,7 +1190,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
                   case .tab(let id) = target.place, Self.takesDrops(pane.tabs.list.tab(id)) else { return false }
             return self.fileDrop(target, info, on: pane)
         }
-        bar.fileDragLeft = { [weak self] in self?.lastDropNotice = nil }
+        bar.fileDragLeft = { [weak self] in self?.dropLeft() }
     }
 
     /// The folder the pane shows, as a drop target: a local folder, or (030) the server folder's internal URL.
@@ -1152,7 +1203,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// Connections tab (FR-025) or a Found tab (029, refused by `tabTarget`).
     private static func takesDrops(_ tab: TabState?) -> Bool {
         guard let tab, !tab.isConnections else { return false }
-        return tab.remote != nil || tab.folder.isFileURL
+        // 050 FR-060: a tab showing an archive takes files into it (the capability table decides).
+        return tab.remote != nil || tab.folder.isFileURL || ArchiveURL.isArchive(tab.folder)
     }
 
     /// Whether a server's connection is up for drops (FR-111): connected, and no pane shows it lost.
@@ -1163,8 +1215,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
 
     /// The one verdict for a hover and for the release (FR-010, research R5; 007 FR-009; 030 FR-105). A drop
     /// can't start while a copy, move, delete or transfer is open or running, or while any sheet is on the window.
-    private func dropVerdict(_ target: DropTarget, _ info: NSDraggingInfo) -> RemoteDropVerdict {
-        let payload = DragPayload(info)
+    private func dropVerdict(_ target: DropTarget, _ info: NSDraggingInfo, payload given: DragPayload? = nil) -> RemoteDropVerdict {
+        let payload = given ?? DragPayload(info)
         let canStart = !fileOperationBusy && window?.attachedSheet == nil
         let source: RemoteDropSource
         if !payload.remoteItems.isEmpty {
@@ -1194,7 +1246,17 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// A hover: what AppKit shows — the copy badge for Copy, none for Move, "not allowed" for a
     /// refusal (007 SC-004: the dialog then matches it).
     private func dropOperation(_ target: DropTarget, _ info: NSDraggingInfo, on pane: PaneViewController) -> NSDragOperation {
-        let verdict = dropVerdict(target, info)
+        // 050 FR-026 / FR-060: an archive on either side. The pasteboard is read once per hover update.
+        let payload = DragPayload(info)
+        if let verdict = archiveDropVerdict(target, payload: payload) {
+            explain(verdict, on: pane)
+            switch verdict.operation {
+            case .copy: return .copy
+            case .move: return .move
+            case nil: return []
+            }
+        }
+        let verdict = dropVerdict(target, info, payload: payload)
         explain(verdict, on: pane)
         switch verdict.operation {
         case .copy: return .copy
@@ -1208,8 +1270,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
     /// written here.
     private func fileDrop(_ target: DropTarget, _ info: NSDraggingInfo, on pane: PaneViewController) -> Bool {
         guard let window else { return false }
-        let verdict = dropVerdict(target, info)
         let payload = DragPayload(info)
+        if let verdict = archiveDropVerdict(target, payload: payload) { return archiveDrop(verdict, payload, on: pane) }
+        let verdict = dropVerdict(target, info, payload: payload)
         let fromPane = [left, right].first { $0.table === payload.sourceTable }
         if fromPane == nil, verdict.isAccepted {
             // From another app: come to the front so Return and Escape reach the dialog.
@@ -1890,6 +1953,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, WindowCo
             }
             return false
         }
+        // 050 FR-122: File › Archive by the same rules as the keys.
+        if let archiveItem = validateArchiveItem(menuItem) { return archiveItem }
         // 047: while the Network list covers the active tab, only the commands that leave it or show places work.
         if activePane.showsNetwork, !Self.whileNetwork.contains(menuItem.action) { return false }
         if let enabled = validateCommandLineItem(menuItem) { return enabled }
@@ -2606,7 +2671,14 @@ extension MainWindowController {
             NSApp.terminate(nil)
             return
         default:
-            break
+            // 052: the memory probe's steps (DebugProbe.swift).
+            switch probeAction(parts, target: target) {
+            case .next(let seconds): delay = seconds
+            case .pause:
+                DebugProbe.resume = { [weak self] in self?.runDebugActions(rest) }
+                return
+            case .unknown: break
+            }
         }
         guard !rest.isEmpty else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
@@ -3357,13 +3429,27 @@ extension MainWindowController: RemoteHost, ConnectionCommands, NetworkCommands 
     }
 
     /// The connections the two panes' tabs show stay open; the others end (FR-003).
-    fileprivate func relieveMemory() {
+    func relieveMemory() {
+        // 050 FR-083 / FR-005: passwords, encodings and entry lists only for archives a tab still shows.
+        // A shown tab's stored folder is only updated when the tab is left: the folder each pane shows now, and the one
+        // it is opening, count too (else a tab change dropped the listing, just read, of the archive being opened).
+        let panes = Self.live.allObjects.flatMap { [$0.left, $0.right] }
+        let open = Set((panes.flatMap { $0.tabs.list.tabs.map(\.folder) } + panes.compactMap(\.model.folder)
+                        + panes.compactMap(\.model.navigating))
+            .compactMap { ArchiveURL.ref(of: $0)?.archive.standardizedFileURL.path })
+        ArchiveSessions.shared.keepOnly(open)
         let tabs = Self.live.allObjects.flatMap { $0.left.tabs.list.tabs + $0.right.tabs.list.tabs }
-        let folders = PictureCacheRules.keptFolders(tabs)
+        let showing = panes.filter { ThumbnailRules.isShown($0.tabs.active) || RibbonRules.isShown($0.tabs.active) }
+        let folders = PictureCacheRules.keptFolders(tabs, shown: showing.compactMap(\.model.folder))
         if folders != pictureFolders {
             let shrank = pictureFolders.map { old in folders.map { !old.isSubset(of: $0) } ?? false } ?? (folders != nil)
             pictureFolders = folders
             if shrank { MemoryRelief.dropPictures(keeping: folders) }
+        }
+        // 052 FR-005: a closed tab's (or a switched-off) tree's folder counts go with it.
+        if FolderCountLoader.shared.cachedCount > 0 {
+            let trees = PictureCacheRules.treeFolders(tabs, shown: panes.filter(\.model.showsTree).compactMap(\.model.folder))
+            FolderCountLoader.shared.drop { !PictureCacheRules.keeps($0, folders: trees) }
         }
     }
 
@@ -4000,5 +4086,277 @@ extension MainWindowController: ServerWindowCommands {
         alert.addButton(withTitle: L10n.tr("common.ok"))
         alert.setTips()
         alert.beginSheetModal(for: window)
+    }
+}
+
+
+// 050: the window's archive commands (FR-020, FR-040, FR-041, FR-042, FR-060, FR-085, FR-120–FR-122).
+
+extension MainWindowController: ArchiveCommands {
+    func configureArchives() {
+        archives.window = window
+        archives.panes = { [weak self] in self.map { [$0.left, $0.right] } ?? [] }
+        archives.onBusyChange = { [weak self] in self?.refreshFunctionKeyBar() }
+        let run = connections.run
+        archives.runFolder = { (try? run.folder()).map { URL(filePath: $0, directoryHint: .isDirectory) } }
+        let settings = archives.settings
+        for pane in [left, right] {
+            pane.archives = archives
+            pane.model.returnOpensArchives = settings.returnOpens
+            pane.model.onArchivePassword = { [weak self, unowned pane] target, wrong in
+                self?.archives.paneNeedsPassword(pane, target: target, wrong: wrong)
+            }
+            pane.otherArchive = { [weak self, unowned pane] in
+                guard let self else { return nil }
+                return ArchiveKeyFacts(pane: self.other(than: pane).model)
+            }
+        }
+        NotificationCenter.default.addObserver(forName: MemoryRelief.didEmptyCaches, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let shown = Set(Self.live.allObjects.flatMap { [$0.left, $0.right] }
+                    .compactMap { $0.model.archiveRef?.archive.standardizedFileURL.path })
+                ArchiveSessions.shared.emptyCaches(keeping: shown)
+            }
+        }
+    }
+
+    // MARK: Drag and drop (FR-026, FR-060, FR-125; T027)
+
+    /// The pasteboard writer of an open archive's dragged item: a file promise (nothing extracted until a drop
+    /// asks), or nil with a beep and the reason when the drag can't start (its password isn't in memory).
+    func archiveDragWriter(_ entry: Entry, in pane: PaneViewController) -> (any NSPasteboardWriting)? {
+        if case .refused(let reason) = archives.dragVerdict(entry) {
+            if !reason.isEmpty { pane.model.showNotice(reason) }
+            // One beep per mouse press, however many items it drags.
+            if let event = NSApp.currentEvent, event !== lastRefusedDragEvent {
+                lastRefusedDragEvent = event
+                NSSound.beep()
+            }
+            return nil
+        }
+        return ArchiveFilePromise(entry: entry, delegate: archivePromises)
+    }
+
+    func dropLeft() {
+        lastDropNotice = nil
+        lastDropArchive = nil
+    }
+
+    /// The facts of the archive a drop goes into: the kept listing of an open one, else the archive file's first
+    /// bytes (read once per hovered row), with its volume's write access.
+    private func dropFacts(_ ref: ArchiveRef) -> ArchiveKeyFacts? {
+        let readOnly = access(ref.archive.deletingLastPathComponent().path, W_OK) != 0
+        if let listing = archives.listing(of: ref.archive) {
+            var state = listing.state
+            state.insideArchive = ref.outer != nil
+            state.onReadOnlyVolume = readOnly
+            return ArchiveKeyFacts(format: listing.format, state: state)
+        }
+        if let last = lastDropArchive, last.url == ref.archive { return last.facts }
+        let facts = ArchiveDetection.format(of: ref.archive).map { format in
+            ArchiveKeyFacts(format: format, state: ArchiveState(isSplit: format == .sevenZipSplit, onReadOnlyVolume: readOnly,
+                                                                insideArchive: ref.outer != nil))
+        }
+        lastDropArchive = (ref.archive, facts)
+        return facts
+    }
+
+    /// The archive verdict of a hover or a release (nil: no archive on either side). Same inputs as the folder
+    /// rules: the held keys, the dragging app's offer, and whether work may start.
+    func archiveDropVerdict(_ target: DropTarget, payload: DragPayload) -> ArchiveDropVerdict? {
+        let canStart = !fileOperationBusy && window?.attachedSheet == nil
+        let source: ArchiveDropSource
+        var sourceFacts: ArchiveKeyFacts?
+        if !payload.archiveItems.isEmpty {
+            // Items of an open archive of this window; from anywhere else they are refused.
+            guard let pane = [left, right].first(where: { $0.table === payload.sourceTable }),
+                  let ref = pane.model.archiveRef,
+                  payload.archiveItems.allSatisfy({ ArchiveURL.ref(of: $0)?.archive == ref.archive }) else {
+                return .refused(nil)
+            }
+            sourceFacts = ArchiveKeyFacts(pane: pane.model)
+            source = .archiveItems(payload.archiveItems)
+        } else if !payload.remoteItems.isEmpty {
+            source = .serverItems
+        } else {
+            source = .files(payload.items)
+        }
+        return ArchiveDropRules.verdict(source: source, target: target.folder, modifiers: DragSupport.currentModifiers,
+                                        offer: payload.offer, canStart: canStart, sourceFacts: sourceFacts,
+                                        targetFacts: { [unowned self] in self.dropFacts($0) })
+    }
+
+    /// FR-125: a refusal with a reason is said once per hover in the notice line of the pane under the pointer.
+    private func explain(_ verdict: ArchiveDropVerdict, on pane: PaneViewController) {
+        guard let text = verdict.reason, !text.isEmpty, text != lastDropNotice else { return }
+        lastDropNotice = text
+        pane.model.showNotice(text)
+    }
+
+    /// A release with an archive on one side: re-decided with the release-time keys, then F5 / F6's extraction or
+    /// the Add sheet, on the next main-queue turn (the drag session ends first). Nothing is written here.
+    private func archiveDrop(_ verdict: ArchiveDropVerdict, _ payload: DragPayload, on pane: PaneViewController) -> Bool {
+        let fromPane = [left, right].first { $0.table === payload.sourceTable }
+        lastDropArchive = nil
+        switch verdict {
+        case .refused:
+            explain(verdict, on: pane)
+            return false
+        case .extract(let move, let items, let folder):
+            guard let source = fromPane else { return false }
+            Task { @MainActor [weak self] in
+                self?.archives.extract(from: source, into: folder, move: move, destination: pane,
+                                       paths: items.map(\.inner))
+            }
+            return true
+        case .add(let move, let sources, let ref, _):
+            if fromPane == nil {
+                // From another app: come to the front so Return and Escape reach the Add sheet.
+                NSApp.activate()
+                window?.makeKeyAndOrderFront(nil)
+                pane.activate()
+            }
+            let from = fromPane ?? pane
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if pane.model.archiveRef?.archive == ref.archive, pane.model.archiveListing != nil {
+                    self.archives.add(sources, into: pane, move: move, from: from, folder: ref.inner)
+                } else {
+                    self.archives.addDropped(sources, toArchive: ref.archive, folder: ref.inner, move: move, from: from,
+                                             noticePane: pane)
+                }
+            }
+            return true
+        }
+    }
+
+    /// Settings › Archives changed.
+    func archiveSettingsChanged() {
+        let settings = archives.settings
+        for pane in [left, right] {
+            pane.model.returnOpensArchives = settings.returnOpens
+            pane.refreshColumns()
+        }
+    }
+
+    /// F5 / F6 between an open archive and a folder (FR-020, FR-060).
+    func archiveTransfer(_ urls: [URL], from source: PaneViewController, to destination: PaneViewController, move: Bool) {
+        guard !urls.isEmpty, window?.attachedSheet == nil else { return }
+        if source.model.archiveRef != nil {
+            guard destination.model.archiveRef == nil, !destination.model.showsRemote,
+                  let folder = destination.transferFolder, folder.isFileURL else {
+                return source.model.showNotice(L10n.tr("arc.error.otherPane"))
+            }
+            return archives.extract(from: source, into: folder, move: move, destination: destination)
+        }
+        guard !source.model.showsRemote, urls.allSatisfy(\.isFileURL) else {
+            return source.model.showNotice(ArchiveText.onServer)
+        }
+        archives.add(urls, into: destination, move: move, from: source)
+    }
+
+    private var archiveItems: [URL] {
+        activePane.model.commandEntries.map(\.url).filter(\.isFileURL)
+    }
+
+    /// The archives a command acts on: the open archive, else the chosen archive files.
+    private var archiveTargets: [URL] {
+        if let ref = activePane.model.archiveRef { return [ref.archive] }
+        return activePane.model.commandEntries.filter { !$0.kind.isFolderLike && $0.url.isFileURL }.map(\.url)
+    }
+
+    private var otherFolder: (PaneViewController, URL)? {
+        let other = other(than: activePane)
+        guard other.model.archiveRef == nil, !other.model.showsRemote, let folder = other.transferFolder, folder.isFileURL
+        else { return nil }
+        return (other, folder)
+    }
+
+    @objc func archiveCommand(_ sender: Any?) {
+        guard let (other, folder) = otherFolder ?? activePane.model.folder.map({ (activePane, $0) }), canArchive else { return }
+        archives.archiveSheet(archiveItems, from: activePane, to: folder, destination: other)
+    }
+
+    @objc func quickArchiveCommand(_ sender: Any?) {
+        guard let (other, folder) = otherFolder ?? activePane.model.folder.map({ (activePane, $0) }), canArchive else { return }
+        archives.quickArchive(archiveItems, from: activePane, to: folder, destination: other)
+    }
+
+    @objc func archiveEachCommand(_ sender: Any?) {
+        guard let (other, folder) = otherFolder ?? activePane.model.folder.map({ (activePane, $0) }), canArchive else { return }
+        archives.quickArchive(archiveItems, from: activePane, to: folder, destination: other, eachOwn: true, forceZip: true)
+    }
+
+    @objc func extractCommand(_ sender: Any?) {
+        let targets = archiveTargets
+        guard canExtract, !targets.isEmpty else { return }
+        let (other, folder) = otherFolder ?? (activePane, activePane.model.folder ?? URL(filePath: NSHomeDirectory()))
+        archives.extractSheet(targets, from: activePane, to: folder, destination: other)
+    }
+
+    @objc func testArchiveCommand(_ sender: Any?) {
+        guard canExtract, let archive = archiveTargets.first else { return }
+        archives.test(archive: archive, in: activePane)
+    }
+
+    @objc func addPasswordCommand(_ sender: Any?) { passwordCommand(.add) }
+    @objc func changePasswordCommand(_ sender: Any?) { passwordCommand(.change) }
+    @objc func removePasswordCommand(_ sender: Any?) { passwordCommand(.remove) }
+
+    private func passwordCommand(_ kind: ArchiveCoordinator.PasswordChange) {
+        guard canStartArchiveWork, let archive = archiveTargets.first else { return }
+        archives.passwordCommand(kind, archive: archive, pane: activePane)
+    }
+
+    /// ⌘↓ (FR-001, FR-092): the cursor file opens in the pane by its contents; a folder opens as with Return.
+    @objc func openInPaneCommand(_ sender: Any?) {
+        guard let entry = activePane.model.cursorRow?.entry else { return }
+        if entry.kind.isFolderLike || !entry.url.isFileURL { activePane.model.openCursorRow(); return }
+        activePane.model.openArchive(entry.url)
+    }
+
+    /// View › Name Encoding (FR-005).
+    @objc func nameEncodingCommand(_ sender: Any?) {
+        guard let ref = activePane.model.archiveRef else { return }
+        let value = ((sender as? NSMenuItem)?.representedObject as? String).flatMap(NameEncoding.init(rawValue:))
+        ArchiveSessions.shared.setEncoding(value, for: ref.archive)
+        activePane.model.open(folder: ArchiveURL.make(ref.with(inner: "")))
+    }
+
+    private var canStartArchiveWork: Bool { !fileOperationBusy && window?.attachedSheet == nil && fileView == nil }
+    private var canArchive: Bool {
+        canStartArchiveWork && activePane.model.archiveRef == nil && !activePane.model.showsRemote && !archiveItems.isEmpty
+    }
+    private var canExtract: Bool { canStartArchiveWork && !activePane.model.showsRemote && !archiveTargets.isEmpty }
+
+    /// The verdict of a password command for the open archive (or nil when it isn't open: checked on reading).
+    private func passwordVerdict(_ command: ArchiveCommand) -> Bool {
+        guard canStartArchiveWork, !archiveTargets.isEmpty else { return false }
+        guard let listing = activePane.model.archiveListing, let facts = ArchiveKeyFacts(pane: activePane.model) else {
+            return archiveTargets.count == 1 && activePane.model.archiveRef == nil
+        }
+        _ = listing
+        let verdict = ArchiveCapabilities.verdict(command, format: facts.format, state: facts.state)
+        return verdict.isAllowed
+    }
+
+    func validateArchiveItem(_ item: NSMenuItem) -> Bool? {
+        switch item.action {
+        case #selector(archiveCommand(_:)), #selector(quickArchiveCommand(_:)), #selector(archiveEachCommand(_:)):
+            return canArchive
+        case #selector(extractCommand(_:)), #selector(testArchiveCommand(_:)): return canExtract
+        case #selector(addPasswordCommand(_:)): return passwordVerdict(.setPassword)
+        case #selector(changePasswordCommand(_:)): return passwordVerdict(.changePassword)
+        case #selector(removePasswordCommand(_:)): return passwordVerdict(.removePassword)
+        case #selector(openInPaneCommand(_:)):
+            return fileView == nil && window?.attachedSheet == nil && activePane.model.cursorRow?.entry != nil
+        case #selector(nameEncodingCommand(_:)):
+            guard let ref = activePane.model.archiveRef else { return false }
+            let chosen = ArchiveSessions.shared.encoding(for: ref.archive)
+            let value = (item.representedObject as? String).flatMap(NameEncoding.init(rawValue:))
+            item.state = value == chosen ? .on : .off
+            return activePane.model.archiveListing?.format == .zip
+        default: return nil
+        }
     }
 }

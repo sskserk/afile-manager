@@ -71,6 +71,8 @@ import Testing
         #expect(!PictureCacheRules.keeps("/pp/a.png", folders: folders))
         #expect(!PictureCacheRules.keeps("/r/a.png", folders: folders))
         #expect(PictureCacheRules.keptFolders([tab("/r")]) == [])
+        // A pane's tab still stores the folder it left from; the folder it shows now counts too.
+        #expect(PictureCacheRules.keptFolders([tab("/r", thumbnails: true)], shown: [URL(filePath: "/s")]) == ["/r", "/s"])
         #expect(PictureCacheRules.keeps("/x/a.png", folders: ["/"]))
         #expect(PictureCacheRules.keeps("/x/a.png", folders: nil))
     }

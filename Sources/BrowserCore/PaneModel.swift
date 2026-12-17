@@ -93,6 +93,13 @@ public final class PaneModel {
 
     /// Lists server folders; set by the app.
     public var remoteSource: RemoteFolderSource?
+    /// 050: where open archives' entry lists come from (shared by the tabs).
+    public var archiveSessions: ArchiveSessions = .shared
+    /// 050 FR-008: Return on an archive file opens it in the pane (Settings › Archives).
+    public var returnOpensArchives = true
+    /// 050 FR-004 / FR-082: an archive needs its password (or the one given didn't work). The app asks, remembers it
+    /// in `ArchivePasswords` (memory only) and calls `open(folder:)` with `target` again.
+    public var onArchivePassword: ((_ target: URL, _ wrong: Bool) -> Void)?
     /// The server folder shown (or the place a not-connected placeholder stands for). While set there is no
     /// local `folder`, no watcher, and F9, the shell follow, drops and git are off (research R16).
     public private(set) var remote: RemoteRef?
@@ -118,6 +125,9 @@ public final class PaneModel {
     private var readInFlight = false
     private var needsReread = false
     private var watcher: FolderWatcher?
+    /// 052: the folder watches this pane holds now (its folder's and the tree's), read only by the `objects` debug
+    /// action.
+    public var watcherCount: Int { (watcher == nil ? 0 : 1) + treeWatchers.count }
     private var watching = true
     /// Hidden behind the viewer or editor (009): no watching until `resume()`.
     public private(set) var isSuspended = false
@@ -211,6 +221,10 @@ public final class PaneModel {
                 // 030 (research R5): a server link's target is unknown; try it as a folder, else view it.
                 return navigate(to: entry.url, placement: .first, notice: nil, fallback: .none, cause: .user,
                                 openIfNotFolder: entry.url)
+            case .file where opensAsArchive(entry), .linkToFile where opensAsArchive(entry):
+                // 050 FR-001: an archive opens in the pane; a file that only looks like one opens as before.
+                return navigate(to: ArchiveURL.top(of: entry.url), placement: .first, notice: nil, fallback: .none,
+                                cause: .user, openIfNotFolder: entry.url)
             case .file, .linkToFile:
                 // 029: on a Found tab, Return on a file opens its folder with the cursor on it (FR-024).
                 if found != nil {
@@ -224,6 +238,29 @@ public final class PaneModel {
             }
         }
     }
+
+    /// 050 FR-001 (⌘↓), FR-009: opens `archive` in the pane, recognised by its contents; `outer` is the archive folder
+    /// that holds an inner archive's temporary copy. A file that isn't an archive goes to `onOpenFile` when
+    /// `openOtherwise`, else the pane says why.
+    @discardableResult
+    public func openArchive(_ archive: URL, outer: URL? = nil, openOtherwise: Bool = false) -> Task<Void, Never> {
+        navigate(to: ArchiveURL.top(of: archive, outer: outer), placement: .first, notice: nil, fallback: .none,
+                 cause: .user, openIfNotFolder: openOtherwise ? archive : nil)
+    }
+
+    /// 050 FR-001 / FR-008: Return on this file tries it as an archive.
+    private func opensAsArchive(_ entry: Entry) -> Bool {
+        returnOpensArchives && found == nil && entry.url.isFileURL && ArchiveFolder.opensOnReturnByName(entry.name)
+    }
+
+    /// The open archive's entry list, when the pane shows a folder inside one.
+    public var archiveListing: ArchiveListing? {
+        guard let listing, let ref = ArchiveURL.ref(of: listing.folder) else { return nil }
+        return listing.archive ?? archiveSessions.kept(ref.archive)
+    }
+
+    /// The place inside an archive the pane shows, if any.
+    public var archiveRef: ArchiveRef? { listing.flatMap { ArchiveURL.ref(of: $0.folder) } }
 
     /// Shows `folder` with the cursor on the first row (Open in the other pane, Clone pane).
     @discardableResult
@@ -410,6 +447,8 @@ public final class PaneModel {
             guard let self else { return }
             let result = RemoteURL.isRemote(folder)
                 ? await self.loadRemote(folder, showHidden: showHidden, sort: sort)
+                : ArchiveURL.isArchive(folder)
+                ? await Self.loadArchive(folder, sessions: self.archiveSessions, showHidden: showHidden, sort: sort)
                 : await Self.load(folder, showHidden: showHidden, sort: sort)
             guard gen == self.generation else { return }
             self.readInFlight = false
@@ -436,6 +475,8 @@ public final class PaneModel {
             case .failure(let error):
                 if RemoteURL.isRemote(folder) {
                     self.remoteReadFailed(error)
+                } else if let ref = ArchiveURL.ref(of: folder) {
+                    self.archiveReadFailed(ref, error: error)
                 } else {
                     self.folderGone()
                 }
@@ -1188,11 +1229,15 @@ public final class PaneModel {
         let showHidden = showHidden
         let sort = sort
         let isRemote = RemoteURL.isRemote(target)
+        let isArchive = ArchiveURL.isArchive(target)
+        let sessions = archiveSessions
         setNavigating(target)
         return Task { [weak self] in
             guard let self else { return }
             let result = isRemote
                 ? await self.loadRemote(target, showHidden: showHidden, sort: sort)
+                : isArchive
+                ? await Self.loadArchive(target, sessions: sessions, showHidden: showHidden, sort: sort)
                 : await Self.load(target, showHidden: showHidden, sort: sort)
             guard gen == self.generation else { return }
             self.setNavigating(nil)
@@ -1203,6 +1248,8 @@ public final class PaneModel {
                 self.apply(listing, rows: newRows, placement: placement, notice: notice, cause: cause)
             case .failure(let error) where isRemote:
                 self.remoteNavigationFailed(target, error: error, cause: cause, openIfNotFolder: openIfNotFolder)
+            case .failure(let error) where isArchive:
+                self.archiveNavigationFailed(target, error: error, openIfNotFolder: openIfNotFolder)
             case .failure(let error):
                 let message = notice ?? error.message(folderName: PathRules.displayName(of: target))
                 switch fallback {
@@ -1273,10 +1320,49 @@ public final class PaneModel {
     private func watch(_ folder: URL) {
         watcher?.cancel()
         watcher = nil
-        guard watching, !isSuspended, !RemoteURL.isRemote(folder) else { return }
+        guard watching, !isSuspended, !RemoteURL.isRemote(folder), !ArchiveURL.isArchive(folder) else { return }
         watcher = FolderWatcher(folder: folder) { [weak self] event in
             self?.handle(event)
         }
+    }
+
+    /// 050: reads (or reuses) an archive's entry list and lists one of its folders, off the main actor.
+    @concurrent
+    nonisolated static func loadArchive(_ folder: URL, sessions: ArchiveSessions, showHidden: Bool, sort: SortOrder) async
+        -> Result<(FolderListing, [Row]), ListingError>
+    {
+        ArchiveFolder.load(folder, sessions: sessions).map { ($0, $0.rows(showHidden: showHidden, sort: sort)) }
+    }
+
+    /// 050: an archive couldn't be opened. Not an archive: the file opens as before (Return on a look-alike name);
+    /// a password: the app asks; anything else: the pane says why and stays.
+    private func archiveNavigationFailed(_ target: URL, error: ListingError, openIfNotFolder: URL?) {
+        let ref = ArchiveURL.ref(of: target)
+        if case .archive(let archiveError) = error {
+            switch archiveError {
+            case .notArchive, .unsupported where openIfNotFolder != nil:
+                if let file = openIfNotFolder { onOpenFile?(file); return }
+            case .needsPassword, .wrongPassword:
+                if let onArchivePassword {
+                    onArchivePassword(target, archiveError == .wrongPassword)
+                    return
+                }
+            default: break
+            }
+        }
+        notice = error.message(folderName: ref?.archiveName ?? target.lastPathComponent)
+        onChange?(.notice)
+    }
+
+    /// 050: the shown archive changed or went away while open: read again from its top, or leave to its folder.
+    private func archiveReadFailed(_ ref: ArchiveRef, error: ListingError) {
+        if case .notAFolder = error {
+            navigate(to: ArchiveURL.make(ref.with(inner: "")), placement: .first, notice: nil, fallback: .none, cause: .system)
+            return
+        }
+        let message = error.message(folderName: ref.archiveName)
+        let holder = ref.outer ?? ref.archive.deletingLastPathComponent()
+        navigate(to: holder, placement: .named(ref.archiveName), notice: message, fallback: .nearestAncestor, cause: .system)
     }
 
     /// Reads and orders a folder off the main actor.

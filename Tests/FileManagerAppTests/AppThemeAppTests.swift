@@ -109,6 +109,6 @@ struct AppThemeAppTests {
 
     /// FR-016: the Settings window opens on Appearance, between General and Terminal.
     @Test func settingsWindowHasTheAppearancePane() {
-        #expect(SettingsPane.allCases == [.general, .appearance, .terminal])
+        #expect(SettingsPane.allCases == [.general, .appearance, .terminal, .archives])
     }
 }

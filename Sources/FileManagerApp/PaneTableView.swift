@@ -338,14 +338,17 @@ final class PaneTableView: NSTableView {
         guard !items.isEmpty else { return }
         let fallback = snapshot(ofRow: pressedRow)
         let visible = rows(in: visibleRect)
-        let dragging: [NSDraggingItem] = items.map { item in
-            let writer = pasteboardWriter?(item.url) ?? DragSupport.pasteboardItem(for: item.url)
+        let dragging: [NSDraggingItem] = items.compactMap { item in
+            // 050: an archive item the writer refuses (password not in memory) doesn't drag.
+            guard let writer = pasteboardWriter?(item.url)
+                ?? (item.url.isFileURL ? DragSupport.pasteboardItem(for: item.url) : nil) else { return nil }
             let dragItem = NSDraggingItem(pasteboardWriter: writer)
             let onScreen = visible.contains(item.row)
             let frame = rect(ofRow: onScreen ? item.row : pressedRow)
             dragItem.setDraggingFrame(frame, contents: onScreen ? snapshot(ofRow: item.row) : fallback)
             return dragItem
         }
+        guard !dragging.isEmpty else { return }
         let session = beginDraggingSession(with: dragging, event: event, source: self)
         session.animatesToStartingPositionsOnCancelOrFail = true
         session.draggingFormation = .pile

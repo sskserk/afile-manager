@@ -3,28 +3,28 @@ import Foundation
 /// Every user-visible favourites string (017 contracts/header-favorites-ui.md). macOS / cmdr en-US
 /// spelling: L10n.tr("fav.submenu").
 public enum FavoriteText {
-    public static let add = L10n.tr("fav.add")
-    public static let remove = L10n.tr("fav.remove")
-    public static let show = L10n.tr("fav.show")
-    public static let submenu = L10n.tr("fav.submenu")
-    public static let none = L10n.tr("fav.none")
-    public static let open = L10n.tr("common.open")
-    public static let openInNewTab = L10n.tr("fav.openInNewTab")
-    public static let openInOtherPane = L10n.tr("fav.openInOtherPane")
-    public static let rename = L10n.tr("common.renameEllipsis")
-    public static let moveLeft = L10n.tr("fav.moveLeft")
-    public static let moveRight = L10n.tr("fav.moveRight")
-    public static let allFavorites = L10n.tr("fav.all")
-    public static let pathLabel = L10n.tr("fav.pathLabel")
-    public static let notAvailable = L10n.tr("fav.notAvailable")
+    public static var add: String { L10n.tr("fav.add") }
+    public static var remove: String { L10n.tr("fav.remove") }
+    public static var show: String { L10n.tr("fav.show") }
+    public static var submenu: String { L10n.tr("fav.submenu") }
+    public static var none: String { L10n.tr("fav.none") }
+    public static var open: String { L10n.tr("common.open") }
+    public static var openInNewTab: String { L10n.tr("fav.openInNewTab") }
+    public static var openInOtherPane: String { L10n.tr("fav.openInOtherPane") }
+    public static var rename: String { L10n.tr("common.renameEllipsis") }
+    public static var moveLeft: String { L10n.tr("fav.moveLeft") }
+    public static var moveRight: String { L10n.tr("fav.moveRight") }
+    public static var allFavorites: String { L10n.tr("fav.all") }
+    public static var pathLabel: String { L10n.tr("fav.pathLabel") }
+    public static var notAvailable: String { L10n.tr("fav.notAvailable") }
 
     // MARK: 018: the window-wide bar and the path row's star
 
     /// The bar's hint, right of the chips.
-    public static let barHint = L10n.tr("fav.barHint")
+    public static var barHint: String { L10n.tr("fav.barHint") }
     /// The hint when there are no favourites.
-    public static let barEmptyHint = L10n.tr("fav.barEmptyHint")
-    public static let barLabel = L10n.tr("fav.submenu")
+    public static var barEmptyHint: String { L10n.tr("fav.barEmptyHint") }
+    public static var barLabel: String { L10n.tr("fav.submenu") }
 
     /// The path row's ☆ / ★ toggle: its tooltip (with ⌃⌘T) and VoiceOver label.
     public static func starTooltip(isFavorite: Bool) -> String {
@@ -41,8 +41,8 @@ public enum FavoriteText {
     public static func addNamed(_ name: String) -> String { L10n.tr("fav.addNamed", MenuTargets.middleTruncate(name)) }
     public static func removeNamed(_ name: String) -> String { L10n.tr("fav.removeNamed", MenuTargets.middleTruncate(name)) }
 
-    public static let full = L10n.tr("fav.full", L10n.number(FavoriteList.maxCount))
-    public static let saveFailed = L10n.tr("fav.saveFailed")
+    public static var full: String { L10n.tr("fav.full", L10n.number(FavoriteList.maxCount)) }
+    public static var saveFailed: String { L10n.tr("fav.saveFailed") }
 
     /// 034: VoiceOver after a move (drag, Move Left / Right); `position` counts from 1.
     public static func movedTo(_ name: String, position: Int, count: Int) -> String {
@@ -76,18 +76,18 @@ public enum FavoriteText {
         }
     }
 
-    public static let keep = L10n.tr("fav.keep")
-    public static let renameTitle = L10n.tr("fav.rename.title")
-    public static let renameDetail = L10n.tr("fav.rename.detail")
-    public static let renameButton = L10n.tr("common.rename")
-    public static let cancel = L10n.tr("common.cancel")
+    public static var keep: String { L10n.tr("fav.keep") }
+    public static var renameTitle: String { L10n.tr("fav.rename.title") }
+    public static var renameDetail: String { L10n.tr("fav.rename.detail") }
+    public static var renameButton: String { L10n.tr("common.rename") }
+    public static var cancel: String { L10n.tr("common.cancel") }
 
     public static func removeAllTitle(_ count: Int) -> String {
         L10n.plural("fav.removeAll.title", count)
     }
 
-    public static let removeAllDetail = L10n.tr("fav.removeAll.detail")
-    public static let removeAllButton = L10n.tr("fav.removeAll.button")
-    public static let removeAllSettings = L10n.tr("fav.removeAll.settings")
-    public static let settingsNote = L10n.tr("fav.settingsNote")
+    public static var removeAllDetail: String { L10n.tr("fav.removeAll.detail") }
+    public static var removeAllButton: String { L10n.tr("fav.removeAll.button") }
+    public static var removeAllSettings: String { L10n.tr("fav.removeAll.settings") }
+    public static var settingsNote: String { L10n.tr("fav.settingsNote") }
 }

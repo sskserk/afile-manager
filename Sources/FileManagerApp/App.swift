@@ -98,6 +98,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.window?.orderBack(nil)
             controller.restoreFocus()
             if let script = environment["FM_DEBUG_ACTIONS"] {
+                DebugProbe.install(environment: environment)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
                     MainActor.assumeIsolated { controller.runDebugActions(script) }
                 }

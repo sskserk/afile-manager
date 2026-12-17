@@ -5,13 +5,22 @@ import Foundation
 /// keeps everything (its items come from anywhere).
 public enum PictureCacheRules {
     /// The folders whose pictures are kept: nil means "keep everything".
-    public static func keptFolders(_ tabs: [TabState]) -> Set<String>? {
+    /// `shown`: the folders panes show now with pictures on (a shown tab's folder is only updated when it is left;
+    /// without them a tab change in another window dropped the pictures a pane was showing, found in 050 T060).
+    public static func keptFolders(_ tabs: [TabState], shown: [URL] = []) -> Set<String>? {
         var folders = Set<String>()
         for tab in tabs where ThumbnailRules.isShown(tab) || RibbonRules.isShown(tab) {
             if tab.isFound { return nil }
             folders.insert(normalized(tab.folder.path(percentEncoded: false)))
         }
+        for folder in shown { folders.insert(normalized(folder.path(percentEncoded: false))) }
         return folders
+    }
+
+    /// 052 FR-005: the folders whose tree folder counts are kept: those of the tabs that show a tree, and
+    /// `shown` (the folders panes show as a tree now: a shown tab's folder is only updated when it is left).
+    public static func treeFolders(_ tabs: [TabState], shown: [URL] = []) -> Set<String> {
+        Set((tabs.filter(TreeRules.isShown).map(\.folder) + shown).map { normalized($0.path(percentEncoded: false)) })
     }
 
     /// Whether a cached picture of `path` is still of use.
