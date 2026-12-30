@@ -477,6 +477,13 @@ enum RibbonTiles {
 final class RibbonScrollView: NSScrollView {
     var onScroll: (() -> Void)?
 
+    /// 053: the height for `count` tiles in `width`. The bar's room is kept in both of the system's scroll bar styles:
+    /// a bar that always shows takes it from the tiles' clip, one that shows while scrolling is drawn over it.
+    static func height(count: Int, width: CGFloat) -> CGFloat {
+        let bar = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        return CGFloat(RibbonRules.bandHeight(count: count, width: Double(width), scrollBar: Double(bar)))
+    }
+
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
         onScroll?()
@@ -543,10 +550,10 @@ final class RibbonStripView: NSView, NSDraggingSource {
         scrollToCursor()
     }
 
-    /// The size for the rows and the clip's width.
+    /// The size for the rows and the clip's width. The height is the tiles' own, whatever the scroll bar takes (053).
     func resize() {
         let width = max(CGFloat(count) * tileWidth, clip?.bounds.width ?? 0)
-        let height = clip?.bounds.height ?? CGFloat(RibbonRules.stripHeight)
+        let height = CGFloat(RibbonRules.stripHeight)
         if frame.size != NSSize(width: width, height: height) { setFrameSize(NSSize(width: width, height: height)) }
     }
 
@@ -814,7 +821,7 @@ final class RibbonPaneView: NSView, NSUserInterfaceValidations {
 
     override func layout() {
         super.layout()
-        let stripHeight = CGFloat(RibbonRules.stripHeight)
+        let stripHeight = bandHeight
         scroll.frame = NSRect(x: 0, y: max(bounds.height - stripHeight, 0), width: bounds.width, height: stripHeight)
         preview.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(bounds.height - stripHeight, 0))
         fullScreenButton.frame = NSRect(x: preview.bounds.width - 34, y: 8, width: 26, height: 24)
@@ -822,6 +829,9 @@ final class RibbonPaneView: NSView, NSUserInterfaceValidations {
         strip.resize()
         strip.scrollToCursor()
     }
+
+    /// 053: the ribbon's height for the rows and the width now.
+    private var bandHeight: CGFloat { RibbonScrollView.height(count: model?.rows.count ?? 0, width: bounds.width) }
 
     private func layoutInfo() {
         let height: CGFloat = 20
@@ -836,6 +846,8 @@ final class RibbonPaneView: NSView, NSUserInterfaceValidations {
 
     /// The rows changed.
     func reload() {
+        // 053 FR-005: the items may have begun or ceased to fit.
+        if scroll.frame.height != bandHeight { needsLayout = true }
         strip.reload()
         renderCursor()
     }

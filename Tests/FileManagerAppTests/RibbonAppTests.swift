@@ -556,6 +556,94 @@ struct RibbonAppTests {
         ScreenGuard.expectNothingOnScreen()
     }
 
+    // MARK: 053: the scroll bar never covers the names
+
+    /// The tiles show whole above the scroll bar, in `style`, and the band has its room.
+    func expectTilesClearOfTheBar(_ scroll: RibbonScrollView, _ strip: RibbonStripView, _ style: NSScroller.Style) throws {
+        let tiles = CGFloat(RibbonRules.stripHeight)
+        scroll.scrollerStyle = style
+        scroll.tile()
+        #expect(scroll.frame.height == tiles + NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy))
+        #expect(strip.frame.height == tiles && strip.tileRect(0).height == tiles)
+        #expect(strip.visibleRect.intersection(strip.bounds).height == tiles, "style \(style.rawValue): the clip shows the whole tile")
+        let tile = strip.convert(strip.tileRect(0), to: scroll)
+        let bar = try #require(scroll.horizontalScroller)
+        #expect(tile.minY == 0 && bar.frame.minY >= tile.maxY, "style \(style.rawValue): the bar is under the tiles")
+    }
+
+    @Test func thePanesRibbonGrowsForItsScrollBar() async throws {
+        let rig = try await rig(pictures: 0)
+        defer { rig.close() }
+        let pane = rig.controller.left
+        pane.toggleRibbonHere()
+        let ribbon = pane.ribbon
+        ribbon.layoutSubtreeIfNeeded()
+        let tiles = CGFloat(RibbonRules.stripHeight)
+        // Everything fits: the sizes of before (SC-002).
+        #expect(CGFloat(pane.model.rows.count) * CGFloat(RibbonRules.tileWidth) <= ribbon.bounds.width)
+        #expect(ribbon.scroll.frame.height == tiles && ribbon.preview.frame.height == ribbon.bounds.height - tiles)
+        // More items arrive: the band grows, the preview gives up the height (SC-001).
+        for index in 0..<30 {
+            try Data().write(to: rig.start.appending(path: "more\(index).txt"))
+        }
+        pane.model.refresh()
+        await rig.wait { pane.model.rows.count > 30 }
+        await rig.wait { ribbon.needsLayout || ribbon.scroll.frame.height > tiles }
+        ribbon.layoutSubtreeIfNeeded()
+        #expect(ribbon.preview.frame.height == ribbon.bounds.height - ribbon.scroll.frame.height)
+        for style in [NSScroller.Style.legacy, .overlay, .legacy] {
+            try expectTilesClearOfTheBar(ribbon.scroll, ribbon.strip, style)
+        }
+        // They go again: the height of before.
+        for index in 0..<30 {
+            try FileManager.default.removeItem(at: rig.start.appending(path: "more\(index).txt"))
+        }
+        pane.model.refresh()
+        await rig.wait { pane.model.rows.count < 30 }
+        await rig.wait { ribbon.needsLayout || ribbon.scroll.frame.height == tiles }
+        ribbon.layoutSubtreeIfNeeded()
+        #expect(ribbon.scroll.frame.height == tiles)
+        ScreenGuard.expectNothingOnScreen()
+    }
+
+    @Test func theRibbonsHeightFollowsTheWidth() async throws {
+        let rig = try await rig()
+        defer { rig.close() }
+        let ribbon = RibbonPaneView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+        ribbon.model = rig.controller.left.model
+        ribbon.reload()
+        let fits = CGFloat(rig.controller.left.model.rows.count) * CGFloat(RibbonRules.tileWidth)
+        let bar = NSScroller.scrollerWidth(for: .regular, scrollerStyle: .legacy)
+        for (width, extra) in [(fits, 0), (fits - 1, bar), (fits, 0), (fits + 1, 0)] {
+            ribbon.setFrameSize(NSSize(width: width, height: 400))
+            ribbon.layout()
+            #expect(ribbon.scroll.frame.height == CGFloat(RibbonRules.stripHeight) + extra, "width \(width)")
+            #expect(ribbon.preview.frame.height + ribbon.scroll.frame.height == 400)
+        }
+        ribbon.releasePictures()
+    }
+
+    @Test func theFullScreenRibbonGrowsForItsScrollBar() async throws {
+        let restore = offscreenFullScreen()
+        defer { restore() }
+        let rig = try await rig(pictures: 14)
+        defer { rig.close() }
+        let pane = rig.controller.left
+        pane.toggleRibbonHere()
+        rig.controller.ribbonFullScreenCommand(nil)
+        let full = try #require(pane.ribbonFullScreen)
+        let view = full.content
+        view.layoutSubtreeIfNeeded()
+        for style in [NSScroller.Style.legacy, .overlay] {
+            try expectTilesClearOfTheBar(view.scroll, view.strip, style)
+        }
+        #expect(view.ribbonBand.frame.height == view.scroll.frame.height && view.ribbonBand.frame.maxY == 800)
+        #expect(view.zoomBand.frame.minY == view.ribbonBand.frame.minY && view.zoomBand.frame.height == view.ribbonBand.frame.height,
+                "the zoom group lines up with the ribbon")
+        full.close()
+        ScreenGuard.expectNothingOnScreen()
+    }
+
     // MARK: SC-004: 1,000 pictures
 
     @Test func aThousandPicturesStayResponsive() async throws {

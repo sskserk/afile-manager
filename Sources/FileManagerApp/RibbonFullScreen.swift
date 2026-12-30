@@ -269,11 +269,12 @@ final class RibbonFullScreenView: NSView {
         let width = max(right - pad - left, 0)
         nameLabel.frame = NSRect(x: left, y: 6, width: width, height: 18)
         detailLabel.frame = NSRect(x: left, y: 25, width: width, height: 16)
-        let stripHeight = CGFloat(RibbonRules.stripHeight)
+        let zoomWidth = min(Self.zoomWidth, bounds.width)
+        let scrollWidth = max(bounds.width - zoomWidth, 0)
+        let stripHeight = RibbonScrollView.height(count: model?.rows.count ?? 0, width: scrollWidth) // 053
         ribbonBand.isHidden = ribbonHidden
         ribbonBand.frame = NSRect(x: 0, y: bounds.height - stripHeight, width: bounds.width, height: stripHeight)
-        let zoomWidth = min(Self.zoomWidth, bounds.width)
-        scroll.frame = NSRect(x: 0, y: 0, width: max(ribbonBand.bounds.width - zoomWidth, 0), height: stripHeight)
+        scroll.frame = NSRect(x: 0, y: 0, width: scrollWidth, height: stripHeight)
         layoutZoomBand(stripHeight: stripHeight, width: zoomWidth)
         let middleTop = bar
         let middleBottom = ribbonHidden ? bounds.height : ribbonBand.frame.minY

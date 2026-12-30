@@ -12,6 +12,11 @@ public enum RibbonRules {
     public static let tileGap = 6.0
     /// The ribbon's band: a row of tiles with a margin above and below.
     public static let stripHeight = tileImageHeight + tileNameHeight + 3 * tileGap
+    /// 053 FR-003, FR-004: the band's height for `count` tiles in `width`: with a scroll bar's room under the tiles
+    /// when they don't all fit, so the bar never covers the names.
+    public static func bandHeight(count: Int, width: Double, scrollBar: Double) -> Double {
+        Double(count) * tileWidth > width ? stripHeight + scrollBar : stripHeight
+    }
     /// The tile's picture is decoded to this many pixels on its longer side (research: the 2× tile box).
     public static let tilePixels = 160
     /// Cache bounds: tiles (small) and previews (one large picture each).
