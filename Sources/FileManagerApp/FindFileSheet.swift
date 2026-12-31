@@ -143,6 +143,8 @@ final class FindFileSheet: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
             as [(NSControl, String)] {
             control.toolTip = L10n.tr(key)
         }
+        // The date picker's arrows are a control of their own inside it, and don't take its tooltip.
+        for arrows in datePicker.subviews { arrows.toolTip = datePicker.toolTip }
 
         let hint = NSTextField(wrappingLabelWithString: FindText.hint)
         hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
